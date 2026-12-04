@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { createContext, Suspense, use, useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Bell, CircleUserRound, LogOut, Plus, Settings, Smile } from 'lucide-react'
+import { Bell, CircleUserRound, LogOut, Plus, Settings, ShieldCheck, Smile } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,7 @@ import { IconButton } from '@/components/ui/icon-button'
 import { Logo, LogoMark } from '@/components/ui/logo'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ThemeSwitch } from '@/components/ui/theme'
+import { LegalLinks } from './legal-links'
 import { activeNavKey, COMPOSE_HREF, formatCount, navItems, TAB_BAR_KEYS, type NavItem, type NavKey } from './nav'
 
 /** Adresse du gestionnaire de déconnexion (POST, agent COMPTES). */
@@ -32,6 +33,8 @@ export type AppShellProps = {
   unreadNotifications?: number
   /** Conversations non lues (pastille « Messages »). */
   unreadMessages?: number
+  /** Affiche le lien « Modération » (/admin). Vient de `rpc('is_moderator')` : jamais une garantie d'accès. */
+  isModerator?: boolean
   children: ReactNode
 }
 
@@ -85,7 +88,7 @@ type Counts = Partial<Record<NavKey, number>>
  * Montée par src/app/(app)/layout.tsx — les pages n'ont rien à faire, sauf
  * utiliser <Page> et <PageHeader>.
  */
-export function AppShell({ viewer, unreadNotifications = 0, unreadMessages = 0, children }: AppShellProps) {
+export function AppShell({ viewer, unreadNotifications = 0, unreadMessages = 0, isModerator = false, children }: AppShellProps) {
   // Les valeurs serveur font foi à chaque nouveau rendu du layout ; entre-temps,
   // les pages peuvent les ajuster (useShellBadges).
   const [source, setSource] = useState({ messages: unreadMessages, notifications: unreadNotifications })
@@ -114,7 +117,7 @@ export function AppShell({ viewer, unreadNotifications = 0, unreadMessages = 0, 
   )
 
   const username = viewer?.username ?? null
-  const items = navItems(username)
+  const items = navItems(username, isModerator)
   const counts: Counts = { messages: live.messages, notifications: live.notifications }
 
   return (
@@ -124,11 +127,12 @@ export function AppShell({ viewer, unreadNotifications = 0, unreadMessages = 0, 
         className="min-h-dvh md:grid md:grid-cols-[5.5rem_minmax(0,1fr)] lg:grid-cols-[16rem_minmax(0,1fr)]"
       >
         <Sidebar items={items} counts={counts} viewer={viewer} />
-        <div className="flex min-w-0 flex-col">
-          <MobileTopBar viewer={viewer} unreadNotifications={live.notifications} />
-          <main id="contenu" tabIndex={-1} className="flex-1 pb-(--shell-bottom) outline-none">
+        <div className="flex min-w-0 flex-col pb-(--shell-bottom)">
+          <MobileTopBar viewer={viewer} unreadNotifications={live.notifications} isModerator={isModerator} />
+          <main id="contenu" tabIndex={-1} className="flex-1 outline-none">
             {children}
           </main>
+          <ShellFooter />
         </div>
         <MobileTabBar items={items} counts={counts} username={username} />
       </div>
@@ -276,10 +280,32 @@ function AccountCard({ viewer }: { viewer: ShellViewer | null }) {
 }
 
 /* ---------------------------------------------------------------------------
+   Pied de page de la coquille (masqué sur les pages immersives)
+--------------------------------------------------------------------------- */
+
+function ShellFooter() {
+  return (
+    <footer data-shell-footer="" className="px-4 pb-6 md:px-6">
+      <div className="mx-auto flex max-w-5xl flex-col items-center gap-1 border-t border-line pt-3 text-center">
+        <LegalLinks className="[&_ul]:justify-center" />
+      </div>
+    </footer>
+  )
+}
+
+/* ---------------------------------------------------------------------------
    Mobile : barre du haut + panneau « Mon espace »
 --------------------------------------------------------------------------- */
 
-function MobileTopBar({ viewer, unreadNotifications }: { viewer: ShellViewer | null; unreadNotifications: number }) {
+function MobileTopBar({
+  viewer,
+  unreadNotifications,
+  isModerator,
+}: {
+  viewer: ShellViewer | null
+  unreadNotifications: number
+  isModerator: boolean
+}) {
   const [open, setOpen] = useState(false)
   const notificationsLabel =
     unreadNotifications > 0 ? `Notifications, ${countLabel('notifications', unreadNotifications)}` : 'Notifications'
@@ -311,7 +337,13 @@ function MobileTopBar({ viewer, unreadNotifications }: { viewer: ShellViewer | n
           )}
         </button>
       </div>
-      <AccountSheet open={open} onOpenChange={setOpen} viewer={viewer} unreadNotifications={unreadNotifications} />
+      <AccountSheet
+        open={open}
+        onOpenChange={setOpen}
+        viewer={viewer}
+        unreadNotifications={unreadNotifications}
+        isModerator={isModerator}
+      />
     </header>
   )
 }
@@ -321,17 +353,20 @@ function AccountSheet({
   onOpenChange,
   viewer,
   unreadNotifications,
+  isModerator,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   viewer: ShellViewer | null
   unreadNotifications: number
+  isModerator: boolean
 }) {
   const links = [
     ...(viewer ? [{ href: `/u/${viewer.username}`, label: 'Mon profil', icon: CircleUserRound, count: 0 }] : []),
     { href: '/amis', label: 'Amis', icon: Smile, count: 0 },
     { href: '/notifications', label: 'Notifications', icon: Bell, count: unreadNotifications },
     { href: '/parametres', label: 'Paramètres', icon: Settings, count: 0 },
+    ...(isModerator ? [{ href: '/admin', label: 'Modération', icon: ShieldCheck, count: 0 }] : []),
   ]
 
   return (
@@ -380,6 +415,7 @@ function AccountSheet({
           Se déconnecter
         </Button>
       </form>
+      <LegalLinks className="mt-4 border-t border-line pt-2" />
     </Sheet>
   )
 }
