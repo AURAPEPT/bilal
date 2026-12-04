@@ -118,7 +118,8 @@ total_files=0
 for test_file in "$TESTS_DIR"/[1-9]*.sql; do
   name="$(basename "$test_file")"
   out="$WORKDIR/$name.log"
-  if "${PSQL[@]}" -q -f "$test_file" >"$out" 2>&1; then
+  # -o /dev/null : on ne garde que les NOTICE « ok - … » et les erreurs.
+  if "${PSQL[@]}" -q -o /dev/null -f "$test_file" >"$out" 2>&1; then
     checks="$(grep -c 'ok - ' "$out" || true)"
     total_checks=$((total_checks + checks))
     total_files=$((total_files + 1))

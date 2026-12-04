@@ -76,7 +76,7 @@ create policy "post-media: suppression dans son dossier"
 -- -----------------------------------------------------------------------------
 -- message-media (privé) : lecture par les membres de la conversation du message
 -- -----------------------------------------------------------------------------
-create policy "message-media: lecture de ses fichiers ou par les membres de la conversation"
+create policy "message-media: lecture de ses fichiers ou par les membres"
   on storage.objects for select to authenticated
   using (
     bucket_id = 'message-media'

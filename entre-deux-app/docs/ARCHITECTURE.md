@@ -95,9 +95,21 @@ Realtime : tables `messages`, `notifications`, `conversation_members` dans la pu
 
 Types TypeScript : `src/lib/database.types.ts` au format `supabase gen types` (écrit à la main pour coller aux migrations ; régénérable plus tard avec la CLI).
 
+### 3 bis. Modération et conformité (DSA, RGPD) — ajout
+
+- `moderators` (`user_id` pk) : liste des modérateurs, gérée uniquement en SQL/service_role ; fonction `is_moderator()` (security definer).
+- `reports` enrichi : `content_snapshot jsonb` rempli par un trigger security definer au moment du signalement (copie du contenu visé : le modérateur n'a jamais besoin d'accéder aux conversations privées), `status` (`open`/`actioned`/`dismissed`), `resolved_by`, `resolved_at`, `resolution_note`. Le signaleur peut lire ses propres signalements et leur décision.
+- `moderation_actions` : `moderator_id`, `target_type`, `target_id`, `target_user_id`, `action` (`content_removed`/`account_suspended`/`warning`/`report_dismissed`), `reason_category`, `statement` (exposé des motifs, art. 17 DSA) ; lisible par l'utilisateur concerné ; crée une notification de type `moderation`.
+- `profiles.suspended_until` : un compte suspendu ne peut plus rien publier (vérifié dans les politiques d'insertion via `is_active_user()`), mais peut se connecter, lire les décisions le concernant, exporter et supprimer ses données.
+- `public_notices` : signalements de contenus illicites par des non-membres (art. 16 DSA) ; insertion uniquement côté serveur (service_role) avec limite globale de débit.
+- `profiles.age_attested_at` : horodatage de l'attestation d'âge à l'onboarding (âge minimal défini par docs/CONFORMITE.md).
+- RPC `export_my_data() returns jsonb` (toutes les données de l'utilisateur, portabilité RGPD).
+- Les actions de modération (retrait, suspension) passent par des Server Actions qui vérifient `is_moderator()` puis utilisent le client service_role.
+
 ## 4. Routes (App Router)
 
-Groupe `(public)` : `/` (landing), `/connexion`, `/cgu`, `/confidentialite`.
+Groupe `(public)` : `/` (landing), `/connexion`, `/mentions-legales`, `/cgu`, `/confidentialite`, `/cookies`, `/regles` (règles de la communauté), `/signaler` (signalement d'un contenu illicite, ouvert à tous).
+Modération (connecté) : `/admin` (file des signalements, réservé aux modérateurs, 404 sinon), `/moderation` (décisions me concernant).
 Routes techniques : `/auth/callback` (échange du code OAuth/PKCE ; le paramètre `next` doit être un chemin relatif commençant par `/` et pas `//`), `/auth/deconnexion` (POST).
 Groupe `(app)` (connecté + onboarding fait, sinon redirection) avec la coquille `AppShell` :
 `/bienvenue` (onboarding, hors coquille), `/fil`, `/post/[id]`, `/taff`, `/taff/nouveau`, `/u/[username]`, `/amis`,
@@ -113,10 +125,16 @@ src/lib/auth.ts (getUser/requireUser/requireProfile côté serveur), next.config
 src/app/globals.css, src/app/layout.tsx, src/components/ui/*, src/components/shell/*, src/lib/cn.ts,
 src/app/(public)/page.tsx (landing), docs/DESIGN.md                                            → agent DESIGN
 src/app/(public)/connexion, src/app/auth/*, src/app/(app)/bienvenue, /u, /amis, /notifications, /parametres,
-src/app/(public)/cgu, /confidentialite, src/components/{auth,profile,friends,notifications,settings}/*, src/lib/actions/{auth,profile,friends,notifications,settings}.ts → agent COMPTES
+src/components/{auth,profile,friends,notifications,settings}/*, src/lib/actions/{auth,profile,friends,notifications,settings}.ts → agent COMPTES
 src/app/(app)/fil, /post, /taff, src/components/{feed,post,taff,report}/*, src/lib/actions/{posts,comments,offers,reports}.ts → agent FIL
 src/app/(app)/messages, /groupes, src/components/{messages,communities}/*, src/lib/actions/{messages,communities}.ts → agent MESSAGES
+src/app/(app)/admin/*, src/app/(public)/signaler (formulaire DSA ouvert aux non-membres), src/components/admin/*,
+src/lib/actions/{admin,notices}.ts, src/app/(app)/moderation (décisions me concernant)                      → agent MODÉRATION
+src/app/(public)/{mentions-legales,cgu,confidentialite,cookies,regles}/*, src/config/site.ts (identité de l'éditeur, contacts),
+docs/CONFORMITE.md, docs/legal/*, scripts/check-launch.mjs (refuse un lancement avec des champs légaux vides)  → agent JURIDIQUE
+scripts/local-stack/*, e2e/*, playwright.config.ts, package.json (scripts et devDependencies uniquement)      → agent INTÉGRATION
 ```
+Le composant de signalement réutilisable (`src/components/report/ReportButton.tsx`) appartient à l'agent FIL ; les autres agents l'importent.
 Ne modifiez pas les fichiers d'un autre propriétaire ; si vous avez besoin d'un changement chez lui, écrivez-le dans votre rapport final.
 `src/app/(app)/layout.tsx` (garde d'authentification + AppShell) : agent DESIGN, qui appelle `requireProfile()` de `src/lib/auth.ts`.
 

@@ -534,9 +534,44 @@
   }
 }
 
-/* Toasts au-dessus de la barre d'onglets mobile quand la coquille est affichée. */
+/* ==========================================================================
+   Coquille de l'app (AppShell)
+   --shell-top / --shell-bottom : place prise par les barres mobiles (barre du
+   haut, barre d'onglets). 0 à partir de md (barre latérale) et en mode
+   immersif (<Page immersive>, ex. conversation ouverte sur mobile).
+   ========================================================================== */
+[data-app-shell] {
+  --shell-top: calc(var(--shell-topbar-h) + env(safe-area-inset-top));
+  --shell-bottom: calc(var(--shell-tabbar-h) + env(safe-area-inset-bottom));
+}
+[data-app-shell]:has([data-immersive]) {
+  --shell-top: 0px;
+  --shell-bottom: 0px;
+}
+@media (width >= 48rem) {
+  [data-app-shell] {
+    --shell-top: 0px;
+    --shell-bottom: 0px;
+  }
+}
 @media (width < 48rem) {
+  [data-app-shell]:has([data-immersive]) [data-shell-mobile-bar] {
+    display: none;
+  }
+  /* Toasts au-dessus de la barre d'onglets (ou du composeur en mode immersif). */
   :root:has([data-app-shell]) {
     --toast-offset: calc(var(--shell-tabbar-h) + 0.75rem);
   }
+  :root:has([data-app-shell] [data-immersive]) {
+    --toast-offset: 5.5rem;
+  }
+}
+
+/* Hauteur visible entre les barres de la coquille (pages plein écran :
+   conversation, carte…). Ex. <div className="flex h-shell flex-col">. */
+@utility h-shell {
+  height: calc(100dvh - var(--shell-top, 0px) - var(--shell-bottom, 0px));
+}
+@utility min-h-shell {
+  min-height: calc(100dvh - var(--shell-top, 0px) - var(--shell-bottom, 0px));
 }

@@ -132,6 +132,24 @@ create trigger profiles_before_update
   before update on public.profiles
   for each row execute function private.profiles_before_update();
 
+-- Suppression de compte (auth.users -> profiles en cascade) : purge du journal
+-- technique des limites de débit (aucune clé étrangère vers profiles).
+create or replace function private.profiles_after_delete()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  delete from private.rate_limit_events e where e.user_id = old.id;
+  return null;
+end;
+$$;
+
+create trigger profiles_after_delete
+  after delete on public.profiles
+  for each row execute function private.profiles_after_delete();
+
 -- -----------------------------------------------------------------------------
 -- friendships
 -- -----------------------------------------------------------------------------

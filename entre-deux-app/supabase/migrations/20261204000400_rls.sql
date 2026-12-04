@@ -185,7 +185,7 @@ create policy "community_members: approbation et rôles par owner/admin"
   using (public.my_community_role(community_id) in ('owner', 'admin'))
   with check (public.my_community_role(community_id) in ('owner', 'admin'));
 
-create policy "community_members: quitter, ou exclure (owner : tous ; admin : membres)"
+create policy "community_members: quitter, ou exclure (owner/admin)"
   on public.community_members for delete to authenticated
   using (
     user_id = (select auth.uid())
@@ -217,7 +217,7 @@ create policy "posts: modification par l'auteur"
   using (author_id = (select auth.uid()))
   with check (author_id = (select auth.uid()));
 
-create policy "posts: suppression par l'auteur ou la modération de la communauté"
+create policy "posts: suppression par l'auteur ou la modération"
   on public.posts for delete to authenticated
   using (
     author_id = (select auth.uid())
@@ -234,7 +234,7 @@ create policy "post_media: lecture si le post est visible"
   on public.post_media for select to authenticated
   using (public.can_view_post(post_id));
 
-create policy "post_media: ajout par l'auteur du post, fichier dans son dossier"
+create policy "post_media: ajout par l'auteur du post"
   on public.post_media for insert to authenticated
   with check (
     owner_id = (select auth.uid())
@@ -361,11 +361,11 @@ create policy "conversations: lecture par les membres"
 grant select on public.conversation_members to authenticated;
 grant update (last_read_at) on public.conversation_members to authenticated;
 
-create policy "conversation_members: lecture par les membres de la conversation"
+create policy "conversation_members: lecture par les membres"
   on public.conversation_members for select to authenticated
   using (public.is_conversation_member(conversation_id, (select auth.uid())));
 
-create policy "conversation_members: mise à jour de sa propre ligne (last_read_at)"
+create policy "conversation_members: maj de sa ligne (last_read_at)"
   on public.conversation_members for update to authenticated
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()));
