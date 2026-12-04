@@ -1,0 +1,361 @@
+-- =============================================================================
+-- Entre-Deux — 1/5 : schéma (types, tables, contraintes, index)
+-- Source de vérité : docs/ARCHITECTURE.md §3.
+-- Conventions :
+--   * toutes les tables ont `created_at timestamptz not null default now()` ;
+--   * les colonnes « soi-même » ont `default auth.uid()` (le client peut les omettre,
+--     les politiques RLS vérifient l'égalité avec auth.uid()) ;
+--   * les compteurs (like_count, comment_count, interest_count, member_count) sont
+--     maintenus par des triggers et ne sont pas modifiables par les clients.
+-- =============================================================================
+
+-- Schéma interne, NON exposé par l'API (PostgREST n'expose que `public`) :
+-- fonctions de triggers, journal des limites de débit, etc.
+create schema if not exists private;
+revoke all on schema private from public;
+
+-- -----------------------------------------------------------------------------
+-- Types énumérés
+-- -----------------------------------------------------------------------------
+create type public.profile_status as enum ('en_recherche', 'en_formation', 'en_poste', 'autre');
+create type public.friendship_status as enum ('pending', 'accepted');
+create type public.post_category as enum ('tip', 'discut', 'sortie', 'moral');
+create type public.post_visibility as enum ('public', 'friends');
+create type public.media_kind as enum ('image', 'video');
+create type public.contract_type as enum ('interim', 'cdd', 'cdi', 'alternance', 'saisonnier');
+create type public.community_visibility as enum ('public', 'private');
+create type public.community_role as enum ('owner', 'admin', 'member');
+create type public.membership_status as enum ('active', 'pending');
+create type public.conversation_role as enum ('admin', 'member');
+create type public.notification_type as enum (
+  'friend_request',      -- entity_id = friendships.id
+  'friend_accepted',     -- entity_id = friendships.id
+  'post_like',           -- entity_id = posts.id
+  'post_comment',        -- entity_id = posts.id
+  'offer_interest',      -- entity_id = job_offers.id
+  'community_request',   -- entity_id = communities.id (demande d'adhésion, envoyée aux owner/admin)
+  'community_approved',  -- entity_id = communities.id (demande acceptée)
+  'conversation_added'   -- entity_id = conversations.id (ajout à un groupe de discussion)
+);
+create type public.report_target as enum ('post', 'comment', 'message', 'profile', 'offer', 'community');
+create type public.report_reason as enum ('spam', 'arnaque', 'harcelement', 'haine', 'contenu_choquant', 'autre');
+create type public.report_status as enum ('open', 'resolved', 'dismissed');
+
+-- -----------------------------------------------------------------------------
+-- profiles : une ligne par compte (créée par trigger à l'inscription)
+-- -----------------------------------------------------------------------------
+create table public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  username text not null,
+  display_name text not null,
+  avatar_path text,
+  bio text,
+  job_search text,
+  city text,
+  status public.profile_status not null default 'en_recherche',
+  onboarded_at timestamptz,
+  terms_accepted_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint profiles_username_key unique (username),
+  constraint profiles_username_format check (username ~ '^[a-z0-9_]{3,20}$'),
+  constraint profiles_display_name_length check (
+    char_length(btrim(display_name)) between 1 and 50
+    and char_length(display_name) <= 50
+    and display_name !~ '[[:cntrl:]]'
+  ),
+  constraint profiles_avatar_path_format check (
+    avatar_path is null
+    or (
+      split_part(avatar_path, '/', 1) = id::text
+      and avatar_path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|png|webp)$'
+    )
+  ),
+  constraint profiles_bio_length check (bio is null or char_length(bio) <= 160),
+  constraint profiles_job_search_length check (job_search is null or char_length(job_search) <= 60),
+  constraint profiles_city_length check (city is null or char_length(city) <= 50),
+  -- On ne peut pas finir l'onboarding sans avoir accepté CGU/confidentialité (+ attestation 15 ans).
+  constraint profiles_onboarding_requires_terms check (onboarded_at is null or terms_accepted_at is not null)
+);
+
+-- -----------------------------------------------------------------------------
+-- friendships : une seule ligne par paire non ordonnée
+-- -----------------------------------------------------------------------------
+create table public.friendships (
+  id uuid primary key default gen_random_uuid(),
+  requester_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  addressee_id uuid not null references public.profiles (id) on delete cascade,
+  status public.friendship_status not null default 'pending',
+  responded_at timestamptz,
+  created_at timestamptz not null default now(),
+  constraint friendships_not_self check (requester_id <> addressee_id)
+);
+create unique index friendships_pair_key
+  on public.friendships (least(requester_id, addressee_id), greatest(requester_id, addressee_id));
+create index friendships_requester_idx on public.friendships (requester_id, status);
+create index friendships_addressee_idx on public.friendships (addressee_id, status);
+
+-- -----------------------------------------------------------------------------
+-- blocks
+-- -----------------------------------------------------------------------------
+create table public.blocks (
+  blocker_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  blocked_id uuid not null references public.profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  constraint blocks_pkey primary key (blocker_id, blocked_id),
+  constraint blocks_not_self check (blocker_id <> blocked_id)
+);
+create index blocks_blocked_idx on public.blocks (blocked_id);
+
+-- -----------------------------------------------------------------------------
+-- communities (+ membres)
+-- -----------------------------------------------------------------------------
+create table public.communities (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null,
+  name text not null,
+  description text not null default '',
+  visibility public.community_visibility not null default 'public',
+  -- Propriétaire actuel. Null seulement de façon transitoire (suppression de compte) :
+  -- un trigger transfère la propriété au plus ancien admin/membre actif.
+  owner_id uuid references public.profiles (id) on delete set null,
+  avatar_path text,
+  member_count integer not null default 0,
+  created_at timestamptz not null default now(),
+  constraint communities_slug_key unique (slug),
+  constraint communities_slug_format check (slug ~ '^[a-z0-9-]{3,40}$'),
+  constraint communities_name_length check (
+    char_length(btrim(name)) between 1 and 50 and char_length(name) <= 50 and name !~ '[[:cntrl:]]'
+  ),
+  constraint communities_description_length check (char_length(description) <= 300),
+  constraint communities_avatar_path_format check (
+    avatar_path is null or avatar_path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|png|webp)$'
+  ),
+  constraint communities_member_count_positive check (member_count >= 0)
+);
+create index communities_owner_idx on public.communities (owner_id);
+
+create table public.community_members (
+  community_id uuid not null references public.communities (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  role public.community_role not null default 'member',
+  status public.membership_status not null default 'pending',
+  created_at timestamptz not null default now(),
+  constraint community_members_pkey primary key (community_id, user_id)
+);
+create index community_members_user_idx on public.community_members (user_id);
+create index community_members_status_idx on public.community_members (community_id, status, role);
+
+-- -----------------------------------------------------------------------------
+-- posts (+ médias, likes, commentaires)
+-- -----------------------------------------------------------------------------
+create table public.posts (
+  id uuid primary key default gen_random_uuid(),
+  author_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  -- Peut être vide si le post ne contient que des médias (validé côté application).
+  body text not null default '',
+  category public.post_category not null,
+  visibility public.post_visibility not null default 'public',
+  community_id uuid references public.communities (id) on delete cascade,
+  like_count integer not null default 0,
+  comment_count integer not null default 0,
+  edited_at timestamptz,
+  created_at timestamptz not null default now(),
+  constraint posts_body_length check (char_length(body) <= 1000),
+  -- Dans une communauté, la visibilité est celle de la communauté.
+  constraint posts_community_visibility check (community_id is null or visibility = 'public'),
+  constraint posts_counts_positive check (like_count >= 0 and comment_count >= 0)
+);
+create index posts_feed_idx on public.posts (created_at desc, id desc) where community_id is null;
+create index posts_author_idx on public.posts (author_id, created_at desc);
+create index posts_community_idx on public.posts (community_id, created_at desc) where community_id is not null;
+
+create table public.post_media (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.posts (id) on delete cascade,
+  owner_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  path text not null,
+  kind public.media_kind not null,
+  width integer,
+  height integer,
+  position smallint not null default 0,
+  created_at timestamptz not null default now(),
+  constraint post_media_path_key unique (path),
+  constraint post_media_position_key unique (post_id, position),
+  constraint post_media_position_range check (position between 0 and 3),
+  constraint post_media_path_format check (
+    split_part(path, '/', 1) = owner_id::text
+    and path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|png|webp|gif|mp4|webm|mov)$'
+  ),
+  constraint post_media_kind_matches_path check ((kind = 'video') = (path ~ '\.(mp4|webm|mov)$')),
+  constraint post_media_dimensions check (
+    (width is null or width between 1 and 20000) and (height is null or height between 1 and 20000)
+  )
+);
+create index post_media_owner_idx on public.post_media (owner_id);
+
+create table public.post_likes (
+  post_id uuid not null references public.posts (id) on delete cascade,
+  user_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  constraint post_likes_pkey primary key (post_id, user_id)
+);
+create index post_likes_user_idx on public.post_likes (user_id);
+
+create table public.comments (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.posts (id) on delete cascade,
+  author_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  body text not null,
+  created_at timestamptz not null default now(),
+  constraint comments_body_length check (char_length(btrim(body)) between 1 and 500 and char_length(body) <= 500)
+);
+create index comments_post_idx on public.comments (post_id, created_at);
+create index comments_author_idx on public.comments (author_id, created_at desc);
+
+-- -----------------------------------------------------------------------------
+-- Bons plans taff
+-- -----------------------------------------------------------------------------
+create table public.job_offers (
+  id uuid primary key default gen_random_uuid(),
+  author_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  contract public.contract_type not null,
+  title text not null,
+  company text,
+  city text,
+  salary text,
+  url text,
+  description text,
+  contact text,
+  interest_count integer not null default 0,
+  expires_at timestamptz not null default (now() + interval '30 days'),
+  created_at timestamptz not null default now(),
+  constraint job_offers_title_length check (
+    char_length(btrim(title)) between 1 and 80 and char_length(title) <= 80 and title !~ '[[:cntrl:]]'
+  ),
+  constraint job_offers_company_length check (company is null or char_length(company) <= 60),
+  constraint job_offers_city_length check (city is null or char_length(city) <= 50),
+  constraint job_offers_salary_length check (salary is null or char_length(salary) <= 40),
+  constraint job_offers_url_https check (
+    url is null or (char_length(url) <= 500 and url ~ '^https://[^\s/?#@]+\.[^\s/?#@]+([/?#][^\s]*)?$')
+  ),
+  constraint job_offers_description_length check (description is null or char_length(description) <= 800),
+  constraint job_offers_contact_length check (contact is null or char_length(contact) <= 120),
+  constraint job_offers_expiry_window check (expires_at > created_at and expires_at <= created_at + interval '90 days'),
+  constraint job_offers_interest_count_positive check (interest_count >= 0)
+);
+create index job_offers_created_idx on public.job_offers (created_at desc);
+create index job_offers_author_idx on public.job_offers (author_id, created_at desc);
+create index job_offers_contract_idx on public.job_offers (contract, created_at desc);
+
+create table public.offer_interests (
+  offer_id uuid not null references public.job_offers (id) on delete cascade,
+  user_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  constraint offer_interests_pkey primary key (offer_id, user_id)
+);
+create index offer_interests_user_idx on public.offer_interests (user_id);
+
+-- -----------------------------------------------------------------------------
+-- Messagerie
+-- -----------------------------------------------------------------------------
+create table public.conversations (
+  id uuid primary key default gen_random_uuid(),
+  is_group boolean not null default false,
+  title text,
+  created_by uuid references public.profiles (id) on delete set null,
+  -- Conversations 1:1 uniquement : '<plus petit uuid>:<plus grand uuid>' (garantit l'unicité du DM).
+  dm_key text,
+  last_message_at timestamptz,
+  created_at timestamptz not null default now(),
+  constraint conversations_dm_key_key unique (dm_key),
+  constraint conversations_title_length check (
+    title is null or (char_length(btrim(title)) between 1 and 50 and char_length(title) <= 50 and title !~ '[[:cntrl:]]')
+  ),
+  constraint conversations_kind check (
+    (is_group and dm_key is null)
+    or (not is_group and title is null and dm_key ~ '^[0-9a-f-]{36}:[0-9a-f-]{36}$')
+  )
+);
+create index conversations_created_by_idx on public.conversations (created_by);
+
+create table public.conversation_members (
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  role public.conversation_role not null default 'member',
+  last_read_at timestamptz,
+  created_at timestamptz not null default now(),
+  constraint conversation_members_pkey primary key (conversation_id, user_id)
+);
+create index conversation_members_user_idx on public.conversation_members (user_id);
+
+create table public.messages (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  sender_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  body text not null default '',
+  media_path text,
+  media_kind public.media_kind,
+  created_at timestamptz not null default now(),
+  constraint messages_body_length check (char_length(body) <= 2000),
+  constraint messages_not_empty check (char_length(btrim(body)) > 0 or media_path is not null),
+  constraint messages_media_consistency check ((media_path is null) = (media_kind is null)),
+  -- Bucket message-media : images uniquement, dans le dossier de l'expéditeur.
+  constraint messages_media_format check (
+    media_path is null
+    or (
+      media_kind = 'image'
+      and split_part(media_path, '/', 1) = sender_id::text
+      and media_path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|png|webp|gif)$'
+    )
+  )
+);
+create index messages_conversation_idx on public.messages (conversation_id, created_at desc);
+create index messages_sender_idx on public.messages (sender_id, created_at desc);
+create index messages_media_path_idx on public.messages (media_path) where media_path is not null;
+
+-- -----------------------------------------------------------------------------
+-- Notifications (créées uniquement par des triggers)
+-- -----------------------------------------------------------------------------
+create table public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  actor_id uuid references public.profiles (id) on delete cascade,
+  type public.notification_type not null,
+  entity_id uuid,
+  read_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index notifications_user_idx on public.notifications (user_id, created_at desc);
+create index notifications_unread_idx on public.notifications (user_id) where read_at is null;
+create index notifications_actor_idx on public.notifications (actor_id);
+create index notifications_entity_idx on public.notifications (entity_id);
+
+-- -----------------------------------------------------------------------------
+-- Signalements (lisibles uniquement par service_role)
+-- -----------------------------------------------------------------------------
+create table public.reports (
+  id uuid primary key default gen_random_uuid(),
+  -- set null : le signalement reste exploitable par la modération si le compte est supprimé.
+  reporter_id uuid default auth.uid() references public.profiles (id) on delete set null,
+  target_type public.report_target not null,
+  target_id uuid not null,
+  reason public.report_reason not null,
+  details text,
+  status public.report_status not null default 'open',
+  created_at timestamptz not null default now(),
+  constraint reports_details_length check (details is null or char_length(details) <= 500),
+  constraint reports_once_per_target unique (reporter_id, target_type, target_id)
+);
+create index reports_target_idx on public.reports (target_type, target_id);
+create index reports_status_idx on public.reports (status, created_at desc);
+
+-- -----------------------------------------------------------------------------
+-- Journal interne des limites de débit (compte aussi les éléments supprimés depuis)
+-- -----------------------------------------------------------------------------
+create table private.rate_limit_events (
+  user_id uuid not null,
+  action text not null,
+  created_at timestamptz not null default now()
+);
+create index rate_limit_events_lookup_idx on private.rate_limit_events (user_id, action, created_at desc);
