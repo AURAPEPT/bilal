@@ -47,11 +47,19 @@ export async function requestMagicLink(
   { redirectTo = `${env.siteUrl}/auth/callback`, client = anonClient() } = {},
 ): Promise<MagicLinkResult> {
   const before = (await latestEmail(email))?.id ?? null;
-  const { error } = await client.auth.signInWithOtp({
-    email,
-    options: { emailRedirectTo: redirectTo, shouldCreateUser: true },
-  });
-  if (error) throw new Error(`signInWithOtp : ${error.message}`);
+  // Auth impose un délai minimal entre deux e-mails à la même adresse
+  // (GOTRUE_SMTP_MAX_FREQUENCY = 1 s dans la pile locale, comme `supabase start`).
+  for (let attempt = 1; ; attempt++) {
+    const { error } = await client.auth.signInWithOtp({
+      email,
+      options: { emailRedirectTo: redirectTo, shouldCreateUser: true },
+    });
+    if (!error) break;
+    if (attempt >= 5 || !/only request this after/i.test(error.message)) {
+      throw new Error(`signInWithOtp : ${error.message}`);
+    }
+    await new Promise((r) => setTimeout(r, 1100));
+  }
   const { link } = await waitForMagicLink(email, { afterId: before });
   const res = await fetch(link, { redirect: 'manual' });
   const location = res.headers.get('location');
