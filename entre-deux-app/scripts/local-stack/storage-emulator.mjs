@@ -103,8 +103,23 @@ function mapPgError(err) {
 // -----------------------------------------------------------------------------
 function sendJson(res, status, body) {
   const data = Buffer.from(JSON.stringify(body));
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': data.length });
-  res.end(data);
+  const write = () => {
+    if (res.headersSent || res.destroyed) return;
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': data.length });
+    res.end(data);
+  };
+  // Réponse anticipée (ex. 413 sur Content-Length, refus avant lecture) : on lit
+  // d'abord le reste du corps, sinon le client (encore en train d'envoyer) peut
+  // recevoir une erreur de socket au lieu de la réponse, ou réutiliser une
+  // connexion à moitié lue.
+  const req = res.req;
+  if (req && !req.complete && !req.readableEnded && !req.destroyed) {
+    req.once('end', write);
+    req.once('error', () => res.destroy());
+    req.resume();
+    return;
+  }
+  write();
 }
 
 function sendError(res, err) {

@@ -241,7 +241,7 @@ export default function ConfidentialitePage() {
           En tant qu’hébergeur de contenus, l’éditeur doit conserver certaines données permettant d’identifier
           les personnes qui ont publié un contenu, pour répondre aux demandes de la justice (article 6 de la loi
           n° 2004-575 du 21 juin 2004 et{' '}
-          <ExternalLink href="https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000044228900">
+          <ExternalLink href="https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000044228912">
             décret n° 2021-1362 du 20 octobre 2021
           </ExternalLink>
           ). Après la suppression de votre compte, sont ainsi conservés dans une archive séparée, accessible

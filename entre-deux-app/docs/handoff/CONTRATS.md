@@ -53,3 +53,13 @@ Server Action associée : `reportContent({ targetType, targetId, reason, details
 - `ActionResult<T>` : `{ ok: true; data: T } | { ok: false; error: string }` — défini dans `src/lib/actions/result.ts` (propriétaire : agent FIL, qui l'écrit en tout premier ; les autres l'importent).
 - Codes d'erreur RPC → messages français : `src/lib/errors.ts` exporte `humanizeError(error: unknown): string` (propriétaire : agent FIL, écrit en tout premier). Tout le monde l'utilise pour afficher les erreurs Supabase (`rate_limited` → « Doucement ! Réessaie dans une minute. », `not_friends` → …, etc.).
 - `src/config/policy.ts` (coordinateur) : `MIN_SIGNUP_AGE`, `LIMITS` — importer ces constantes pour les `maxLength` et la validation zod (identiques aux CHECK de la base).
+
+## Vérification du contenu des fichiers (coordinateur) — OBLIGATOIRE
+Supabase Storage se fie au type MIME déclaré par le navigateur (un HTML déclaré `image/png` est accepté). **Toute Server Action qui référence un fichier envoyé** (post_media, messages.media_path, profiles.avatar_path) doit d'abord appeler, côté serveur :
+```ts
+import { verifyUploadedMedia, verifyUploadedMediaList, isOwnMediaPath } from '@/lib/media/verify'
+const check = await verifyUploadedMediaList('post-media', paths, user.id, ['image', 'video'])
+if (!check.ok) return { ok: false, error: check.error } // les fichiers invalides ont déjà été supprimés
+// check.media[i] = { kind: 'image' | 'video', mime } → utiliser ce kind (pas celui envoyé par le client)
+```
+Buckets : `'avatars'` (image), `'post-media'` (image/vidéo), `'message-media'` (image). Testé contre la pile locale (`e2e/server/media-verify.mts`).
