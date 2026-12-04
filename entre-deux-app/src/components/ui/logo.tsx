@@ -55,7 +55,10 @@ export function Logo({ variant = 'full', size = 'md', decorative = false, classN
       {variant !== 'mark' ? (
         <span className={cn('display-tight inline-flex items-center leading-none text-ink', s.text)}>
           entre
-          <span aria-hidden="true" className={cn('mx-[0.06em] inline-block -rotate-12 rounded-full bg-accent', s.pill)} />
+          {/* Vrai trait d'union (copier-coller, nom visible = « entre-deux »), dessiné en pastille. */}
+          <span className={cn('mx-[0.06em] inline-block -rotate-12 overflow-hidden rounded-full bg-accent text-transparent', s.pill)}>
+            -
+          </span>
           deux
         </span>
       ) : null}

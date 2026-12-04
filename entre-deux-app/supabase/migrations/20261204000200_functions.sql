@@ -973,7 +973,9 @@ $$;
 -- -----------------------------------------------------------------------------
 
 -- Export JSON de toutes les données de l'utilisateur courant (portabilité RGPD).
--- Uniquement les données de auth.uid() ; utilisable même suspendu.
+-- Uniquement les données de auth.uid() ; utilisable même suspendu. Pour protéger les
+-- tiers (art. 15 §4 RGPD), n'y figurent ni les signalements qui visent l'utilisateur,
+-- ni les classements sans suite, ni l'identité des modérateurs.
 -- (La suppression du compte passe par l'API admin côté serveur : auth.admin.deleteUser,
 -- qui supprime toutes les lignes en cascade ; les fichiers Storage sont à supprimer
 -- via l'API Storage.)
@@ -1077,7 +1079,8 @@ begin
           'content_snapshot', a.content_snapshot, 'created_at', a.created_at
         ) order by a.created_at
       )
-      from public.moderation_actions a where a.target_user_id = v_uid
+      from public.moderation_actions a
+      where a.target_user_id = v_uid and a.action <> 'report_dismissed'
     ), '[]'::jsonb)
   )
   into v_result;

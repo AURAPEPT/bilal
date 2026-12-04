@@ -465,6 +465,9 @@ create policy "moderators: lecture par soi et les modérateurs"
 
 -- moderation_actions : décisions lisibles par la personne concernée et les
 -- modérateurs ; insertion par un modérateur en son nom ; ni modification ni suppression.
+-- Un classement sans suite (report_dismissed) n'est PAS montré à la personne visée :
+-- il ne restreint rien chez elle et révélerait l'existence (et, dans une conversation
+-- à deux, l'auteur) du signalement. Seul le signaleur en est informé (reports.status).
 grant select (
   id, target_type, target_id, target_user_id, report_id, action, reason_category,
   statement, suspended_until, content_snapshot, created_at
@@ -474,7 +477,10 @@ grant insert (moderator_id, target_type, target_id, report_id, action, reason_ca
 
 create policy "moderation_actions: lecture par la cible et les modérateurs"
   on public.moderation_actions for select to authenticated
-  using (target_user_id = (select auth.uid()) or (select public.is_moderator()));
+  using (
+    (target_user_id = (select auth.uid()) and action <> 'report_dismissed')
+    or (select public.is_moderator())
+  );
 
 create policy "moderation_actions: décision prise par un modérateur"
   on public.moderation_actions for insert to authenticated

@@ -74,7 +74,9 @@ export function Avatar({ src, name, seed, size = 'md', online = false, decorativ
           className="size-full bg-surface-2 object-cover"
         />
       ) : (
-        <span aria-hidden="true">{initialsOf(name)}</span>
+        // Initiales en contenu CSS : ce n'est pas un libellé (pas de « LB » dans le nom
+        // visible d'un bouton, ni dans un copier-coller) ; le nom est porté par aria-label.
+        <span aria-hidden="true" data-initials={initialsOf(name)} className="before:content-[attr(data-initials)]" />
       )}
     </span>
   )

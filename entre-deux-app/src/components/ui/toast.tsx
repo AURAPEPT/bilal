@@ -10,7 +10,11 @@ export type ToastOptions = {
   title: string
   description?: string
   tone?: ToastTone
-  /** Durée en ms (défaut : 5 s, 8 s pour une erreur). `Infinity` = jusqu'à fermeture. */
+  /**
+   * Durée en ms (défaut : 5 s, 8 s pour une erreur). `Infinity` = jusqu'à fermeture.
+   * Avec une `action`, le toast reste par défaut jusqu'à fermeture (le temps
+   * d'y arriver au clavier ou au lecteur d'écran : WCAG 2.2.1).
+   */
   duration?: number
   /** Action secondaire (ex. « Annuler »). Ferme le toast après le clic. */
   action?: { label: string; onClick: () => void }
@@ -47,7 +51,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [announcement, setAnnouncement] = useState({ polite: '', assertive: '' })
   const nextId = useRef(0)
 
+  // F8 : amène le focus sur le dernier toast (atteindre « Annuler » sans tout parcourir
+  // au clavier) ; à sa fermeture, le focus revient là où il était.
+  const regionRef = useRef<HTMLElement>(null)
+  const returnFocus = useRef<HTMLElement | null>(null)
+
   const dismiss = useCallback((id: number) => {
+    if (returnFocus.current && regionRef.current?.contains(document.activeElement)) {
+      returnFocus.current.focus()
+      returnFocus.current = null
+    }
     setToasts((list) => list.filter((t) => t.id !== id))
   }, [])
 
@@ -55,7 +68,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     nextId.current += 1
     const id = nextId.current
     setToasts((list) => [...list, { ...options, id }].slice(-MAX_VISIBLE))
-    const text = [options.title, options.description].filter(Boolean).join('. ')
+    const text = [options.title, options.description, options.action && `${options.action.label} : touche F8`]
+      .filter(Boolean)
+      .join('. ')
     setAnnouncement(options.tone === 'error' ? { polite: '', assertive: text } : { polite: text, assertive: '' })
     return id
   }, [])
@@ -71,6 +86,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [toast, dismiss],
   )
 
+  const hasToasts = toasts.length > 0
+  useEffect(() => {
+    if (!hasToasts) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'F8') return
+      const latest = regionRef.current?.querySelector<HTMLElement>('[data-toast]:last-child button')
+      if (!latest) return
+      event.preventDefault()
+      if (!regionRef.current?.contains(document.activeElement) && document.activeElement instanceof HTMLElement) {
+        returnFocus.current = document.activeElement
+      }
+      latest.focus()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [hasToasts])
+
   return (
     <ToastContext value={api}>
       {children}
@@ -81,17 +113,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div aria-live="assertive" aria-atomic="true" className="sr-only">
         {announcement.assertive}
       </div>
-      <section
-        aria-label="Notifications"
-        className={cn(
-          'pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-3',
-          'bottom-[calc(var(--toast-offset,1rem)+env(safe-area-inset-bottom))] md:inset-x-auto md:right-6 md:bottom-6 md:items-end md:px-0',
-        )}
-      >
-        {toasts.map((item) => (
-          <Toast key={item.id} item={item} onDismiss={dismiss} />
-        ))}
-      </section>
+      {hasToasts ? (
+        <section
+          ref={regionRef}
+          aria-label="Alertes et confirmations (F8)"
+          className={cn(
+            'pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-3',
+            'bottom-[calc(var(--toast-offset,1rem)+env(safe-area-inset-bottom))] md:inset-x-auto md:right-6 md:bottom-6 md:items-end md:px-0',
+          )}
+        >
+          {toasts.map((item) => (
+            <Toast key={item.id} item={item} onDismiss={dismiss} />
+          ))}
+        </section>
+      ) : null}
     </ToastContext>
   )
 }
@@ -104,7 +139,7 @@ const toneStyles: Record<ToastTone, { icon: typeof Info; className: string }> = 
 
 function Toast({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number) => void }) {
   const tone = item.tone ?? 'info'
-  const duration = item.duration ?? (tone === 'error' ? 8000 : 5000)
+  const duration = item.duration ?? (item.action ? Infinity : tone === 'error' ? 8000 : 5000)
   const [paused, setPaused] = useState(false)
   const { icon: Icon, className: iconClass } = toneStyles[tone]
 
@@ -116,6 +151,7 @@ function Toast({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number) =
 
   return (
     <div
+      data-toast=""
       onPointerEnter={() => setPaused(true)}
       onPointerLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}

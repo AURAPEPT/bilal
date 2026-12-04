@@ -35,6 +35,8 @@ export type AppShellProps = {
   unreadMessages?: number
   /** Affiche le lien « Modération » (/admin). Vient de `rpc('is_moderator')` : jamais une garantie d'accès. */
   isModerator?: boolean
+  /** Force le chemin servant à l'état actif (aperçus, tests). Défaut : l'URL courante. */
+  activePath?: string
   children: ReactNode
 }
 
@@ -88,7 +90,14 @@ type Counts = Partial<Record<NavKey, number>>
  * Montée par src/app/(app)/layout.tsx — les pages n'ont rien à faire, sauf
  * utiliser <Page> et <PageHeader>.
  */
-export function AppShell({ viewer, unreadNotifications = 0, unreadMessages = 0, isModerator = false, children }: AppShellProps) {
+export function AppShell({
+  viewer,
+  unreadNotifications = 0,
+  unreadMessages = 0,
+  isModerator = false,
+  activePath,
+  children,
+}: AppShellProps) {
   // Les valeurs serveur font foi à chaque nouveau rendu du layout ; entre-temps,
   // les pages peuvent les ajuster (useShellBadges).
   const [source, setSource] = useState({ messages: unreadMessages, notifications: unreadNotifications })
@@ -126,7 +135,7 @@ export function AppShell({ viewer, unreadNotifications = 0, unreadMessages = 0, 
         data-app-shell=""
         className="min-h-dvh md:grid md:grid-cols-[5.5rem_minmax(0,1fr)] lg:grid-cols-[16rem_minmax(0,1fr)]"
       >
-        <Sidebar items={items} counts={counts} viewer={viewer} />
+        <Sidebar items={items} counts={counts} viewer={viewer} activePath={activePath} />
         <div className="flex min-w-0 flex-col pb-(--shell-bottom)">
           <MobileTopBar viewer={viewer} unreadNotifications={live.notifications} isModerator={isModerator} />
           <main id="contenu" tabIndex={-1} className="flex-1 outline-none">
@@ -134,7 +143,7 @@ export function AppShell({ viewer, unreadNotifications = 0, unreadMessages = 0, 
           </main>
           <ShellFooter />
         </div>
-        <MobileTabBar items={items} counts={counts} username={username} />
+        <MobileTabBar items={items} counts={counts} username={username} activePath={activePath} />
       </div>
     </ShellBadgesContext>
   )
@@ -144,7 +153,17 @@ export function AppShell({ viewer, unreadNotifications = 0, unreadMessages = 0, 
    Barre latérale (md : icônes seules ; lg : icônes + libellés)
 --------------------------------------------------------------------------- */
 
-function Sidebar({ items, counts, viewer }: { items: NavItem[]; counts: Counts; viewer: ShellViewer | null }) {
+function Sidebar({
+  items,
+  counts,
+  viewer,
+  activePath,
+}: {
+  items: NavItem[]
+  counts: Counts
+  viewer: ShellViewer | null
+  activePath?: string
+}) {
   const username = viewer?.username ?? null
   return (
     <header className="sticky top-0 hidden h-dvh p-3 md:block">
@@ -159,9 +178,13 @@ function Sidebar({ items, counts, viewer }: { items: NavItem[]; counts: Counts; 
         </Link>
 
         <nav aria-label="Navigation principale" className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 py-1 scrollbar-none">
-          <Suspense fallback={<SidebarLinks items={items} counts={counts} active={null} />}>
-            <ActiveSidebarLinks items={items} counts={counts} username={username} />
-          </Suspense>
+          {activePath !== undefined ? (
+            <SidebarLinks items={items} counts={counts} active={activeNavKey(activePath, username)} />
+          ) : (
+            <Suspense fallback={<SidebarLinks items={items} counts={counts} active={null} />}>
+              <ActiveSidebarLinks items={items} counts={counts} username={username} />
+            </Suspense>
+          )}
         </nav>
 
         <div className="mt-3 flex justify-center">
@@ -255,11 +278,12 @@ function AccountCard({ viewer }: { viewer: ShellViewer | null }) {
     <div className="mt-4 flex flex-col items-center gap-1 border-t border-line pt-3 lg:flex-row">
       <Link
         href={`/u/${viewer.username}`}
-        aria-label={`Mon profil (${viewer.displayName})`}
         className="flex min-w-0 items-center gap-3 rounded-2xl p-1.5 transition-colors hover:bg-surface-2 lg:flex-1"
       >
         <Avatar src={viewer.avatarUrl} name={viewer.displayName} seed={viewer.username} size="md" decorative />
-        <span className="hidden min-w-0 lg:block">
+        {/* Nom lu à toutes les tailles (visible seulement à partir de lg) : « Mon profil : Lina, @lina ». */}
+        <span className="sr-only min-w-0 lg:not-sr-only lg:block">
+          <span className="sr-only">Mon profil : </span>
           <span className="block truncate font-bold leading-tight text-ink">{viewer.displayName}</span>
           <span className="block truncate text-sm text-muted">@{viewer.username}</span>
         </span>
@@ -424,7 +448,17 @@ function AccountSheet({
    Mobile : barre d'onglets
 --------------------------------------------------------------------------- */
 
-function MobileTabBar({ items, counts, username }: { items: NavItem[]; counts: Counts; username: string | null }) {
+function MobileTabBar({
+  items,
+  counts,
+  username,
+  activePath,
+}: {
+  items: NavItem[]
+  counts: Counts
+  username: string | null
+  activePath?: string
+}) {
   return (
     <nav
       data-shell-mobile-bar=""
@@ -432,7 +466,11 @@ function MobileTabBar({ items, counts, username }: { items: NavItem[]; counts: C
       className="glass fixed inset-x-0 bottom-0 z-30 border-t border-line/70 pb-safe md:hidden"
     >
       <Suspense fallback={<TabBarList items={items} counts={counts} active={null} />}>
-        <ActiveTabBarList items={items} counts={counts} username={username} />
+        {activePath !== undefined ? (
+          <TabBarList items={items} counts={counts} active={activeNavKey(activePath, username)} />
+        ) : (
+          <ActiveTabBarList items={items} counts={counts} username={username} />
+        )}
       </Suspense>
     </nav>
   )

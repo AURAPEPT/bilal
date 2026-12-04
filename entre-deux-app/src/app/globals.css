@@ -571,6 +571,33 @@
   }
 }
 
+/* Focus jamais caché sous une barre collante (WCAG 2.4.11) : le navigateur
+   garde cette marge quand il fait défiler vers l'élément qui reçoit le focus
+   (et vers une ancre). */
+:root:has([data-public-header]) {
+  scroll-padding-top: 5rem;
+}
+:root:has([data-app-shell]) {
+  scroll-padding-top: calc(var(--shell-topbar-h) + env(safe-area-inset-top) + 0.75rem);
+  scroll-padding-bottom: calc(var(--shell-tabbar-h) + env(safe-area-inset-bottom) + 0.75rem);
+}
+:root:has([data-app-shell] [data-page-header="always"]) {
+  scroll-padding-top: calc(var(--shell-topbar-h) + env(safe-area-inset-top) + 8.5rem);
+}
+:root:has([data-app-shell] [data-immersive]) {
+  scroll-padding-top: 0.75rem;
+  scroll-padding-bottom: 0.75rem;
+}
+@media (width >= 48rem) {
+  :root:has([data-app-shell]) {
+    scroll-padding-top: 0.75rem;
+    scroll-padding-bottom: 0.75rem;
+  }
+  :root:has([data-app-shell] [data-page-header]) {
+    scroll-padding-top: 8.5rem;
+  }
+}
+
 /* Hauteur visible entre les barres de la coquille (pages plein écran :
    conversation, carte…). Ex. <div className="flex h-shell flex-col">. */
 @utility h-shell {

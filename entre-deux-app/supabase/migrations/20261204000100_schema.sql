@@ -369,7 +369,9 @@ create table public.reports (
   target_user_id uuid references public.profiles (id) on delete set null,
   reason public.report_reason not null,
   details text,
-  content_snapshot jsonb not null,
+  -- Toujours remplacée par le trigger (le défaut ne sert qu'à rendre la colonne
+  -- facultative dans le type Insert généré : le client ne peut pas l'envoyer).
+  content_snapshot jsonb not null default '{}'::jsonb,
   status public.report_status not null default 'open',
   resolved_by uuid references public.profiles (id) on delete set null,
   resolved_at timestamptz,

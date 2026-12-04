@@ -102,7 +102,7 @@ function Modal({
               'md:m-auto md:max-h-[min(88dvh,52rem)] md:w-[calc(100%-2rem)] md:rounded-[1.75rem] md:border md:open:animate-pop-in',
               size === 'lg' ? 'md:max-w-2xl' : 'md:max-w-lg',
             )
-          : cn('max-h-[min(88dvh,52rem)] w-[calc(100%-2rem)] rounded-[1.75rem] open:animate-pop-in', sizes[size]),
+          : cn('m-auto max-h-[min(88dvh,52rem)] w-[calc(100%-2rem)] rounded-[1.75rem] open:animate-pop-in', sizes[size]),
         className,
       )}
     >

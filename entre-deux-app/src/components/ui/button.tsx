@@ -42,6 +42,8 @@ export function buttonVariants({
     'relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center whitespace-nowrap rounded-full font-semibold',
     'transition-[background-color,color,box-shadow,transform] duration-150 ease-out-soft active:translate-y-px',
     'disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50',
+    // En chargement : reste lisible (le spinner suffit à signaler l'attente).
+    'disabled:aria-busy:opacity-80',
     variantClasses[variant],
     sizeClasses[size],
     block && 'w-full',

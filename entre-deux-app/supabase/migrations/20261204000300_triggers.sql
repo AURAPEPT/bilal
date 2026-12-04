@@ -954,8 +954,14 @@ begin
     if new.moderator_id is distinct from v_uid or not public.is_moderator() then
       return new;
     end if;
-  elsif new.moderator_id is null then
-    -- service_role : le modérateur doit être nommé explicitement.
+  elsif new.moderator_id is null or not exists (
+    select 1
+    from public.moderators m
+    join public.profiles p on p.id = m.user_id
+    where m.user_id = new.moderator_id
+      and (p.suspended_until is null or p.suspended_until <= now())
+  ) then
+    -- service_role : le modérateur doit être nommé explicitement, et en être un (non suspendu).
     raise exception 'invalid_moderator';
   end if;
 

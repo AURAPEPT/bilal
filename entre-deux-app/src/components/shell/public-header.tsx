@@ -32,7 +32,7 @@ function ActionsForPath() {
 /** En-tête des pages publiques (landing, connexion, CGU, confidentialité). */
 export function PublicHeader() {
   return (
-    <header className="glass sticky top-0 z-40 border-b border-line/60 pt-safe">
+    <header data-public-header="" className="glass sticky top-0 z-40 border-b border-line/60 pt-safe">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
         <Link href="/" aria-label="Entre-Deux, accueil" className="rounded-xl p-1">
           <Logo size="sm" decorative />

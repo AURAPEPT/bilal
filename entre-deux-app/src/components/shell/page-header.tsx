@@ -51,6 +51,7 @@ export function PageHeader({
 }: PageHeaderProps) {
   return (
     <header
+      data-page-header={sticky === 'always' ? 'always' : sticky ? 'sticky' : undefined}
       className={cn(
         'z-20 -mx-[var(--page-px,1rem)] px-[var(--page-px,1rem)] pb-3 pt-4 md:pt-6',
         sticky === 'always' && 'glass sticky top-[var(--shell-top,0px)]',

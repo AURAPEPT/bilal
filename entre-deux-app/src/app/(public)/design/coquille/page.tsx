@@ -57,7 +57,13 @@ export default function CoquillePreviewPage() {
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-bg">
-      <AppShell viewer={{ username: 'lina_b', displayName: 'Lina Benali' }} unreadNotifications={3} unreadMessages={2} isModerator>
+      <AppShell
+        viewer={{ username: 'lina_b', displayName: 'Lina Benali' }}
+        unreadNotifications={3}
+        unreadMessages={2}
+        isModerator
+        activePath="/fil"
+      >
         <Page
           rail={
             <RightRail>
@@ -71,7 +77,7 @@ export default function CoquillePreviewPage() {
               >
                 <ul className="flex flex-col divide-y divide-line">
                   {offers.map((offer) => (
-                    <li key={offer.title} className="flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0">
+                    <li key={offer.title} className="flex flex-col items-start gap-1.5 py-3 first:pt-0 last:pb-0">
                       <ContractBadge contract={offer.contract} size="sm" />
                       <p className="font-semibold text-ink">{offer.title}</p>
                       <p className="flex items-center gap-1 text-sm text-muted">

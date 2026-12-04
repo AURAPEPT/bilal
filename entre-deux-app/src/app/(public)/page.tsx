@@ -74,7 +74,7 @@ function SectionIntro({ id, eyebrow, title, children }: { id: string; eyebrow: s
 
 function Hero() {
   return (
-    <section aria-labelledby="titre-accueil" className="relative overflow-hidden">
+    <section aria-labelledby="titre-accueil" className="relative overflow-x-clip">
       {/* Halos de couleur (décor) */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         <div className="absolute -right-40 -top-48 size-[36rem] rounded-full bg-[radial-gradient(closest-side,var(--accent),transparent)] opacity-25" />
@@ -119,9 +119,9 @@ function Hero() {
 function HeroCollage() {
   const bar = 'rounded-full bg-surface-3'
   return (
-    <div aria-hidden="true" className="relative mx-auto h-[23rem] w-full max-w-[26rem] select-none sm:h-[26rem] lg:h-[30rem]">
+    <div aria-hidden="true" className="relative mx-auto aspect-[13/15] w-full max-w-[26rem] select-none">
       {/* Carte « post » */}
-      <div className="absolute left-[4%] top-[9%] w-[80%] -rotate-3 rounded-card border border-line bg-surface p-5 shadow-pop">
+      <div className="absolute left-[3%] top-[10%] w-[78%] -rotate-3 rounded-card border border-line bg-surface p-4 shadow-pop sm:p-5">
         <div className="flex items-center gap-3">
           <span className="size-11 shrink-0 rounded-[35%] bg-lilac" />
           <div className="flex-1 space-y-2">
@@ -143,7 +143,7 @@ function HeroCollage() {
       </div>
 
       {/* Carte « offre » */}
-      <div className="absolute bottom-[5%] right-0 w-[72%] rotate-[4deg] rounded-card border-2 border-sticker-ink bg-surface p-4 shadow-sticker">
+      <div className="absolute bottom-[4%] right-0 w-[70%] rotate-[4deg] rounded-card border-2 border-sticker-ink bg-surface p-4 shadow-sticker">
         <div className="flex flex-wrap items-center gap-2">
           <ContractBadge contract="cdi" size="sm" />
           <ContractBadge contract="alternance" size="sm" />
@@ -169,17 +169,30 @@ function HeroCollage() {
       </div>
 
       {/* Stickers */}
-      <Badge tone="interim" variant="solid" className="absolute left-[-2%] top-[60%] -rotate-12 border-2 border-sticker-ink shadow-sticker-sm">
-        Intérim
-      </Badge>
-      <Badge tone="saisonnier" variant="solid" className="absolute right-[6%] top-[42%] rotate-6 border-2 border-sticker-ink shadow-sticker-sm">
-        Saisonnier
-      </Badge>
-      <Badge tone="moral" variant="solid" icon={HeartHandshake} className="absolute bottom-[34%] left-[10%] rotate-3 border-2 border-sticker-ink shadow-sticker-sm">
+      <Badge
+        tone="moral"
+        variant="solid"
+        icon={HeartHandshake}
+        className="absolute left-[8%] top-[1%] -rotate-6 border-2 border-sticker-ink shadow-sticker-sm"
+      >
         Moral
       </Badge>
-      <LogoMark className="absolute bottom-0 left-[4%] size-16 -rotate-12 drop-shadow-[3px_3px_0_var(--sticker-shadow)]" />
-      <svg viewBox="0 0 24 24" className="absolute left-[44%] top-[-2%] size-8 text-accent" fill="currentColor">
+      <Badge
+        tone="saisonnier"
+        variant="solid"
+        className="absolute right-[5%] top-[44%] rotate-6 border-2 border-sticker-ink shadow-sticker-sm"
+      >
+        Saisonnier
+      </Badge>
+      <Badge
+        tone="interim"
+        variant="solid"
+        className="absolute left-[2%] top-[66%] -rotate-12 border-2 border-sticker-ink shadow-sticker-sm"
+      >
+        Intérim
+      </Badge>
+      <LogoMark className="absolute bottom-[3%] left-[7%] size-14 -rotate-12 drop-shadow-[3px_3px_0_var(--sticker-shadow)] sm:size-16" />
+      <svg viewBox="0 0 24 24" className="absolute left-[46%] top-[1%] size-7 text-accent sm:size-8" fill="currentColor">
         <path d="M12 0c.6 5.6 2.4 8.4 7.6 9.6L24 12l-4.4 1.4c-5.2 1.2-7 4-7.6 9.6-.6-5.6-2.4-8.4-7.6-9.6L0 12l4.4-1.4C9.6 9.4 11.4 6.6 12 0Z" />
       </svg>
     </div>
@@ -249,7 +262,10 @@ function Why() {
   return (
     <section aria-labelledby="titre-pourquoi" className="mx-auto max-w-6xl px-4 sm:px-6">
       <div className="relative overflow-hidden rounded-[2rem] bg-surface-2 px-6 py-10 sm:px-10 md:px-14 md:py-14">
-        <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-[radial-gradient(closest-side,var(--sky),transparent)] opacity-20" />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-[radial-gradient(closest-side,var(--sky),transparent)] opacity-20"
+        />
         <h2 id="titre-pourquoi" className="relative text-sm font-bold uppercase tracking-[0.14em] text-accent-text">
           Pourquoi Entre-Deux
         </h2>
@@ -360,7 +376,10 @@ function HowItWorks() {
                 <p className="mt-1.5 text-[0.9375rem] text-muted">{text}</p>
               </div>
               {index < steps.length - 1 ? (
-                <ArrowRight aria-hidden="true" className="absolute -right-3.5 top-1/2 z-10 hidden size-7 -translate-y-1/2 rounded-full bg-bg p-1 text-muted md:block" />
+                <ArrowRight
+                  aria-hidden="true"
+                  className="absolute -right-3.5 top-1/2 z-10 hidden size-7 -translate-y-1/2 rounded-full bg-bg p-1 text-muted md:block"
+                />
               ) : null}
             </li>
           ))}
@@ -378,8 +397,20 @@ function FinalCta() {
   return (
     <section aria-labelledby="titre-rejoindre" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-24">
       <div className="relative overflow-hidden rounded-[2rem] border-2 border-sticker-ink bg-accent px-6 py-12 text-accent-ink shadow-sticker sm:px-12 md:py-16">
-        <LogoMark className="pointer-events-none absolute -bottom-10 -right-8 size-48 rotate-12 opacity-25 mix-blend-multiply md:size-64" />
-        <h2 id="titre-rejoindre" className="display-tight relative max-w-2xl text-[2.5rem] leading-[0.98] text-accent-ink sm:text-5xl md:text-6xl">
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 48 16"
+          className="pointer-events-none absolute -right-10 -top-6 w-60 -rotate-16 text-accent-ink opacity-[0.12] sm:-right-6 sm:top-6 md:w-80 lg:top-1/2 lg:right-12 lg:w-[24rem] lg:-translate-y-1/2"
+          fill="currentColor"
+        >
+          <circle cx="6" cy="8" r="5" />
+          <rect x="14" y="3" width="20" height="10" rx="5" />
+          <circle cx="42" cy="8" r="5" />
+        </svg>
+        <h2
+          id="titre-rejoindre"
+          className="display-tight relative max-w-2xl text-[2.5rem] leading-[0.98] text-accent-ink sm:text-5xl md:text-6xl"
+        >
           Ton prochain taff, on le cherche ensemble.
         </h2>
         <p className="relative mt-5 max-w-xl text-lg font-medium">

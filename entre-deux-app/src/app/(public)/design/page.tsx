@@ -115,14 +115,15 @@ export default function DesignPage() {
           </Button>
         }
       />
-      <div className="mt-2 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <nav aria-label="Sections de la galerie" className="-mx-1 overflow-x-auto px-1 scrollbar-none">
-          <ul className="flex gap-1">
+      <div className="mt-2 flex flex-col gap-4">
+        <ThemeSwitch legend="Thème de la galerie" className="sm:w-80" />
+        <nav aria-label="Sections de la galerie">
+          <ul className="-mx-3 flex flex-wrap gap-x-1">
             {sections.map(([id, label]) => (
               <li key={id}>
                 <a
                   href={`#${id}`}
-                  className="inline-flex h-10 items-center whitespace-nowrap rounded-full px-3.5 text-sm font-semibold text-muted hover:bg-surface-2 hover:text-ink"
+                  className="inline-flex h-11 items-center whitespace-nowrap rounded-full px-3.5 text-sm font-semibold text-muted hover:bg-surface-2 hover:text-ink"
                 >
                   {label}
                 </a>
@@ -130,7 +131,6 @@ export default function DesignPage() {
             ))}
           </ul>
         </nav>
-        <ThemeSwitch className="sm:w-72" />
       </div>
 
       <Section id="couleurs" title="Couleurs">

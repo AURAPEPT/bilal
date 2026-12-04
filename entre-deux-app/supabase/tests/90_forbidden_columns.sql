@@ -20,7 +20,7 @@ begin
   -- Colonnes que le client ne doit JAMAIS pouvoir modifier.
   for r in
     select * from (values
-      ('profiles', array['id', 'created_at', 'updated_at']),
+      ('profiles', array['id', 'created_at', 'updated_at', 'suspended_until']),
       ('friendships', array['id', 'requester_id', 'addressee_id', 'status', 'responded_at', 'created_at']),
       ('blocks', array['blocker_id', 'blocked_id', 'created_at']),
       ('communities', array['id', 'slug', 'owner_id', 'member_count', 'created_at']),
@@ -35,7 +35,13 @@ begin
       ('conversation_members', array['conversation_id', 'user_id', 'role', 'created_at']),
       ('messages', array['id', 'conversation_id', 'sender_id', 'body', 'media_path', 'media_kind', 'created_at']),
       ('notifications', array['id', 'user_id', 'actor_id', 'type', 'entity_id', 'created_at']),
-      ('reports', array['id', 'reporter_id', 'target_type', 'target_id', 'reason', 'details', 'status', 'created_at'])
+      ('reports', array['id', 'reporter_id', 'target_type', 'target_id', 'target_user_id', 'reason', 'details',
+                        'content_snapshot', 'status', 'resolved_by', 'resolved_at', 'resolution_note', 'created_at']),
+      ('moderators', array['user_id', 'created_at']),
+      ('moderation_actions', array['id', 'moderator_id', 'target_type', 'target_id', 'target_user_id', 'report_id',
+                                   'action', 'reason_category', 'statement', 'suspended_until', 'content_snapshot', 'created_at']),
+      ('public_notices', array['id', 'reporter_name', 'reporter_email', 'target_url', 'reason', 'details',
+                               'good_faith', 'resolved_at', 'created_at'])
     ) as t(tbl, cols)
   loop
     foreach v_col in array r.cols loop
@@ -49,7 +55,7 @@ begin
   -- Colonnes que le client ne doit pas pouvoir fixer à la création.
   for r in
     select * from (values
-      ('profiles', array['id', 'username', 'onboarded_at', 'terms_accepted_at', 'created_at']),
+      ('profiles', array['id', 'username', 'onboarded_at', 'terms_accepted_at', 'age_attested_at', 'suspended_until', 'created_at']),
       ('friendships', array['id', 'status', 'responded_at', 'created_at']),
       ('blocks', array['created_at']),
       ('communities', array['id', 'slug', 'name', 'owner_id', 'member_count', 'created_at']),
@@ -64,7 +70,12 @@ begin
       ('conversation_members', array['conversation_id', 'user_id', 'role', 'last_read_at', 'created_at']),
       ('messages', array['created_at']),
       ('notifications', array['user_id', 'actor_id', 'type', 'entity_id', 'read_at', 'created_at']),
-      ('reports', array['id', 'status', 'created_at'])
+      ('reports', array['id', 'target_user_id', 'content_snapshot', 'status', 'resolved_by', 'resolved_at',
+                        'resolution_note', 'created_at']),
+      ('moderators', array['user_id', 'created_at']),
+      ('moderation_actions', array['id', 'target_user_id', 'content_snapshot', 'created_at']),
+      ('public_notices', array['id', 'reporter_name', 'reporter_email', 'target_url', 'reason', 'details',
+                               'good_faith', 'status', 'resolved_at', 'created_at'])
     ) as t(tbl, cols)
   loop
     foreach v_col in array r.cols loop
@@ -74,6 +85,29 @@ begin
       );
     end loop;
   end loop;
+
+  -- Identité des modérateurs : jamais lisible avec une session de membre.
+  perform tests.ok(
+    not has_column_privilege('authenticated', 'public.reports', 'resolved_by', 'SELECT'),
+    'SELECT interdit : reports.resolved_by (identité du modérateur)'
+  );
+  perform tests.ok(
+    not has_column_privilege('authenticated', 'public.moderation_actions', 'moderator_id', 'SELECT'),
+    'SELECT interdit : moderation_actions.moderator_id (identité du modérateur)'
+  );
+  -- Aucune écriture des membres sur moderators / public_notices (hors statut).
+  perform tests.ok(
+    not has_table_privilege('authenticated', 'public.moderators', 'insert,update,delete'),
+    'moderators : aucune écriture pour les membres'
+  );
+  perform tests.ok(
+    not has_table_privilege('authenticated', 'public.public_notices', 'insert,delete'),
+    'public_notices : ni insertion ni suppression par les membres'
+  );
+  perform tests.ok(
+    not has_table_privilege('authenticated', 'public.moderation_actions', 'update,delete'),
+    'moderation_actions : journal en ajout seul (ni UPDATE ni DELETE)'
+  );
 
   -- Aucun TRUNCATE / REFERENCES / TRIGGER pour les membres.
   for r in select tablename from pg_tables where schemaname = 'public' order by tablename loop
@@ -145,22 +179,39 @@ select tests.is(
 );
 select tests.logout();
 
--- Onboarding : CGU obligatoires, horodatages fixés par le serveur.
+-- Onboarding : CGU et attestation d'âge obligatoires, horodatages fixés par le serveur.
 select tests.login('newbie');
 select tests.throws(
   'update public.profiles set onboarded_at = now() where id = auth.uid()',
-  '%profiles_onboarding_requires_terms%', 'onboarding impossible sans accepter les CGU'
+  '%profiles_onboarding_requirements%', 'onboarding impossible sans accepter les CGU ni attester son âge'
+);
+select tests.throws(
+  'update public.profiles set onboarded_at = now(), terms_accepted_at = now() where id = auth.uid()',
+  '%profiles_onboarding_requirements%', 'onboarding impossible sans attestation d''âge'
+);
+select tests.throws(
+  'update public.profiles set suspended_until = null where id = auth.uid()',
+  '%permission denied%', 'suspended_until non modifiable par soi'
 );
 select tests.affects(
   $q$update public.profiles
      set username = 'nouvelle_recrue', display_name = 'Nouvelle recrue',
-         terms_accepted_at = '2099-12-31', onboarded_at = '1999-01-01'
+         terms_accepted_at = '2099-12-31', age_attested_at = '2000-01-01', onboarded_at = '1999-01-01'
      where id = auth.uid()$q$,
   1, 'onboarding terminé'
 );
 select tests.ok(
-  (select terms_accepted_at = now() and onboarded_at = now() from public.profiles where id = auth.uid()),
-  'les dates d''acceptation et d''onboarding sont celles du serveur'
+  (select terms_accepted_at = now() and age_attested_at = now() and onboarded_at = now()
+   from public.profiles where id = auth.uid()),
+  'les dates d''acceptation, d''attestation d''âge et d''onboarding sont celles du serveur'
+);
+select tests.lives(
+  $q$update public.profiles set age_attested_at = null where id = auth.uid()$q$,
+  'tentative d''annuler l''attestation d''âge (sans effet)'
+);
+select tests.ok(
+  (select age_attested_at = now() from public.profiles where id = auth.uid()),
+  'l''attestation d''âge est définitive'
 );
 select tests.is(public.current_user_onboarded(), true, 'current_user_onboarded() = vrai après onboarding');
 select tests.logout();
