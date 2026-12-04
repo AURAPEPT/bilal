@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entre-Deux</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: pote bienveillant, direct, gen Z, jamais condescendant
+   IDEA: le banc de la salle d'attente devenu fil social : on s'y croise entre deux taffs
+   PICTURE: le fil lui-même (composer + posts) et le tableau des bons plans
+   COLOUR and TYPE: corail #ff4f3d en accent, encre indigo #1d1b4b, fond blanc / nuit #0f1020 ; Outfit + Inter
+   LAYOUT: 3 colonnes façon microblog (nav, fil, à-côté), une colonne + barre du bas sous 760px */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0f1020);--soft:light-dark(#fff3ef,#1a1b33);--ink:light-dark(#1d1b4b,#eceaff);
+--mut:light-dark(#5d5a86,#a9a6d4);--line:light-dark(#ece9f5,#2a2b4a);--acc:#ff4f3d;--acc-ink:#fff;
+--ind:light-dark(#1d1b4b,#8f8cff);--ok:light-dark(#0a7a4b,#5fd3a0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.logo{font-family:Outfit,Inter,sans-serif;margin:0;line-height:1.1}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.app{display:grid;grid-template-columns:240px minmax(0,600px) 320px;justify-content:center;min-height:100vh}
+.side{position:sticky;top:0;height:100vh;padding:18px 16px;display:flex;flex-direction:column;gap:6px;border-right:1px solid var(--line)}
+.logo{font-size:28px;font-weight:800;padding:6px 12px 18px;letter-spacing:-.5px}.logo b{color:var(--acc)}
+.nav a{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:999px;text-decoration:none;color:inherit;font-size:18px;font-weight:500}
+.nav a:hover{background:var(--soft)}.nav a[aria-current]{font-weight:700}
+.nav svg{width:24px;height:24px;flex:none}
+.cta{background:var(--acc);color:var(--acc-ink);border:0;border-radius:999px;padding:14px;font-weight:700;font-size:17px;margin-top:12px;min-height:48px}
+.cta:hover{filter:brightness(.95)}.cta:disabled{opacity:.5;cursor:default}
+.me{margin-top:auto;display:flex;gap:10px;align-items:center;padding:10px;border-radius:999px}
+main{border-right:1px solid var(--line);min-height:100vh}
+.head{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.head h1{font-size:21px;padding:14px 18px 6px}
+.tabs{display:flex;overflow-x:auto}
+.tabs button{flex:1 0 auto;background:none;border:0;padding:14px 16px;font-weight:600;color:var(--mut);border-bottom:3px solid transparent;min-height:48px}
+.tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--acc)}
+.note{margin:0;padding:10px 18px;background:var(--soft);font-size:14px;color:var(--mut);border-bottom:1px solid var(--line)}
+.compose{display:flex;gap:12px;padding:16px 18px;border-bottom:8px solid var(--soft)}
+.compose textarea{width:100%;border:0;background:none;resize:vertical;font-size:19px;min-height:72px;padding:6px 0}
+.compose textarea:focus{outline:none}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.grow{flex:1}
+.pill{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:8px 14px;font-size:15px;min-height:40px}
+.btn{background:var(--ink);color:var(--bg);border:0;border-radius:999px;padding:9px 18px;font-weight:700;min-height:40px}
+.btn.acc{background:var(--acc);color:var(--acc-ink)}.btn:disabled{opacity:.45;cursor:default}
+.count{font-size:14px;color:var(--mut);font-variant-numeric:tabular-nums}.count.warn{color:var(--acc)}
+.av{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;flex:none;font-family:Outfit,sans-serif}
+.post{display:flex;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.post:hover{background:color-mix(in srgb,var(--soft) 45%,transparent)}
+.meta{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline;font-size:15px}
+.meta b{font-weight:700}.meta span{color:var(--mut)}
+.chip{display:inline-block;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:999px;background:var(--soft);color:var(--ind);margin-left:2px}
+.chip.tip{background:#ffe4dc;color:#b3261a}.chip.sortie{background:#e2f6ec;color:#0a6a40}.chip.moral{background:#ece9ff;color:#3a33a8}
+.txt{margin:4px 0 8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:16.5px}
+.tag{color:var(--acc);font-weight:600}
+.acts{display:flex;gap:4px;margin-left:-10px;flex-wrap:wrap}
+.acts button{background:none;border:0;color:var(--mut);display:flex;gap:6px;align-items:center;padding:8px 10px;border-radius:999px;min-height:40px;font-size:14px}
+.acts button:hover{color:var(--acc);background:var(--soft)}
+.acts button.on{color:var(--acc)}.acts svg{width:19px;height:19px}
+.thread{border-left:2px solid var(--line);margin:6px 0 4px 4px;padding-left:12px}
+.rep{padding:8px 0;font-size:15px}.rep .txt{font-size:15.5px;margin:2px 0}
+.repbox{display:flex;gap:8px;margin-top:6px}.repbox input{flex:1;width:auto}.repbox button{flex:none}
+.repbox input,.field input,.field select,.field textarea,.search input{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:10px 12px;font-size:16px;min-height:44px}
+.empty{padding:48px 24px;text-align:center;color:var(--mut)}
+.empty h3{color:var(--ink);font-size:22px;margin-bottom:6px}
+aside{padding:14px 18px;display:flex;flex-direction:column;gap:16px}
+.box{background:var(--soft);border-radius:18px;padding:14px 16px}
+.box h2{font-size:20px;margin-bottom:8px}
+.trend{display:block;width:100%;text-align:left;background:none;border:0;padding:8px 0;border-radius:8px}
+.trend small{display:block;color:var(--mut);font-size:13px}
+.search{position:sticky;top:0;padding-top:4px;background:var(--bg);z-index:2}
+.search input{border-radius:999px;background:var(--soft);border-color:transparent;padding-left:18px}
+.offer{padding:16px 18px;border-bottom:1px solid var(--line)}
+.offer h3{font-size:19px;margin:6px 0 2px;overflow-wrap:anywhere}
+.badge{display:inline-block;font-size:13px;font-weight:700;padding:3px 10px;border-radius:6px;color:#fff;background:var(--ind)}
+.badge.interim{background:#e0620d}.badge.cdd{background:#2457d6}.badge.cdi{background:#0a7a4b}
+.where{color:var(--mut);font-size:15px}.pay{font-weight:600;white-space:nowrap}
+.offer a.go{color:var(--acc);font-weight:600}
+.form{padding:16px 18px;border-bottom:8px solid var(--soft);display:grid;gap:12px;grid-template-columns:1fr 1fr}
+.form .full{grid-column:1/-1}
+.field label{display:block;font-size:14px;font-weight:600;margin-bottom:4px}
+.field textarea{resize:vertical;min-height:90px}
+.err{color:var(--acc);font-size:14px;min-height:1em;margin:0}
+.warnbox{margin:0;padding:12px 18px;font-size:14px;border-bottom:1px solid var(--line);color:var(--mut)}
+.filters{display:flex;gap:8px;padding:12px 18px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.filters .pill[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+details.newo>summary{list-style:none;cursor:pointer;padding:14px 18px;font-weight:700;color:var(--acc);border-bottom:1px solid var(--line)}
+details.newo>summary::-webkit-details-marker{display:none}
+.prof{padding:18px;display:grid;gap:12px}
+.ok{color:var(--ok);font-size:14px;margin:0}
+.bottom{display:none}
+[hidden]{display:none!important}
+@media(max-width:1100px){.app{grid-template-columns:88px minmax(0,600px) 300px}.side .lbl,.side .logo i,.me .lbl{display:none}.cta{font-size:0;padding:0;width:52px;height:52px;align-self:center}.cta::before{content:"+";font-size:26px}.logo{text-align:center;padding:6px 0 18px}.nav a{justify-content:center}}
+@media(max-width:960px){.app{grid-template-columns:88px minmax(0,1fr)}aside{display:none}}
+@media(max-width:760px){.app{display:block}.side{display:none}main{border:0;padding-bottom:72px}
+.bottom{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--bg);border-top:1px solid var(--line);z-index:9;padding-bottom:env(safe-area-inset-bottom)}
+.bottom a{flex:1;display:grid;place-items:center;gap:2px;padding:8px 0;font-size:12px;text-decoration:none;color:var(--mut);min-height:56px}
+.bottom a[aria-current]{color:var(--acc);font-weight:700}.bottom svg{width:24px;height:24px}
+.form{grid-template-columns:1fr}#ofil{flex-basis:100%}.head h1 .logo{display:inline}}
+@media(prefers-reduced-motion:no-preference){.post,.offer{animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="side" aria-label="Navigation principale">
+    <div class="logo">entre<b>·</b><i>deux</i></div>
+    <div class="nav">
+      <a href="#fil" data-r="fil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span class="lbl">Le fil</span></a>
+      <a href="#taff" data-r="taff"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/></svg><span class="lbl">Bons plans taff</span></a>
+      <a href="#profil" data-r="profil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span class="lbl">Mon profil</span></a>
+    </div>
+    <button class="cta" id="ctaPost" type="button">Poster</button>
+    <div class="me" id="meBox"></div>
+  </nav>
+
+  <main>
+    <section id="v-fil">
+      <div class="head">
+        <h1>Le fil</h1>
+        <div class="tabs" role="group" aria-label="Filtrer le fil">
+          <button type="button" data-t="tout" aria-pressed="true">Tout</button>
+          <button type="button" data-t="tip" aria-pressed="false">Tips recherche</button>
+          <button type="button" data-t="discut" aria-pressed="false">Discut'</button>
+          <button type="button" data-t="sortie" aria-pressed="false">Sorties &amp; activités</button>
+          <button type="button" data-t="moral" aria-pressed="false">Coup de mou</button>
+        </div>
+      </div>
+      <p class="note" id="status">Connexion au fil…</p>
+      <form class="compose" id="compose" autocomplete="off">
+        <div class="av" id="myAv" aria-hidden="true">?</div>
+        <div class="grow">
+          <label for="ptxt" class="sr" hidden>Ton message</label>
+          <textarea id="ptxt" maxlength="280" placeholder="Quoi de neuf dans ta recherche ?"></textarea>
+          <div class="row">
+            <select class="pill" id="pcat" aria-label="Catégorie">
+              <option value="discut">Discut'</option>
+              <option value="tip">Tip recherche</option>
+              <option value="sortie">Sortie / activité</option>
+              <option value="moral">Coup de mou</option>
+            </select>
+            <span class="grow"></span>
+            <span class="count" id="pcount">280</span>
+            <button class="btn acc" id="psend" type="submit" disabled>Poster</button>
+          </div>
+          <p class="err" id="perr"></p>
+        </div>
+      </form>
+      <div id="feed"></div>
+    </section>
+
+    <section id="v-taff" hidden>
+      <div class="head"><h1>Bons plans taff</h1></div>
+      <p class="warnbox">Une offre sérieuse ne te demande jamais de payer pour être embauché·e, ni tes codes bancaires. Vérifie l'entreprise avant d'envoyer tes papiers.</p>
+      <details class="newo" id="newo">
+        <summary>+ Partager un bon plan (intérim, CDD, CDI)</summary>
+        <form class="form" id="oform" autocomplete="off" novalidate>
+          <div class="field"><label for="otype">Type de contrat</label>
+            <select id="otype"><option value="interim">Intérim</option><option value="cdd">CDD</option><option value="cdi">CDI</option></select></div>
+          <div class="field"><label for="otitre">Poste *</label><input id="otitre" maxlength="80" placeholder="Préparateur de commandes"></div>
+          <div class="field"><label for="oboite">Entreprise ou agence</label><input id="oboite" maxlength="60"></div>
+          <div class="field"><label for="oville">Ville *</label><input id="oville" maxlength="50" placeholder="Reims"></div>
+          <div class="field"><label for="osal">Salaire / taux horaire</label><input id="osal" maxlength="40" placeholder="12 €/h brut"></div>
+          <div class="field"><label for="olien">Lien de l'annonce (https)</label><input id="olien" type="url" maxlength="300" placeholder="https://…"></div>
+          <div class="field full"><label for="odesc">Le bon plan en deux mots *</label><textarea id="odesc" maxlength="500" placeholder="Horaires, permis, démarrage, comment postuler…"></textarea></div>
+          <div class="field full"><label for="ocontact">Comment postuler / contact</label><input id="ocontact" maxlength="120" placeholder="Passer à l'agence avec un CV, demander Sam"></div>
+          <p class="err full" id="oerr"></p>
+          <div class="row full"><span class="grow"></span><button class="btn acc" type="submit" id="osend">Publier le bon plan</button></div>
+        </form>
+      </details>
+      <div class="filters" role="group" aria-label="Filtrer les offres">
+        <button type="button" class="pill" data-o="tous" aria-pressed="true">Tous</button>
+        <button type="button" class="pill" data-o="interim" aria-pressed="false">Intérim</button>
+        <button type="button" class="pill" data-o="cdd" aria-pressed="false">CDD</button>
+        <button type="button" class="pill" data-o="cdi" aria-pressed="false">CDI</button>
+        <input class="pill grow" id="ofil" placeholder="Filtrer par ville ou poste" aria-label="Filtrer par ville ou poste">
+      </div>
+      <div id="offres"></div>
+    </section>
+
+    <section id="v-profil" hidden>
+      <div class="head"><h1>Mon profil</h1></div>
+      <form class="prof" id="pform" autocomplete="off">
+        <div class="field"><label for="fpseudo">Pseudo (tu n'es pas obligé·e de mettre ton vrai nom)</label><input id="fpseudo" maxlength="30"></div>
+        <div class="field"><label for="fmetier">Je cherche dans…</label><input id="fmetier" maxlength="60" placeholder="Logistique, vente, BTP…"></div>
+        <div class="field"><label for="fville">Ma ville / secteur</label><input id="fville" maxlength="50"></div>
+        <div class="field"><label for="fbio">Bio</label><textarea id="fbio" maxlength="160" rows="3"></textarea></div>
+        <div class="row"><button class="btn acc" type="submit" id="fsend">Enregistrer</button><p class="ok" id="fok"></p></div>
+      </form>
+      <div class="head" style="position:static"><h1>Mes posts</h1></div>
+      <div id="mine"></div>
+    </section>
+  </main>
+
+  <aside aria-label="À côté">
+    <div class="search"><input id="q" type="search" placeholder="Chercher dans le fil" aria-label="Chercher dans le fil"></div>
+    <div class="box"><h2>Ça parle de</h2><div id="trends"></div></div>
+    <div class="box"><h2>Derniers bons plans</h2><div id="lastOffers"></div></div>
+    <div class="box"><h2>L'esprit du lieu</h2><p style="margin:0;font-size:15px;color:var(--mut)">Ici on s'entraide entre deux taffs : tips, bons plans, sorties pas chères et soutien. Zéro jugement, zéro arnaque.</p></div>
+  </aside>
+</div>
+
+<nav class="bottom" aria-label="Navigation">
+  <a href="#fil" data-r="fil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Fil</a>
+  <a href="#taff" data-r="taff"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/></svg>Bons plans</a>
+  <a href="#profil" data-r="profil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profil</a>
+</nav>
+
+<script>
+{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const S={posts:[],offres:[],likes:[],reps:[],profils:{},names:{},uid:null,canWrite:true,owner:false,mode:'load',
+  tab:'tout',q:'',otype:'tous',ofil:'',open:new Set(),drafts:{},busy:new Set(),confirm:null};
+const CAT={tip:'Tip recherche',discut:"Discut'",sortie:'Sortie / activité',moral:'Coup de mou'};
+const TYPE={interim:'Intérim',cdd:'CDD',cdi:'CDI'};
+const ICON={rep:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
+  like:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20s-7-4.4-9-8.6C1.6 8.3 3.6 5 7 5c2 0 3.3 1.1 5 3 1.7-1.9 3-3 5-3 3.4 0 5.4 3.3 4 6.4-2 4.2-9 8.6-9 8.6z"/></svg>',
+  likeOn:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 20s-7-4.4-9-8.6C1.6 8.3 3.6 5 7 5c2 0 3.3 1.1 5 3 1.7-1.9 3-3 5-3 3.4 0 5.4 3.3 4 6.4-2 4.2-9 8.6-9 8.6z"/></svg>',
+  share:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v13M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>',
+  del:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>'};
+
+/* ---------- Stockage : base partagée si dispo, sinon démo locale ---------- */
+const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+function localStore(){
+  const K='entre-deux-demo';let D;
+  try{D=JSON.parse(localStorage.getItem(K))}catch(e){}
+  if(!D){const t=Date.now(),h=36e5;D={posts:{
+    a:{by:'demo1',cat:'tip',text:"Tip : je garde un tableau de toutes mes candidatures (date, boîte, relance). Ça évite de relancer deux fois la même personne #organisation",createdAt:t-2*h},
+    b:{by:'demo2',cat:'sortie',text:"Quelqu'un pour une balade dimanche matin ? Ça fait du bien de sortir de chez soi #sortie",createdAt:t-5*h},
+    c:{by:'demo3',cat:'moral',text:"Troisième refus cette semaine. Je souffle un coup et je repars lundi.",createdAt:t-9*h}},
+    offres:{},likes:{},reps:{r1:{post:'c',by:'demo1',text:"Courage, un refus c'est pas un jugement sur toi. On est là.",createdAt:t-8*h}},
+    profils:{demo1:{pseudo:'Nadia (exemple)'},demo2:{pseudo:'Kev (exemple)'},demo3:{pseudo:'Lou (exemple)'}}}}
+  const L={};const save=()=>{try{localStorage.setItem(K,JSON.stringify(D))}catch(e){}};
+  const list=c=>Object.entries(D[c]||{}).map(([id,v])=>({id,...v}));
+  const emit=c=>(L[c]||[]).forEach(f=>f(list(c)));
+  return{sub(c,f){(L[c]=L[c]||[]).push(f);f(list(c))},
+    async add(c,v){(D[c]=D[c]||{})[rid()]=v;save();emit(c)},
+    async set(c,id,v){(D[c]=D[c]||{})[id]=v;save();emit(c)},
+    async del(c,id){delete D[c][id];save();emit(c)}};
+}
+function dbStore(db){
+  return{sub(c,f,ordered){let q=db.collection(c);if(ordered)q=q.orderBy('createdAt','desc').limit(500);
+      return q.onSnapshot(s=>{ready(s.metadata.fromCache);f(s.docs.map(d=>({id:d.id,...d.data()})))},e=>fail(e))},
+    add:(c,v)=>db.collection(c).add(v),
+    set:(c,id,v)=>db.collection(c).doc(id).set(v),
+    del:(c,id)=>db.collection(c).doc(id).delete()};
+}
+let store=null,userCap=null,loadTimer=null;
+function ready(cache){if(!cache){clearTimeout(loadTimer);if(S.mode==='load'||S.mode==='slow'){S.mode='db';status()}}}
+function fail(e){clearTimeout(loadTimer);S.mode='err';status(e&&e.code)}
+function status(code){
+  const el=$('#status');const m={load:'Connexion au fil…',slow:"Le fil met du temps à répondre, ce qui s'affiche n'est peut-être pas à jour.",
+    demo:"Mode démo : les messages restent dans ton navigateur et les pseudos « (exemple) » sont fictifs. Une fois publiée, l'appli partage les posts entre tous les membres.",
+    err:"Impossible de joindre le fil pour l'instant ("+esc(code||'erreur')+")."};
+  if(S.mode==='db'){el.hidden=!(!S.canWrite);el.textContent='Lecture seule : ton accès ne permet pas de poster ici.';return}
+  el.hidden=false;el.textContent=m[S.mode]||'';
+}
+
+/* ---------- Helpers d'affichage ---------- */
+const hue=s=>{let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))%360;return h};
+const nameOf=id=>(S.profils[id]&&S.profils[id].pseudo)||S.names[id]||(id===S.uid?'Moi':'Membre');
+const handle=id=>'@'+nameOf(id).toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g,'').slice(0,15);
+const avatar=id=>{const n=nameOf(id);return `<div class="av" style="background:hsl(${hue(id)} 62% 46%)" aria-hidden="true">${esc(n.trim()[0]||'?').toUpperCase()}</div>`};
+function ago(t){const d=(Date.now()-t)/1e3;if(d<60)return"à l'instant";if(d<3600)return Math.floor(d/60)+' min';if(d<86400)return Math.floor(d/3600)+' h';
+  if(d<604800)return Math.floor(d/86400)+' j';return new Date(t).toLocaleDateString('fr-FR',{day:'numeric',month:'short'})}
+const rich=s=>String(s??'').split(/(#[\p{L}\p{N}_]{2,30})/u).map((x,i)=>i%2?'<span class="tag">'+esc(x)+'</span>':esc(x)).join('');
+const likesOf=id=>S.likes.filter(l=>l.post===id);
+const liked=id=>S.likes.some(l=>l.post===id&&l.by===S.uid);
+const mayDel=by=>S.canWrite&&(by===S.uid||S.owner);
+
+function postHTML(p){
+  const reps=S.reps.filter(r=>r.post===p.id).sort((a,b)=>a.createdAt-b.createdAt),lk=likesOf(p.id).length,on=liked(p.id),open=S.open.has(p.id);
+  const delKey='p:'+p.id;
+  return `<article class="post">${avatar(p.by)}<div class="grow">
+   <div class="meta"><b>${esc(nameOf(p.by))}</b><span>${esc(handle(p.by))} · ${ago(p.createdAt)}</span><span class="chip ${esc(p.cat)}">${esc(CAT[p.cat]||'Discut\'')}</span></div>
+   <p class="txt">${rich(p.text)}</p>
+   <div class="acts">
+    <button type="button" data-a="rep" data-id="${esc(p.id)}" aria-expanded="${open}">${ICON.rep}${reps.length||''}<span hidden>Répondre</span></button>
+    <button type="button" data-a="like" data-id="${esc(p.id)}" class="${on?'on':''}" aria-pressed="${on}" aria-label="J'aime">${on?ICON.likeOn:ICON.like}${lk||''}</button>
+    <button type="button" data-a="share" data-id="${esc(p.id)}" aria-label="Copier le post">${ICON.share}<span class="cp"></span></button>
+    ${mayDel(p.by)?`<button type="button" data-a="del" data-c="posts" data-id="${esc(p.id)}">${ICON.del}${S.confirm===delKey?'Supprimer ?':''}</button>`:''}
+   </div>
+   ${open?`<div class="thread">${reps.map(r=>`<div class="rep"><div class="meta"><b>${esc(nameOf(r.by))}</b><span>${ago(r.createdAt)}</span>
+      ${mayDel(r.by)?`<button type="button" class="pill" style="min-height:30px;padding:2px 10px;font-size:13px" data-a="del" data-c="reps" data-id="${esc(r.id)}">${S.confirm==='r:'+r.id?'Supprimer ?':'Suppr.'}</button>`:''}</div><p class="txt">${esc(r.text)}</p></div>`).join('')}
+      ${S.canWrite?`<form class="repbox" data-rf="${esc(p.id)}"><input id="rin-${esc(p.id)}" maxlength="280" placeholder="Ta réponse" aria-label="Ta réponse" value="${esc(S.drafts[p.id]||'')}"><button class="btn" type="submit">Répondre</button></form>`:''}</div>`:''}
+  </div></article>`;
+}
+function offerHTML(o){
+  const lk=likesOf(o.id).length,on=liked(o.id),link=/^https:\/\/\S+$/.test(o.lien||'')?o.lien:'';
+  return `<article class="offer"><div class="row"><span class="badge ${esc(o.type)}">${esc(TYPE[o.type]||'Offre')}</span><span class="where">${ago(o.createdAt)} · partagé par ${esc(nameOf(o.by))}</span></div>
+   <h3>${esc(o.titre)}</h3><div class="where">${esc([o.boite,o.ville].filter(Boolean).join(' · '))}${o.sal?` · <span class="pay">${esc(o.sal)}</span>`:''}</div>
+   <p class="txt">${esc(o.desc)}</p>
+   ${o.contact?`<p class="txt" style="font-size:15px"><b>Postuler :</b> ${esc(o.contact)}</p>`:''}
+   ${link?`<p style="margin:0 0 6px"><a class="go" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Voir l'annonce</a> <span class="where">(${esc(new URL(link).hostname)})</span></p>`:''}
+   <div class="acts"><button type="button" data-a="like" data-id="${esc(o.id)}" class="${on?'on':''}" aria-pressed="${on}">${on?ICON.likeOn:ICON.like}${lk?lk+' intéressé·e'+(lk>1?'s':''):'Intéressé·e'}</button>
+   ${mayDel(o.by)?`<button type="button" data-a="del" data-c="offres" data-id="${esc(o.id)}">${ICON.del}${S.confirm==='o:'+o.id?'Supprimer ?':'Retirer'}</button>`:''}</div></article>`;
+}
+const emptyHTML=(t,s)=>`<div class="empty"><h3>${t}</h3><p>${s}</p></div>`;
+
+/* ---------- Rendu ---------- */
+function render(){
+  const a=document.activeElement,aid=a&&a.id,sel=a&&a.selectionStart;
+  const route=(location.hash||'#fil').slice(1);const r=['fil','taff','profil'].includes(route)?route:'fil';
+  for(const v of['fil','taff','profil'])$('#v-'+v).hidden=v!==r;
+  $$('[data-r]').forEach(x=>x.dataset.r===r?x.setAttribute('aria-current','page'):x.removeAttribute('aria-current'));
+  const me=$('#myAv');me.style.background=`hsl(${hue(S.uid||'x')} 62% 46%)`;me.textContent=(nameOf(S.uid)[0]||'?').toUpperCase();
+  $('#meBox').innerHTML=S.uid?`${avatar(S.uid)}<div class="lbl"><b>${esc(nameOf(S.uid))}</b><div style="color:var(--mut);font-size:14px">${esc(handle(S.uid))}</div></div>`:'';
+  $('#compose').hidden=!S.canWrite;$('#newo').hidden=!S.canWrite;$('#ctaPost').disabled=!S.canWrite;
+  const q=S.q.toLowerCase();
+  const posts=S.posts.filter(p=>(S.tab==='tout'||p.cat===S.tab)&&(!q||p.text.toLowerCase().includes(q)||nameOf(p.by).toLowerCase().includes(q))).sort((a,b)=>b.createdAt-a.createdAt);
+  $('#feed').innerHTML=S.mode==='load'?emptyHTML('Chargement…',''):posts.length?posts.map(postHTML).join(''):
+    q?emptyHTML('Rien trouvé',"Aucun post ne contient « "+esc(S.q)+" ».")
+     :emptyHTML('Le fil est vide pour l\'instant','Lance la discussion : un tip, une galère, une sortie à proposer. Le premier post donne le ton.');
+  const f=S.ofil.toLowerCase();
+  const offs=S.offres.filter(o=>(S.otype==='tous'||o.type===S.otype)&&(!f||[o.ville,o.titre,o.boite].join(' ').toLowerCase().includes(f))).sort((a,b)=>b.createdAt-a.createdAt);
+  $('#offres').innerHTML=offs.length?offs.map(offerHTML).join(''):emptyHTML(S.offres.length?'Aucune offre pour ce filtre':'Pas encore de bon plan',S.offres.length?'Élargis la ville ou le type de contrat.':'Tu as vu passer une mission d\'intérim, un CDD ou un CDI ? Partage-le, ça peut débloquer quelqu\'un.');
+  const mine=S.posts.filter(p=>p.by===S.uid).sort((a,b)=>b.createdAt-a.createdAt);
+  $('#mine').innerHTML=mine.length?mine.map(postHTML).join(''):emptyHTML('Aucun post',"Tes posts s'afficheront ici.");
+  const tc={};for(const p of S.posts)for(const m of p.text.matchAll(/#([\p{L}\p{N}_]{2,30})/gu)){const k=m[1].toLowerCase();tc[k]=(tc[k]||0)+1}
+  const top=Object.entries(tc).sort((a,b)=>b[1]-a[1]).slice(0,6);
+  $('#trends').innerHTML=top.length?top.map(([k,n])=>`<button type="button" class="trend" data-tag="${esc(k)}"><b>#${esc(k)}</b><small>${n} post${n>1?'s':''}</small></button>`).join(''):'<p style="margin:0;color:var(--mut);font-size:15px">Ajoute des #hashtags à tes posts pour lancer une tendance.</p>';
+  const lo=[...S.offres].sort((a,b)=>b.createdAt-a.createdAt).slice(0,3);
+  $('#lastOffers').innerHTML=lo.length?lo.map(o=>`<a href="#taff" class="trend" style="text-decoration:none;color:inherit"><span class="badge ${esc(o.type)}">${esc(TYPE[o.type]||'')}</span> <b>${esc(o.titre)}</b><small>${esc(o.ville)} · ${ago(o.createdAt)}</small></a>`).join(''):'<p style="margin:0;color:var(--mut);font-size:15px">Aucun bon plan pour le moment.</p>';
+  if(aid){const n=document.getElementById(aid);if(n&&n!==document.activeElement){n.focus();try{n.setSelectionRange(sel,sel)}catch(e){}}}
+  resolveNames();
+}
+let asked=new Set();
+function resolveNames(){
+  if(!userCap||!userCap.profiles)return;
+  const ids=[...new Set([...S.posts,...S.offres,...S.reps].map(x=>x.by).concat(S.uid||[]))].filter(id=>id&&!(S.profils[id]&&S.profils[id].pseudo)&&!asked.has(id));
+  if(!ids.length)return;ids.forEach(i=>asked.add(i));
+  userCap.profiles(ids).then(ps=>{for(const id of ids)S.names[id]=(ps&&ps[id]&&ps[id].name)||'';render()}).catch(()=>{});
+}
+
+/* ---------- Actions ---------- */
+async function guarded(key,fn,errEl){if(S.busy.has(key))return;S.busy.add(key);
+  try{await fn()}catch(e){const msg=e&&e.code==='quota_exceeded'?"L'espace de stockage est plein, impossible d'ajouter du contenu.":e&&e.code==='invalid_argument'?"Ton accès ne permet pas d'écrire ici.":"Ça n'a pas marché, réessaie dans un instant.";
+    if(errEl)errEl.textContent=msg;if(e&&e.code==='invalid_argument'){S.canWrite=false;status();render()}}
+  finally{S.busy.delete(key)}}
+const ptxt=$('#ptxt');
+ptxt.addEventListener('input',()=>{const n=280-ptxt.value.length;$('#pcount').textContent=n;$('#pcount').classList.toggle('warn',n<20);$('#psend').disabled=!ptxt.value.trim()});
+$('#compose').addEventListener('submit',e=>{e.preventDefault();const text=ptxt.value.trim();if(!text||!store)return;$('#perr').textContent='';
+  guarded('post',async()=>{await store.add('posts',{by:S.uid,cat:$('#pcat').value,text,createdAt:Date.now()});ptxt.value='';ptxt.dispatchEvent(new Event('input'))},$('#perr'))});
+$('#ctaPost').addEventListener('click',()=>{location.hash='#fil';setTimeout(()=>ptxt.focus(),50)});
+$$('.tabs button').forEach(b=>b.addEventListener('click',()=>{S.tab=b.dataset.t;$$('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()}));
+$('#q').addEventListener('input',e=>{S.q=e.target.value.trim();if(location.hash!=='#fil'&&location.hash)location.hash='#fil';render()});
+$$('.filters [data-o]').forEach(b=>b.addEventListener('click',()=>{S.otype=b.dataset.o;$$('.filters [data-o]').forEach(x=>x.setAttribute('aria-pressed',x===b));render()}));
+$('#ofil').addEventListener('input',e=>{S.ofil=e.target.value.trim();render()});
+document.addEventListener('input',e=>{const m=e.target.id&&e.target.id.match(/^rin-(.+)$/);if(m)S.drafts[m[1]]=e.target.value});
+document.addEventListener('submit',e=>{const f=e.target.closest('[data-rf]');if(!f)return;e.preventDefault();const id=f.dataset.rf,text=(S.drafts[id]||'').trim();if(!text||!store)return;
+  guarded('rep'+id,async()=>{await store.add('reps',{post:id,by:S.uid,text,createdAt:Date.now()});S.drafts[id]='';render()})});
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-tag]');if(t){S.q='#'+t.dataset.tag;$('#q').value=S.q;location.hash='#fil';render();return}
+  const b=e.target.closest('[data-a]');if(!b)return;const id=b.dataset.id,a=b.dataset.a;
+  if(a==='rep'){S.open.has(id)?S.open.delete(id):S.open.add(id);render();if(S.open.has(id)){const n=document.getElementById('rin-'+id);n&&n.focus()}}
+  else if(a==='like'){if(!S.canWrite||!store||!S.uid)return;const lid=(id+'__'+S.uid).replace(/[^A-Za-z0-9_\-.~:@+]/g,'_');
+    guarded('like'+id,()=>liked(id)?store.del('likes',lid):store.set('likes',lid,{post:id,by:S.uid,createdAt:Date.now()}))}
+  else if(a==='share'){const p=S.posts.find(x=>x.id===id);if(!p)return;const out=b.querySelector('.cp');
+    navigator.clipboard.writeText(nameOf(p.by)+' sur Entre-Deux : '+p.text).then(()=>{out.textContent='Copié'},()=>{out.textContent='Copie impossible'});setTimeout(()=>{out.textContent=''},1800)}
+  else if(a==='del'){const c=b.dataset.c,key=(c==='posts'?'p:':c==='reps'?'r:':'o:')+id;
+    if(S.confirm!==key){S.confirm=key;render();setTimeout(()=>{if(S.confirm===key){S.confirm=null;render()}},4000);return}
+    S.confirm=null;guarded('del'+id,()=>store.del(c,id))}
+});
+$('#oform').addEventListener('submit',e=>{e.preventDefault();const v=k=>$('#o'+k).value.trim(),err=$('#oerr');err.textContent='';
+  const o={type:v('type'),titre:v('titre'),boite:v('boite'),ville:v('ville'),sal:v('sal'),lien:v('lien'),desc:v('desc'),contact:v('contact')};
+  if(!o.titre||!o.ville||!o.desc){err.textContent='Remplis au moins le poste, la ville et la description.';return}
+  if(o.lien&&!/^https:\/\/\S+\.\S+/.test(o.lien)){err.textContent='Le lien doit commencer par https://';return}
+  guarded('offre',async()=>{await store.add('offres',{...o,by:S.uid,createdAt:Date.now()});$('#oform').reset();$('#newo').open=false},err)});
+$('#pform').addEventListener('submit',e=>{e.preventDefault();if(!S.uid||!store)return;const ok=$('#fok');
+  const p={pseudo:$('#fpseudo').value.trim(),metier:$('#fmetier').value.trim(),ville:$('#fville').value.trim(),bio:$('#fbio').value.trim()};
+  guarded('prof',async()=>{await store.set('profils',S.uid,p);ok.textContent='Profil enregistré';setTimeout(()=>ok.textContent='',2500)},ok)});
+function fillProfile(){const p=S.profils[S.uid]||{};for(const[k,id]of[['pseudo','fpseudo'],['metier','fmetier'],['ville','fville'],['bio','fbio']]){const el=$('#'+id);if(document.activeElement!==el&&!el.dataset.touched)el.value=p[k]||''}}
+$$('#pform input,#pform textarea').forEach(el=>el.addEventListener('input',()=>el.dataset.touched=1));
+window.addEventListener('hashchange',render);
+setInterval(render,60000);
+
+/* ---------- Démarrage ---------- */
+function start(st){store=st;
+  store.sub('posts',l=>{S.posts=l;render()},true);
+  store.sub('offres',l=>{S.offres=l;render()},true);
+  store.sub('reps',l=>{S.reps=l;render()},true);
+  store.sub('likes',l=>{S.likes=l;render()},true);
+  store.sub('profils',l=>{S.profils=Object.fromEntries(l.map(p=>[p.id,p]));fillProfile();render()},false);
+}
+render();
+(async()=>{
+  const c=window.claude;let db=null;
+  try{db=c&&c.use?await c.use('db'):null}catch(e){db=null}
+  if(!db){S.mode='demo';S.uid='moi';status();start(localStore());return}
+  try{userCap=await c.use('user')}catch(e){userCap=null}
+  try{S.uid=userCap?await userCap.id():null}catch(e){}
+  try{S.owner=userCap?!!(await userCap.isOwner()):false}catch(e){}
+  try{const w=userCap?await userCap.can('data.write'):null;S.canWrite=w!==false&&!!S.uid}catch(e){S.canWrite=!!S.uid}
+  loadTimer=setTimeout(()=>{if(S.mode==='load'){S.mode='slow';status()}},10000);
+  status();start(dbStore(db));
+})();
+}
+</script>
+</body>
+</html>
