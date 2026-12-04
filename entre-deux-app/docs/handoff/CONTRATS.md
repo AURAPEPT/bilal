@@ -63,3 +63,11 @@ if (!check.ok) return { ok: false, error: check.error } // les fichiers invalide
 // check.media[i] = { kind: 'image' | 'video', mime } → utiliser ce kind (pas celui envoyé par le client)
 ```
 Buckets : `'avatars'` (image), `'post-media'` (image/vidéo), `'message-media'` (image). Testé contre la pile locale (`e2e/server/media-verify.mts`).
+
+## Décisions juridiques (coordinateur) — OBLIGATOIRE
+Lire `docs/CONFORMITE.md` §0 (D1 à D5) et la ligne de son agent au §3 avant d'écrire un formulaire. Résumé :
+- **D1** : inscription réservée aux 15 ans et plus (`MIN_SIGNUP_AGE` de `@/config/policy`, dérivé de `site.minimumAge`) ; deux cases distinctes non pré-cochées (âge / CGU) ; jamais de date de naissance.
+- **D2** : offre d'emploi avec employeur, ville et description obligatoires, date de publication affichée, case de certification, encarts règles et anti-arnaque, mention « entreprise de travail temporaire » pour l'intérim.
+- **D3** : `/signaler` (art. 16 DSA) et exposé des motifs (art. 17 DSA) selon le modèle ; signalement in-app avec mention de bonne foi.
+- **D4** : aucun traceur soumis à consentement (pas de bandeau) : ni mesure d'audience, ni script, ni `localStorage` à des fins non nécessaires.
+- Identité de l'éditeur : `src/config/site.ts` ; ne jamais inventer une valeur `À_COMPLÉTER`. `npm run check:launch` refuse le lancement tant qu'il en reste.

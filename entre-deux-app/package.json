@@ -14,7 +14,8 @@
     "stack:status": "bash scripts/local-stack/status.sh",
     "test:db": "bash scripts/test-db.sh",
     "test:api": "playwright test --project=api",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "check:launch": "node scripts/check-launch.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

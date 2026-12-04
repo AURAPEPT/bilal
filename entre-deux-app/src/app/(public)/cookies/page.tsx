@@ -53,7 +53,11 @@ const COOKIE_ROWS = [
     <code key="pkce" className="font-mono text-sm break-all">
       sb-‹projet›-auth-token-code-verifier
     </code>,
-    'Sécurise la connexion avec Google, Apple ou un lien e-mail : vérifie que c’est bien vous qui terminez la connexion commencée.',
+    <>
+      Sécurise la connexion avec Google, Apple ou un lien e-mail&nbsp;: vérifie que c’est bien vous qui terminez
+      la connexion commencée. Variantes possibles en <code className="font-mono text-sm">…-flow-‹n›-code-verifier</code>{' '}
+      et <code className="font-mono text-sm">…-flows-code-verifier</code>.
+    </>,
     'Le temps de la connexion (supprimé ensuite).',
     'Indispensable (sécurité de l’authentification)',
   ],

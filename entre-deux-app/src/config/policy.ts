@@ -1,8 +1,13 @@
 // Règles produit partagées (propriétaire : coordinateur).
 // Les valeurs liées au droit sont confirmées ou corrigées par docs/CONFORMITE.md.
 
-/** Âge minimal pour créer un compte. Valeur provisoire, à confirmer par l'analyse juridique (docs/CONFORMITE.md). */
-export const MIN_SIGNUP_AGE = 15
+import { site } from '@/config/site'
+
+/**
+ * Âge minimal pour créer un compte : 15 ans (décision D1 de docs/CONFORMITE.md, art. 45 de la loi n° 78-17).
+ * Source unique : `site.minimumAge`, aussi affiché dans les CGU et la politique de confidentialité.
+ */
+export const MIN_SIGNUP_AGE = site.minimumAge
 
 /** Longueurs maximales, identiques aux contraintes CHECK de la base. */
 export const LIMITS = {

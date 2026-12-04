@@ -7,6 +7,7 @@ import { Constants } from '@/lib/database.types'
 import { getSessionUser } from '@/lib/auth'
 import { fail, ok, type ActionResult } from '@/lib/actions/result'
 import { humanizeError, SESSION_EXPIRED_MESSAGE } from '@/lib/errors'
+import { verifyUploadedMediaList } from '@/lib/media/verify'
 import { getPosts } from '@/lib/posts/queries'
 import type { PostPage } from '@/lib/posts/types'
 import { createClient } from '@/lib/supabase/server'
@@ -103,6 +104,21 @@ export async function createPost(input: CreatePostInput): Promise<ActionResult<{
     return fail(problem)
   }
 
+  // Contenu réel des fichiers (Storage se fie au type déclaré par le navigateur) : on lit
+  // leurs premiers octets côté serveur ; les fichiers invalides sont supprimés par verify.
+  let kinds: Array<'image' | 'video'> = []
+  if (paths.length > 0) {
+    const check = await verifyUploadedMediaList('post-media', paths, user.id, ['image', 'video'])
+    if (!check.ok) return fail(check.error)
+    kinds = check.media.map((m) => m.kind)
+    const mismatch = kinds.some((kind, i) => kind !== media[i]?.kind)
+    const realVideos = kinds.filter((kind) => kind === 'video').length
+    if (mismatch || (realVideos > 0 && kinds.length > 1)) {
+      await removeOwnFiles(user.id, paths)
+      return fail(mismatch ? 'Un des fichiers n’a pas le bon format.' : 'Une vidéo se publie seule, sans photo.')
+    }
+  }
+
   const supabase = await createClient()
   const id = crypto.randomUUID()
   const { error: postError } = await supabase.from('posts').insert({
@@ -128,7 +144,8 @@ export async function createPost(input: CreatePostInput): Promise<ActionResult<{
         post_id: id,
         owner_id: user.id,
         path: m.path,
-        kind: m.kind,
+        // Type réel détecté côté serveur (jamais celui annoncé par le client).
+        kind: kinds[position] ?? m.kind,
         width: m.width ?? null,
         height: m.height ?? null,
         position,
