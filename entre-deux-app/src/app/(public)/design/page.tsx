@@ -264,7 +264,7 @@ export default function DesignPage() {
           </Field>
         </div>
         <ComposerDemo />
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Checkbox name="terms" label="J’accepte les conditions d’utilisation" description="Tu peux les relire quand tu veux." />
           <Checkbox name="age" label="J’atteste avoir l’âge minimum requis" error="Coche cette case pour continuer." />
           <Switch name="private" label="Groupe privé" description="Les demandes d’adhésion doivent être validées." />
@@ -317,7 +317,7 @@ export default function DesignPage() {
       </Section>
 
       <Section id="cartes" title="Cartes et états">
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Card>
             <CardHeader
               title="Carte standard"
@@ -343,7 +343,7 @@ export default function DesignPage() {
             <p className="mt-1 font-medium">Appel à l’action fort (une par écran au plus).</p>
           </Card>
         </div>
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Card padding="none">
             <EmptyState
               icon={Inbox}

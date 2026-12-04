@@ -59,7 +59,7 @@ export function UserChip({ user, size = 'md', href, meta, online, trailing, clas
             <span className={cn('truncate font-semibold text-ink', size === 'lg' && 'text-lg')}>{user.displayName}</span>
           )}
           {meta ? (
-            <span className="shrink-0 text-sm text-muted">
+            <span className="min-w-0 shrink-[4] truncate text-sm text-muted">
               <span aria-hidden="true">· </span>
               {meta}
             </span>

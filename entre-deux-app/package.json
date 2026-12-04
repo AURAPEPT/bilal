@@ -6,7 +6,15 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "stack:install": "bash scripts/local-stack/install.sh",
+    "stack:up": "bash scripts/local-stack/up.sh",
+    "stack:down": "bash scripts/local-stack/down.sh",
+    "stack:reset": "bash scripts/local-stack/reset-db.sh",
+    "stack:status": "bash scripts/local-stack/status.sh",
+    "test:db": "bash scripts/test-db.sh",
+    "test:api": "playwright test --project=api",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -21,6 +29,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
