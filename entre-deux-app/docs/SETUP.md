@@ -67,7 +67,7 @@ Règles :
 - `.env.local` n'est jamais commité (`.gitignore` ignore `.env*`, sauf `.env.example`).
 - La clé secrète contourne la RLS : elle n'est lue que par `src/lib/supabase/admin.ts` (module `server-only`) et ne doit jamais être préfixée par `NEXT_PUBLIC_`.
 - `next.config.ts` lit `NEXT_PUBLIC_SUPABASE_URL` **au démarrage / au build** pour construire la Content-Security-Policy (origines Supabase autorisées) : après un changement de cette variable, relance `next dev` ou redéploie.
-- Sans ces variables, le site démarre quand même : un message explicite s'affiche dans la console du serveur et les pages membres redirigent vers `/connexion`.
+- Sans ces variables, le site ne plante pas au démarrage : un message explicite s'affiche dans la console du serveur ; en développement les pages membres redirigent vers `/connexion`, en production elles échouent avec ce même message dans les journaux.
 
 ## 5. Authentification
 

@@ -203,7 +203,13 @@ function HeroCollage() {
    Ce que tu fais sur Entre-Deux
 --------------------------------------------------------------------------- */
 
-const features: { icon: LucideIcon; tone: StickerTone; title: string; text: string; extra?: ReactNode }[] = [
+const features: {
+  icon: LucideIcon
+  tone: StickerTone
+  title: string
+  text: string
+  extra?: ReactNode
+}[] = [
   {
     icon: Lightbulb,
     tone: 'sun',
@@ -296,7 +302,12 @@ function Why() {
    Sécurité et bienveillance
 --------------------------------------------------------------------------- */
 
-const safety: { icon: LucideIcon; tone: StickerTone; title: string; text: ReactNode }[] = [
+const safety: {
+  icon: LucideIcon
+  tone: StickerTone
+  title: string
+  text: ReactNode
+}[] = [
   {
     icon: HeartHandshake,
     tone: 'rose',
@@ -355,9 +366,21 @@ function Safety() {
 --------------------------------------------------------------------------- */
 
 const steps: { icon: LucideIcon; title: string; text: string }[] = [
-  { icon: UserRoundPlus, title: 'Crée ton compte', text: 'Avec Google, Apple ou ton e-mail.' },
-  { icon: Smile, title: 'Présente-toi', text: 'Un pseudo, ce que tu cherches, ta ville. Tu partages ce que tu veux.' },
-  { icon: Rocket, title: 'Lance-toi', text: 'Pose une question, partage un bon plan, ajoute des amis.' },
+  {
+    icon: UserRoundPlus,
+    title: 'Crée ton compte',
+    text: 'Avec Google, Apple ou ton e-mail.',
+  },
+  {
+    icon: Smile,
+    title: 'Présente-toi',
+    text: 'Un pseudo, ce que tu cherches, ta ville. Tu partages ce que tu veux.',
+  },
+  {
+    icon: Rocket,
+    title: 'Lance-toi',
+    text: 'Pose une question, partage un bon plan, ajoute des amis.',
+  },
 ]
 
 function HowItWorks() {

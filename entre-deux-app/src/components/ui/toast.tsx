@@ -48,7 +48,10 @@ const MAX_VISIBLE = 3
 /** Fournit useToast() à toute l'app. Monté une fois dans le layout racine. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([])
-  const [announcement, setAnnouncement] = useState({ polite: '', assertive: '' })
+  const [announcement, setAnnouncement] = useState({
+    polite: '',
+    assertive: '',
+  })
   const nextId = useRef(0)
 
   // F8 : amène le focus sur le dernier toast (atteindre « Annuler » sans tout parcourir
@@ -68,9 +71,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     nextId.current += 1
     const id = nextId.current
     setToasts((list) => [...list, { ...options, id }].slice(-MAX_VISIBLE))
-    const text = [options.title, options.description, options.action && `${options.action.label} : touche F8`]
-      .filter(Boolean)
-      .join('. ')
+    const text = [options.title, options.description, options.action && `${options.action.label} : touche F8`].filter(Boolean).join('. ')
     setAnnouncement(options.tone === 'error' ? { polite: '', assertive: text } : { polite: text, assertive: '' })
     return id
   }, [])

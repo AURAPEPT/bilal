@@ -100,19 +100,31 @@ export function AppShell({
 }: AppShellProps) {
   // Les valeurs serveur font foi à chaque nouveau rendu du layout ; entre-temps,
   // les pages peuvent les ajuster (useShellBadges).
-  const [source, setSource] = useState({ messages: unreadMessages, notifications: unreadNotifications })
+  const [source, setSource] = useState({
+    messages: unreadMessages,
+    notifications: unreadNotifications,
+  })
   const [live, setLive] = useState(source)
   if (source.messages !== unreadMessages || source.notifications !== unreadNotifications) {
-    const next = { messages: unreadMessages, notifications: unreadNotifications }
+    const next = {
+      messages: unreadMessages,
+      notifications: unreadNotifications,
+    }
     setSource(next)
     setLive(next)
   }
 
   const setUnreadMessages = useCallback((next: CountUpdate) => {
-    setLive((c) => ({ ...c, messages: Math.max(0, typeof next === 'function' ? next(c.messages) : next) }))
+    setLive((c) => ({
+      ...c,
+      messages: Math.max(0, typeof next === 'function' ? next(c.messages) : next),
+    }))
   }, [])
   const setUnreadNotifications = useCallback((next: CountUpdate) => {
-    setLive((c) => ({ ...c, notifications: Math.max(0, typeof next === 'function' ? next(c.notifications) : next) }))
+    setLive((c) => ({
+      ...c,
+      notifications: Math.max(0, typeof next === 'function' ? next(c.notifications) : next),
+    }))
   }, [])
 
   const badges = useMemo<ShellBadges>(
@@ -127,14 +139,14 @@ export function AppShell({
 
   const username = viewer?.username ?? null
   const items = navItems(username, isModerator)
-  const counts: Counts = { messages: live.messages, notifications: live.notifications }
+  const counts: Counts = {
+    messages: live.messages,
+    notifications: live.notifications,
+  }
 
   return (
     <ShellBadgesContext value={badges}>
-      <div
-        data-app-shell=""
-        className="min-h-dvh md:grid md:grid-cols-[5.5rem_minmax(0,1fr)] lg:grid-cols-[16rem_minmax(0,1fr)]"
-      >
+      <div data-app-shell="" className="min-h-dvh md:grid md:grid-cols-[5.5rem_minmax(0,1fr)] lg:grid-cols-[16rem_minmax(0,1fr)]">
         <Sidebar items={items} counts={counts} viewer={viewer} activePath={activePath} />
         <div className="flex min-w-0 flex-col pb-(--shell-bottom)">
           <MobileTopBar viewer={viewer} unreadNotifications={live.notifications} isModerator={isModerator} />
@@ -292,10 +304,18 @@ function AccountCard({ viewer }: { viewer: ShellViewer | null }) {
         label="Mon compte"
         align="start"
         items={[
-          { label: 'Mon profil', icon: CircleUserRound, href: `/u/${viewer.username}` },
+          {
+            label: 'Mon profil',
+            icon: CircleUserRound,
+            href: `/u/${viewer.username}`,
+          },
           { label: 'Paramètres', icon: Settings, href: '/parametres' },
           { separator: true },
-          { label: 'Se déconnecter', icon: LogOut, onSelect: () => signOutForm.current?.requestSubmit() },
+          {
+            label: 'Se déconnecter',
+            icon: LogOut,
+            onSelect: () => signOutForm.current?.requestSubmit(),
+          },
         ]}
       />
       <form ref={signOutForm} action={SIGN_OUT_ACTION} method="post" hidden />
@@ -386,9 +406,23 @@ function AccountSheet({
   isModerator: boolean
 }) {
   const links = [
-    ...(viewer ? [{ href: `/u/${viewer.username}`, label: 'Mon profil', icon: CircleUserRound, count: 0 }] : []),
+    ...(viewer
+      ? [
+          {
+            href: `/u/${viewer.username}`,
+            label: 'Mon profil',
+            icon: CircleUserRound,
+            count: 0,
+          },
+        ]
+      : []),
     { href: '/amis', label: 'Amis', icon: Smile, count: 0 },
-    { href: '/notifications', label: 'Notifications', icon: Bell, count: unreadNotifications },
+    {
+      href: '/notifications',
+      label: 'Notifications',
+      icon: Bell,
+      count: unreadNotifications,
+    },
     { href: '/parametres', label: 'Paramètres', icon: Settings, count: 0 },
     ...(isModerator ? [{ href: '/admin', label: 'Modération', icon: ShieldCheck, count: 0 }] : []),
   ]

@@ -84,23 +84,26 @@ export function MediaGrid({ items, label = 'Photo', className }: MediaGridProps)
           className,
         )}
       >
-        {images.map((image, i) => (
-          <button
-            key={`${image.url}-${i}`}
-            type="button"
-            onClick={() => setLightboxIndex(i)}
-            aria-haspopup="dialog"
-            aria-label={`Agrandir : ${image.alt ?? label}${n > 1 ? ` (${i + 1} sur ${n})` : ''}`}
-            className={cn(
-              'group relative block min-h-0 cursor-zoom-in overflow-hidden bg-surface-2 focus-visible:outline-offset-[-3px]',
-              n === 3 && i === 0 && 'row-span-2',
-            )}
-          >
-            {failed.has(image.url) ? (
+        {images.map((image, i) =>
+          failed.has(image.url) ? (
+            // Image en erreur : plus rien à agrandir, donc pas de bouton.
+            <div key={`${image.url}-${i}`} className={cn('relative min-h-0 overflow-hidden', n === 3 && i === 0 && 'row-span-2')}>
               <Unavailable />
-            ) : (
-              // URL signée Supabase : <img> natif, pas d'optimiseur.
-              // eslint-disable-next-line @next/next/no-img-element
+            </div>
+          ) : (
+            <button
+              key={`${image.url}-${i}`}
+              type="button"
+              onClick={() => setLightboxIndex(i)}
+              aria-haspopup="dialog"
+              aria-label={`Agrandir : ${image.alt ?? label}${n > 1 ? ` (${i + 1} sur ${n})` : ''}`}
+              className={cn(
+                'group relative block min-h-0 cursor-zoom-in overflow-hidden bg-surface-2 focus-visible:outline-offset-[-3px]',
+                n === 3 && i === 0 && 'row-span-2',
+              )}
+            >
+              {/* URL signée Supabase : <img> natif, pas d'optimiseur. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={image.url}
                 alt=""
@@ -114,12 +117,15 @@ export function MediaGrid({ items, label = 'Photo', className }: MediaGridProps)
                   n === 1 ? 'max-h-[34rem]' : 'h-full',
                 )}
               />
-            )}
-          </button>
-        ))}
+            </button>
+          ),
+        )}
       </div>
       <Lightbox
-        images={images.map((image) => ({ url: image.url, alt: image.alt ?? label }))}
+        images={images.map((image) => ({
+          url: image.url,
+          alt: image.alt ?? label,
+        }))}
         index={lightboxIndex}
         onIndexChange={setLightboxIndex}
       />
