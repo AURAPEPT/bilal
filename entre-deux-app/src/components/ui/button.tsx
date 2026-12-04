@@ -80,6 +80,39 @@ type LinkButtonProps = CommonProps &
 
 export type ButtonProps = NativeButtonProps | LinkButtonProps
 
+/** Classe de taille des icônes d'un bouton. @internal */
+export function buttonIconClass(size: ButtonSize) {
+  return cn('shrink-0', iconSizes[size])
+}
+
+/**
+ * Contenu d'un bouton (spinner, icônes, texte), partagé avec SubmitButton.
+ * Les icônes arrivent déjà rendues : utilisable des deux côtés de la frontière client. @internal
+ */
+export function ButtonContent({
+  size,
+  loading,
+  loadingText,
+  icon,
+  iconRight,
+  children,
+}: {
+  size: ButtonSize
+  loading: boolean
+  loadingText?: string
+  icon?: ReactNode
+  iconRight?: ReactNode
+  children?: ReactNode
+}) {
+  return (
+    <>
+      {loading ? <Spinner size={size === 'lg' ? 'md' : 'sm'} label={null} /> : icon}
+      {loading && loadingText ? loadingText : children}
+      {loading ? null : iconRight}
+    </>
+  )
+}
+
 function isExternal(href: string) {
   return /^(https?:|mailto:|tel:)/.test(href)
 }
@@ -104,13 +137,17 @@ export function Button(props: ButtonProps) {
     ...rest
   } = props
   const classes = buttonVariants({ variant, size, block, className })
-  const iconClass = cn('shrink-0', iconSizes[size])
+  const iconClass = buttonIconClass(size)
   const content = (
-    <>
-      {loading ? <Spinner size={size === 'lg' ? 'md' : 'sm'} label={null} /> : Icon ? <Icon className={iconClass} /> : null}
-      {loading && loadingText ? loadingText : children}
-      {IconRight && !loading ? <IconRight className={iconClass} /> : null}
-    </>
+    <ButtonContent
+      size={size}
+      loading={loading}
+      loadingText={loadingText}
+      icon={Icon ? <Icon className={iconClass} /> : null}
+      iconRight={IconRight ? <IconRight className={iconClass} /> : null}
+    >
+      {children}
+    </ButtonContent>
   )
 
   if (rest.href !== undefined) {

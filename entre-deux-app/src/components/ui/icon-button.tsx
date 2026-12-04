@@ -3,8 +3,8 @@ import type { ComponentPropsWithRef } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/cn'
 
-type IconButtonVariant = 'ghost' | 'secondary' | 'soft' | 'primary' | 'danger'
-type IconButtonSize = 'sm' | 'md' | 'lg'
+export type IconButtonVariant = 'ghost' | 'secondary' | 'soft' | 'primary' | 'danger'
+export type IconButtonSize = 'sm' | 'md' | 'lg'
 
 const variantClasses: Record<IconButtonVariant, string> = {
   ghost: 'text-ink hover:bg-surface-2',
@@ -18,6 +18,26 @@ const sizeClasses: Record<IconButtonSize, { box: string; icon: string }> = {
   sm: { box: 'tap-target size-9', icon: 'size-[1.125rem]' },
   md: { box: 'size-11', icon: 'size-5' },
   lg: { box: 'size-13', icon: 'size-6' },
+}
+
+/** Classes d'un bouton icône (pour un déclencheur fait main). */
+export function iconButtonVariants({
+  variant = 'ghost',
+  size = 'md',
+  className,
+}: { variant?: IconButtonVariant; size?: IconButtonSize; className?: string } = {}) {
+  return cn(
+    'relative inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-[background-color,color,transform] duration-150 ease-out-soft active:scale-95',
+    'disabled:pointer-events-none disabled:opacity-50',
+    variantClasses[variant],
+    sizeClasses[size].box,
+    className,
+  )
+}
+
+/** Taille de l'icône dans un bouton icône. @internal */
+export function iconButtonIconClass(size: IconButtonSize) {
+  return sizeClasses[size].icon
 }
 
 type CommonProps = {
@@ -47,13 +67,7 @@ export type IconButtonProps = AsButton | AsLink
  */
 export function IconButton(props: IconButtonProps) {
   const { icon: Icon, label, variant = 'ghost', size = 'md', badge, tooltip = true, className, ...rest } = props
-  const classes = cn(
-    'relative inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-[background-color,color,transform] duration-150 ease-out-soft active:scale-95',
-    'disabled:pointer-events-none disabled:opacity-50',
-    variantClasses[variant],
-    sizeClasses[size].box,
-    className,
-  )
+  const classes = iconButtonVariants({ variant, size, className })
   const inner = (
     <>
       <Icon className={sizeClasses[size].icon} />

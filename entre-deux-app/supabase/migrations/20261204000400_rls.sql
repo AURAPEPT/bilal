@@ -30,6 +30,9 @@ alter table public.conversation_members enable row level security;
 alter table public.messages enable row level security;
 alter table public.notifications enable row level security;
 alter table public.reports enable row level security;
+alter table public.moderators enable row level security;
+alter table public.moderation_actions enable row level security;
+alter table public.public_notices enable row level security;
 alter table private.rate_limit_events enable row level security;
 
 -- -----------------------------------------------------------------------------
@@ -61,6 +64,8 @@ grant execute on function
   public.is_conversation_member(uuid, uuid),
   public.my_community_role(uuid),
   public.current_user_onboarded(),
+  public.is_active_user(),
+  public.is_moderator(),
   public.can_view_post_row(uuid, public.post_visibility, uuid),
   public.can_view_post(uuid),
   public.can_read_post_media(text),
@@ -85,7 +90,7 @@ to authenticated;
 -- profiles
 -- -----------------------------------------------------------------------------
 grant select on public.profiles to authenticated;
-grant update (username, display_name, avatar_path, bio, job_search, city, status, onboarded_at, terms_accepted_at)
+grant update (username, display_name, avatar_path, bio, job_search, city, status, onboarded_at, terms_accepted_at, age_attested_at)
   on public.profiles to authenticated;
 
 create policy "profiles: lecture par les membres non bloqués"
@@ -95,9 +100,10 @@ create policy "profiles: lecture par les membres non bloqués"
     or (onboarded_at is not null and not public.is_blocked_between(id, (select auth.uid())))
   );
 
+-- Un compte suspendu ne peut plus modifier son profil (contenu public).
 create policy "profiles: modification de son propre profil"
   on public.profiles for update to authenticated
-  using (id = (select auth.uid()))
+  using (id = (select auth.uid()) and (suspended_until is null or suspended_until <= now()))
   with check (id = (select auth.uid()));
 
 -- -----------------------------------------------------------------------------
@@ -116,7 +122,7 @@ create policy "friendships: demande envoyée par soi, sans blocage"
     requester_id = (select auth.uid())
     and status = 'pending'
     and responded_at is null
-    and (select public.current_user_onboarded())
+    and (select public.is_active_user())
     and not public.is_blocked_between(requester_id, addressee_id)
     -- Le destinataire doit être un profil visible (onboardé, non bloqué).
     and exists (select 1 from public.profiles p where p.id = addressee_id and p.onboarded_at is not null)
@@ -156,7 +162,7 @@ create policy "communities: lecture par tous les membres connectés"
 
 create policy "communities: modification par owner/admin"
   on public.communities for update to authenticated
-  using (public.my_community_role(id) in ('owner', 'admin'))
+  using (public.my_community_role(id) in ('owner', 'admin') and (select public.is_active_user()))
   with check (public.my_community_role(id) in ('owner', 'admin'));
 
 create policy "communities: suppression par l'owner"
@@ -182,7 +188,7 @@ create policy "community_members: lecture par les membres actifs et soi-même"
 -- Transitions détaillées vérifiées par le trigger community_members_before_update.
 create policy "community_members: approbation et rôles par owner/admin"
   on public.community_members for update to authenticated
-  using (public.my_community_role(community_id) in ('owner', 'admin'))
+  using (public.my_community_role(community_id) in ('owner', 'admin') and (select public.is_active_user()))
   with check (public.my_community_role(community_id) in ('owner', 'admin'));
 
 create policy "community_members: quitter, ou exclure (owner/admin)"
@@ -208,13 +214,13 @@ create policy "posts: publication par soi (membre actif si communauté)"
   on public.posts for insert to authenticated
   with check (
     author_id = (select auth.uid())
-    and (select public.current_user_onboarded())
+    and (select public.is_active_user())
     and (community_id is null or public.is_community_member(community_id, (select auth.uid())))
   );
 
 create policy "posts: modification par l'auteur"
   on public.posts for update to authenticated
-  using (author_id = (select auth.uid()))
+  using (author_id = (select auth.uid()) and (select public.is_active_user()))
   with check (author_id = (select auth.uid()));
 
 create policy "posts: suppression par l'auteur ou la modération"
@@ -238,6 +244,7 @@ create policy "post_media: ajout par l'auteur du post"
   on public.post_media for insert to authenticated
   with check (
     owner_id = (select auth.uid())
+    and (select public.is_active_user())
     and split_part(path, '/', 1) = (select auth.uid())::text
     and exists (select 1 from public.posts p where p.id = post_id and p.author_id = (select auth.uid()))
   );
@@ -260,7 +267,7 @@ create policy "post_likes: like par soi sur un post visible"
   on public.post_likes for insert to authenticated
   with check (
     user_id = (select auth.uid())
-    and (select public.current_user_onboarded())
+    and (select public.is_active_user())
     and public.can_view_post(post_id)
   );
 
@@ -283,7 +290,7 @@ create policy "comments: commentaire par soi sur un post visible"
   on public.comments for insert to authenticated
   with check (
     author_id = (select auth.uid())
-    and (select public.current_user_onboarded())
+    and (select public.is_active_user())
     and public.can_view_post(post_id)
   );
 
@@ -309,11 +316,11 @@ create policy "job_offers: lecture par les membres non bloqués"
 
 create policy "job_offers: publication par soi"
   on public.job_offers for insert to authenticated
-  with check (author_id = (select auth.uid()) and (select public.current_user_onboarded()));
+  with check (author_id = (select auth.uid()) and (select public.is_active_user()));
 
 create policy "job_offers: modification par l'auteur"
   on public.job_offers for update to authenticated
-  using (author_id = (select auth.uid()))
+  using (author_id = (select auth.uid()) and (select public.is_active_user()))
   with check (author_id = (select auth.uid()));
 
 create policy "job_offers: suppression par l'auteur"
@@ -340,7 +347,7 @@ create policy "offer_interests: intérêt par soi pour l'offre d'un autre"
   on public.offer_interests for insert to authenticated
   with check (
     user_id = (select auth.uid())
-    and (select public.current_user_onboarded())
+    and (select public.is_active_user())
     -- La RLS de job_offers masque les offres des personnes bloquées.
     and exists (select 1 from public.job_offers o where o.id = offer_id and o.author_id <> (select auth.uid()))
   );
@@ -386,6 +393,7 @@ create policy "messages: envoi par un membre (1:1 : amis et sans blocage)"
   on public.messages for insert to authenticated
   with check (
     sender_id = (select auth.uid())
+    and (select public.is_active_user())
     and public.can_send_message(conversation_id)
     and (media_path is null or split_part(media_path, '/', 1) = (select auth.uid())::text)
   );
@@ -417,11 +425,71 @@ create policy "notifications: suppression par le destinataire"
   using (user_id = (select auth.uid()));
 
 -- -----------------------------------------------------------------------------
--- reports : insertion seule (aucune lecture hors service_role).
--- Côté client : insert SANS .select() (pas de RETURNING possible).
+-- Modération
+--
+-- Identité des modérateurs (reports.resolved_by, moderation_actions.moderator_id) :
+-- jamais lisible par les membres, modérateurs compris (privilèges colonne par
+-- colonne) => pas de select('*') sur ces deux tables : lister les colonnes. Lecture
+-- complète réservée au service_role (côté serveur).
+--
+-- Retrait de contenu / suspension : AUCUNE politique UPDATE/DELETE « modérateur »
+-- sur les contenus. Une décision s'applique en insérant une ligne dans
+-- moderation_actions (RLS : is_moderator()) ; le trigger supprime le contenu,
+-- suspend, clôt les signalements et notifie, dans la même transaction, avec un
+-- exposé des motifs obligatoire. Aucun retrait possible sans trace.
 -- -----------------------------------------------------------------------------
+
+-- reports : insertion par soi (le trigger fige la copie du contenu) ; lecture de ses
+-- propres signalements, ou de tous pour les modérateurs ; aucune modification.
+grant select (
+  id, reporter_id, target_type, target_id, target_user_id, reason, details,
+  content_snapshot, status, resolved_at, resolution_note, created_at
+) on public.reports to authenticated;
 grant insert (reporter_id, target_type, target_id, reason, details) on public.reports to authenticated;
+
+create policy "reports: lecture par le signaleur et les modérateurs"
+  on public.reports for select to authenticated
+  using (reporter_id = (select auth.uid()) or (select public.is_moderator()));
 
 create policy "reports: signalement par soi"
   on public.reports for insert to authenticated
   with check (reporter_id = (select auth.uid()));
+
+-- moderators : lecture de sa propre ligne (ou de toutes pour un modérateur) ; écriture
+-- uniquement en SQL / service_role.
+grant select on public.moderators to authenticated;
+
+create policy "moderators: lecture par soi et les modérateurs"
+  on public.moderators for select to authenticated
+  using (user_id = (select auth.uid()) or (select public.is_moderator()));
+
+-- moderation_actions : décisions lisibles par la personne concernée et les
+-- modérateurs ; insertion par un modérateur en son nom ; ni modification ni suppression.
+grant select (
+  id, target_type, target_id, target_user_id, report_id, action, reason_category,
+  statement, suspended_until, content_snapshot, created_at
+) on public.moderation_actions to authenticated;
+grant insert (moderator_id, target_type, target_id, report_id, action, reason_category, statement, suspended_until)
+  on public.moderation_actions to authenticated;
+
+create policy "moderation_actions: lecture par la cible et les modérateurs"
+  on public.moderation_actions for select to authenticated
+  using (target_user_id = (select auth.uid()) or (select public.is_moderator()));
+
+create policy "moderation_actions: décision prise par un modérateur"
+  on public.moderation_actions for insert to authenticated
+  with check (moderator_id = (select auth.uid()) and (select public.is_moderator()));
+
+-- public_notices : aucune insertion par anon/authenticated (service_role uniquement) ;
+-- lecture et changement de statut par les modérateurs.
+grant select on public.public_notices to authenticated;
+grant update (status) on public.public_notices to authenticated;
+
+create policy "public_notices: lecture par les modérateurs"
+  on public.public_notices for select to authenticated
+  using ((select public.is_moderator()));
+
+create policy "public_notices: traitement par les modérateurs"
+  on public.public_notices for update to authenticated
+  using ((select public.is_moderator()))
+  with check ((select public.is_moderator()));

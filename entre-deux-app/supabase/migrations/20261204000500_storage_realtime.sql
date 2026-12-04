@@ -30,12 +30,17 @@ create policy "avatars: lecture par les membres connectés"
   on storage.objects for select to authenticated
   using (bucket_id = 'avatars');
 
+-- Possible pendant l'onboarding, mais pas pendant une suspension.
 create policy "avatars: envoi dans son dossier"
   on storage.objects for insert to authenticated
   with check (
     bucket_id = 'avatars'
     and (storage.foldername(name))[1] = (select auth.uid()::text)
     and name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|png|webp)$'
+    and not exists (
+      select 1 from public.profiles p
+      where p.id = (select auth.uid()) and p.suspended_until > now()
+    )
   );
 
 create policy "avatars: suppression dans son dossier"
@@ -64,6 +69,7 @@ create policy "post-media: envoi dans son dossier"
     bucket_id = 'post-media'
     and (storage.foldername(name))[1] = (select auth.uid()::text)
     and name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|png|webp|gif|mp4|webm|mov)$'
+    and (select public.is_active_user())
   );
 
 create policy "post-media: suppression dans son dossier"
@@ -92,6 +98,7 @@ create policy "message-media: envoi dans son dossier"
     bucket_id = 'message-media'
     and (storage.foldername(name))[1] = (select auth.uid()::text)
     and name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|png|webp|gif)$'
+    and (select public.is_active_user())
   );
 
 create policy "message-media: suppression dans son dossier"

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import Link from 'next/link'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -279,12 +280,20 @@ function Why() {
    Sécurité et bienveillance
 --------------------------------------------------------------------------- */
 
-const safety: { icon: LucideIcon; tone: StickerTone; title: string; text: string }[] = [
+const safety: { icon: LucideIcon; tone: StickerTone; title: string; text: ReactNode }[] = [
   {
     icon: HeartHandshake,
     tone: 'rose',
     title: 'Bienveillance d’abord',
-    text: 'Pas de moqueries, pas de leçons. Les règles sont claires et valent pour tout le monde.',
+    text: (
+      <>
+        Pas de moqueries, pas de leçons. Les{' '}
+        <Link href="/regles" className="link">
+          règles de la communauté
+        </Link>{' '}
+        sont claires et valent pour tout le monde.
+      </>
+    ),
   },
   {
     icon: Flag,

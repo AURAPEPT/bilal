@@ -1,5 +1,5 @@
 -- =============================================================================
--- Scénario 80 : signalements (écriture seule) et limites de débit
+-- Scénario 80 : signalements (bases) et limites de débit
 -- =============================================================================
 \set ON_ERROR_STOP on
 set client_min_messages = notice;
@@ -22,7 +22,7 @@ insert into public.posts (body, category) values ('Post de bob', 'discut') retur
 select tests.logout();
 
 -- -----------------------------------------------------------------------------
--- Signalements
+-- Signalements (le détail de la modération est testé dans 85_moderation.sql)
 -- -----------------------------------------------------------------------------
 select tests.login('alice');
 -- Comme PostgREST avec « Prefer: return=minimal » (insert sans .select()).
@@ -32,15 +32,19 @@ select tests.lives(
     values ('post', %L, 'arnaque', 'Demande de l''argent pour un faux emploi')
     returning 1
   ) select count(*) from s$q$, :'p_bob'),
-  'un membre peut signaler un post (insert sans lecture)'
+  'un membre peut signaler un post'
 );
 select tests.throws(
   format($q$insert into public.reports (target_type, target_id, reason) values ('post', %L, 'spam')$q$, :'p_bob'),
   '%reports_once_per_target%', 'un seul signalement par personne et par contenu'
 );
+select tests.lives(
+  format($q$insert into public.reports (target_type, target_id, reason) values ('profile', %L, 'spam') returning id, status$q$, tests.uid('bob')),
+  'insert ... returning (colonnes listées) : le signaleur relit son signalement'
+);
 select tests.throws(
-  format($q$insert into public.reports (target_type, target_id, reason) values ('profile', %L, 'spam') returning id$q$, tests.uid('bob')),
-  '%permission denied%', 'insert ... returning id impossible : les signalements ne sont pas relisibles'
+  format($q$insert into public.reports (target_type, target_id, reason) values ('profile', %L, 'spam') returning *$q$, tests.uid('carol')),
+  '%permission denied%', 'returning * impossible (resolved_by est réservé au service_role)'
 );
 select tests.throws(
   format($q$insert into public.reports (reporter_id, target_type, target_id, reason) values (%L, 'profile', %L, 'spam')$q$,
@@ -48,7 +52,7 @@ select tests.throws(
   '%row-level security%', 'impossible de signaler au nom de quelqu''un d''autre'
 );
 select tests.throws(
-  format($q$insert into public.reports (target_type, target_id, reason, status) values ('profile', %L, 'spam', 'resolved')$q$, tests.uid('carol')),
+  format($q$insert into public.reports (target_type, target_id, reason, status) values ('profile', %L, 'spam', 'actioned')$q$, tests.uid('carol')),
   '%permission denied%', 'impossible de fixer le statut d''un signalement'
 );
 select tests.throws(
@@ -56,17 +60,18 @@ select tests.throws(
          tests.uid('carol'), repeat('a', 501)),
   '%reports_details_length%', 'détails de plus de 500 caractères refusés'
 );
-select tests.throws('select count(*) from public.reports', '%permission denied%', 'lecture des signalements interdite');
+select tests.is((select count(*) from public.reports), 2::bigint, 'le signaleur lit ses propres signalements');
+select tests.throws('select * from public.reports', '%permission denied%', 'select * impossible sur reports (colonnes à lister)');
 select tests.throws($q$update public.reports set status = 'dismissed'$q$, '%permission denied%', 'modification des signalements interdite');
 select tests.throws('delete from public.reports', '%permission denied%', 'suppression des signalements interdite');
 select tests.logout();
 
 select tests.login('bob');
-select tests.throws('select count(*) from public.reports', '%permission denied%', 'la personne signalée ne voit pas les signalements');
+select tests.is((select count(*) from public.reports), 0::bigint, 'la personne signalée ne voit pas les signalements la visant');
 select tests.logout();
 
 select tests.login_service();
-select tests.is((select count(*) from public.reports), 1::bigint, 'service_role (modération) lit les signalements');
+select tests.is((select count(*) from public.reports), 2::bigint, 'service_role lit tous les signalements');
 select tests.logout();
 
 -- -----------------------------------------------------------------------------

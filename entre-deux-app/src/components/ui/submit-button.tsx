@@ -1,20 +1,23 @@
-'use client'
+import { buttonIconClass, type ButtonProps } from './button'
+import { SubmitButtonControl } from './submit-button-control'
 
-import { useFormStatus } from 'react-dom'
-import { Button, type ButtonProps } from './button'
-
-export type SubmitButtonProps = Omit<Extract<ButtonProps, { href?: undefined }>, 'type' | 'loading'> & {
-  /** Force l'état de chargement (en plus de l'état du formulaire parent). */
-  loading?: boolean
-}
+export type SubmitButtonProps = Omit<Extract<ButtonProps, { href?: undefined }>, 'type'>
 
 /**
  * Bouton d'envoi d'un <form action={serverAction}> : passe automatiquement en
  * chargement pendant l'envoi (useFormStatus). Doit être rendu DANS le <form>.
+ * Utilisable depuis un composant serveur, icônes comprises.
  *
- * @example <SubmitButton loadingText="Publication…">Publier</SubmitButton>
+ * @example <SubmitButton icon={Send} loadingText="Publication…">Publier</SubmitButton>
  */
-export function SubmitButton({ loading, ...props }: SubmitButtonProps) {
-  const { pending } = useFormStatus()
-  return <Button {...props} type="submit" loading={pending || loading} />
+export function SubmitButton({ icon: Icon, iconRight: IconRight, size = 'md', ...props }: SubmitButtonProps) {
+  const iconClass = buttonIconClass(size)
+  return (
+    <SubmitButtonControl
+      {...props}
+      size={size}
+      iconNode={Icon ? <Icon className={iconClass} /> : undefined}
+      iconRightNode={IconRight ? <IconRight className={iconClass} /> : undefined}
+    />
+  )
 }

@@ -6,6 +6,7 @@
 --   tests.login(nom)                    : agit comme PostgREST pour ce membre
 --                                         (role authenticated + request.jwt.claims) ;
 --   tests.login_anon() / tests.login_service() / tests.logout() ;
+--   tests.make_moderator(nom)           : ajoute un modérateur (superutilisateur) ;
 --   tests.ok / tests.is / tests.throws / tests.lives / tests.rows / tests.affects :
 --     assertions ; un échec lève une exception (« ÉCHEC : … ») qui arrête tout.
 -- Chaque assertion réussie affiche « ok - <description> ».
@@ -56,6 +57,7 @@ begin
         city = 'Lyon',
         job_search = 'Alternance',
         terms_accepted_at = now(),
+        age_attested_at = now(),
         onboarded_at = now()
     where id = v_id;
   end if;
@@ -106,6 +108,16 @@ as $$
 begin
   perform set_config('role', 'postgres', true);
   perform set_config('request.jwt.claims', '', true);
+end;
+$$;
+
+-- Donne le rôle de modérateur (à appeler en superutilisateur, comme le service_role).
+create or replace function tests.make_moderator(p_name text)
+returns void
+language plpgsql
+as $$
+begin
+  insert into public.moderators (user_id) values (tests.uid(p_name));
 end;
 $$;
 

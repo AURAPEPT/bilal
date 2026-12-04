@@ -99,7 +99,8 @@ create trigger post_likes_rate_limit before insert on public.post_likes
   for each row execute function private.enforce_rate_limit('like', '60', '1 minute');
 
 -- -----------------------------------------------------------------------------
--- profiles : horodatages gérés par le serveur, acceptation des CGU définitive
+-- profiles : horodatages gérés par le serveur ; CGU, âge et onboarding définitifs ;
+-- suspension non modifiable par l'utilisateur
 -- -----------------------------------------------------------------------------
 create or replace function private.profiles_before_update()
 returns trigger
@@ -118,10 +119,22 @@ begin
     new.terms_accepted_at := now();
   end if;
 
+  if old.age_attested_at is not null then
+    new.age_attested_at := old.age_attested_at;
+  elsif new.age_attested_at is not null then
+    new.age_attested_at := now();
+  end if;
+
   if old.onboarded_at is not null then
     new.onboarded_at := old.onboarded_at;
   elsif new.onboarded_at is not null then
     new.onboarded_at := now();
+  end if;
+
+  -- Seules la modération (trigger de moderation_actions) et le service_role
+  -- (sans utilisateur) peuvent changer la suspension.
+  if pg_trigger_depth() = 1 and auth.uid() is not null then
+    new.suspended_until := old.suspended_until;
   end if;
 
   return new;
@@ -825,3 +838,305 @@ $$;
 create trigger messages_after_insert
   after insert on public.messages
   for each row execute function private.messages_after_insert();
+
+-- -----------------------------------------------------------------------------
+-- Modération : signalements
+-- -----------------------------------------------------------------------------
+
+-- Copie du contenu visé (non falsifiable), vérification que le signaleur peut le voir,
+-- champs de traitement remis à zéro.
+create or replace function private.reports_before_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  -- Signalement au nom d'un autre : la RLS refusera, sans rien révéler.
+  if v_uid is not null and new.reporter_id is distinct from v_uid then
+    return new;
+  end if;
+  if v_uid is not null and not private.can_report(new.target_type, new.target_id) then
+    raise exception 'not_found';
+  end if;
+
+  new.target_user_id := private.content_owner(new.target_type, new.target_id);
+  if v_uid is not null and new.target_user_id = v_uid then
+    raise exception 'invalid_target';
+  end if;
+
+  new.content_snapshot := private.content_snapshot(new.target_type, new.target_id);
+  if new.content_snapshot is null then
+    raise exception 'not_found';
+  end if;
+
+  new.status := 'open';
+  new.resolved_by := null;
+  new.resolved_at := null;
+  new.resolution_note := null;
+  new.created_at := now();
+  return new;
+end;
+$$;
+
+create trigger reports_before_insert
+  before insert on public.reports
+  for each row execute function private.reports_before_insert();
+
+-- La preuve (copie, cible, signaleur) est immuable, même pour le service_role.
+create or replace function private.reports_before_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  new.id := old.id;
+  new.target_type := old.target_type;
+  new.target_id := old.target_id;
+  new.content_snapshot := old.content_snapshot;
+  new.created_at := old.created_at;
+  -- reporter_id / target_user_id : seule la mise à null (suppression de compte) est permise.
+  if new.reporter_id is not null then
+    new.reporter_id := old.reporter_id;
+  end if;
+  if new.target_user_id is not null then
+    new.target_user_id := old.target_user_id;
+  end if;
+  if new.status <> 'open' and old.status = 'open' and new.resolved_at is null then
+    new.resolved_at := now();
+  end if;
+  return new;
+end;
+$$;
+
+create trigger reports_before_update
+  before update on public.reports
+  for each row execute function private.reports_before_update();
+
+-- Le signaleur est prévenu de la décision (art. 16 §5 DSA).
+create or replace function private.reports_after_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if old.status = 'open' and new.status <> 'open' then
+    perform private.notify(new.reporter_id, null, 'report_resolved', new.id);
+  end if;
+  return null;
+end;
+$$;
+
+create trigger reports_after_update
+  after update on public.reports
+  for each row execute function private.reports_after_update();
+
+-- -----------------------------------------------------------------------------
+-- Modération : décisions (insérer = appliquer)
+-- -----------------------------------------------------------------------------
+
+-- Vérifie la décision, déduit la personne concernée, fige une copie du contenu.
+create or replace function private.moderation_actions_before_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is not null then
+    -- Non-modérateur ou moderator_id usurpé : la RLS refusera, sans rien révéler.
+    if new.moderator_id is distinct from v_uid or not public.is_moderator() then
+      return new;
+    end if;
+  elsif new.moderator_id is null then
+    -- service_role : le modérateur doit être nommé explicitement.
+    raise exception 'invalid_moderator';
+  end if;
+
+  if new.report_id is not null and not exists (
+    select 1 from public.reports r
+    where r.id = new.report_id and r.target_type = new.target_type and r.target_id = new.target_id
+  ) then
+    raise exception 'invalid_report';
+  end if;
+
+  new.created_at := now();
+  new.content_snapshot := private.content_snapshot(new.target_type, new.target_id);
+  -- Personne concernée : auteur du contenu, sinon (contenu déjà supprimé) celle des signalements.
+  new.target_user_id := coalesce(
+    private.content_owner(new.target_type, new.target_id),
+    (
+      select r.target_user_id
+      from public.reports r
+      where r.target_type = new.target_type and r.target_id = new.target_id and r.target_user_id is not null
+      order by r.created_at desc
+      limit 1
+    )
+  );
+
+  if new.action = 'content_removed' then
+    if new.content_snapshot is null then
+      raise exception 'not_found';
+    end if;
+  elsif new.action = 'account_suspended' then
+    if new.target_user_id is null then
+      raise exception 'not_found';
+    end if;
+    if new.suspended_until <= now() then
+      raise exception 'invalid_suspension';
+    end if;
+  elsif new.action in ('warning', 'suspension_lifted') then
+    if new.target_user_id is null then
+      raise exception 'not_found';
+    end if;
+  elsif new.action = 'report_dismissed' then
+    if not exists (
+      select 1 from public.reports r
+      where r.target_type = new.target_type and r.target_id = new.target_id and r.status = 'open'
+    ) then
+      raise exception 'not_found';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+create trigger moderation_actions_before_insert
+  before insert on public.moderation_actions
+  for each row execute function private.moderation_actions_before_insert();
+
+-- Applique la décision, clôt les signalements ouverts sur la cible, notifie.
+create or replace function private.moderation_actions_after_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.action = 'content_removed' then
+    case new.target_type
+      when 'post' then delete from public.posts x where x.id = new.target_id;
+      when 'comment' then delete from public.comments x where x.id = new.target_id;
+      when 'message' then delete from public.messages x where x.id = new.target_id;
+      when 'offer' then delete from public.job_offers x where x.id = new.target_id;
+      when 'community' then delete from public.communities x where x.id = new.target_id;
+      when 'profile' then
+        -- Le compte reste ; ses champs publics sont réinitialisés.
+        update public.profiles x
+        set display_name = x.username, avatar_path = null, bio = null, job_search = null, city = null
+        where x.id = new.target_id;
+    end case;
+  elsif new.action = 'account_suspended' then
+    update public.profiles x set suspended_until = new.suspended_until where x.id = new.target_user_id;
+  elsif new.action = 'suspension_lifted' then
+    update public.profiles x set suspended_until = null where x.id = new.target_user_id;
+  end if;
+
+  if new.action <> 'suspension_lifted' then
+    update public.reports r
+    set status = case when new.action = 'report_dismissed' then 'dismissed' else 'actioned' end::public.report_status,
+        resolved_by = new.moderator_id,
+        resolved_at = now(),
+        resolution_note = case when new.action = 'report_dismissed' then new.statement end
+    where r.target_type = new.target_type and r.target_id = new.target_id and r.status = 'open';
+  end if;
+
+  -- Exposé des motifs à la personne concernée (art. 17 DSA), sans révéler le modérateur.
+  if new.action <> 'report_dismissed' then
+    perform private.notify(new.target_user_id, null, 'moderation', new.id);
+  end if;
+  return null;
+end;
+$$;
+
+create trigger moderation_actions_after_insert
+  after insert on public.moderation_actions
+  for each row execute function private.moderation_actions_after_insert();
+
+-- Journal en ajout seul : aucune modification directe (les mises à null des clés
+-- étrangères lors d'une suppression de compte restent possibles).
+create or replace function private.moderation_actions_before_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if pg_trigger_depth() = 1 then
+    raise exception 'forbidden' using hint = 'Le journal de modération est en ajout seul.';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger moderation_actions_before_update
+  before update on public.moderation_actions
+  for each row execute function private.moderation_actions_before_update();
+
+-- -----------------------------------------------------------------------------
+-- Modération : notices publiques (non-membres, insertion par le serveur)
+-- -----------------------------------------------------------------------------
+
+-- Limite GLOBALE (tous expéditeurs confondus) : 300 par 24 h.
+create or replace function private.public_notices_before_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_count integer;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('public_notices', 0));
+  select count(*) into v_count
+  from public.public_notices n
+  where n.created_at > now() - interval '24 hours';
+  if v_count >= 300 then
+    raise exception 'rate_limited' using hint = 'Limite globale : 300 notices publiques par 24 h.';
+  end if;
+
+  new.status := 'open';
+  new.resolved_at := null;
+  new.created_at := now();
+  return new;
+end;
+$$;
+
+create trigger public_notices_before_insert
+  before insert on public.public_notices
+  for each row execute function private.public_notices_before_insert();
+
+create or replace function private.public_notices_before_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  new.id := old.id;
+  new.reporter_name := old.reporter_name;
+  new.reporter_email := old.reporter_email;
+  new.target_url := old.target_url;
+  new.reason := old.reason;
+  new.details := old.details;
+  new.good_faith := old.good_faith;
+  new.created_at := old.created_at;
+  if new.status <> 'open' and old.status = 'open' then
+    new.resolved_at := now();
+  elsif new.status = 'open' then
+    new.resolved_at := null;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger public_notices_before_update
+  before update on public.public_notices
+  for each row execute function private.public_notices_before_update();

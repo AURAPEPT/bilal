@@ -35,11 +35,20 @@ create type public.notification_type as enum (
   'offer_interest',      -- entity_id = job_offers.id
   'community_request',   -- entity_id = communities.id (demande d'adhésion, envoyée aux owner/admin)
   'community_approved',  -- entity_id = communities.id (demande acceptée)
-  'conversation_added'   -- entity_id = conversations.id (ajout à un groupe de discussion)
+  'conversation_added',  -- entity_id = conversations.id (ajout à un groupe de discussion)
+  'moderation',          -- entity_id = moderation_actions.id (décision me concernant, art. 17 DSA)
+  'report_resolved'      -- entity_id = reports.id (décision sur mon signalement, art. 16 DSA)
 );
 create type public.report_target as enum ('post', 'comment', 'message', 'profile', 'offer', 'community');
 create type public.report_reason as enum ('spam', 'arnaque', 'harcelement', 'haine', 'contenu_choquant', 'autre');
-create type public.report_status as enum ('open', 'resolved', 'dismissed');
+create type public.report_status as enum ('open', 'actioned', 'dismissed');
+create type public.moderation_action_type as enum (
+  'content_removed',     -- contenu retiré (supprimé ; profil : champs publics réinitialisés)
+  'account_suspended',   -- compte suspendu jusqu'à suspended_until
+  'warning',             -- avertissement, sans autre effet
+  'report_dismissed',    -- signalement(s) classé(s) sans suite
+  'suspension_lifted'    -- levée anticipée d'une suspension (recours, art. 20 DSA)
+);
 
 -- -----------------------------------------------------------------------------
 -- profiles : une ligne par compte (créée par trigger à l'inscription)
@@ -55,6 +64,10 @@ create table public.profiles (
   status public.profile_status not null default 'en_recherche',
   onboarded_at timestamptz,
   terms_accepted_at timestamptz,
+  -- Attestation d'âge (case « j'ai l'âge minimum ») : horodatée par le serveur, définitive.
+  age_attested_at timestamptz,
+  -- Suspension (modération) : jusqu'à cette date, plus aucune publication. Non modifiable par soi.
+  suspended_until timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint profiles_username_key unique (username),
@@ -74,8 +87,10 @@ create table public.profiles (
   constraint profiles_bio_length check (bio is null or char_length(bio) <= 160),
   constraint profiles_job_search_length check (job_search is null or char_length(job_search) <= 60),
   constraint profiles_city_length check (city is null or char_length(city) <= 50),
-  -- On ne peut pas finir l'onboarding sans avoir accepté CGU/confidentialité (+ attestation 15 ans).
-  constraint profiles_onboarding_requires_terms check (onboarded_at is null or terms_accepted_at is not null)
+  -- On ne peut pas finir l'onboarding sans avoir accepté CGU/confidentialité ni attesté son âge.
+  constraint profiles_onboarding_requirements check (
+    onboarded_at is null or (terms_accepted_at is not null and age_attested_at is not null)
+  )
 );
 
 -- -----------------------------------------------------------------------------
@@ -332,23 +347,100 @@ create index notifications_actor_idx on public.notifications (actor_id);
 create index notifications_entity_idx on public.notifications (entity_id);
 
 -- -----------------------------------------------------------------------------
--- Signalements (lisibles uniquement par service_role)
+-- Modération (DSA) : modérateurs, signalements, décisions, notices publiques
 -- -----------------------------------------------------------------------------
+
+-- Liste des modérateurs : gérée uniquement en SQL / service_role.
+create table public.moderators (
+  user_id uuid primary key references public.profiles (id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+
+-- Signalements des membres. content_snapshot est une copie du contenu visé faite par
+-- trigger au moment du signalement (le modérateur n'a pas besoin d'accéder au contenu
+-- d'origine, ni aux conversations privées) ; le client ne peut pas le fournir.
 create table public.reports (
   id uuid primary key default gen_random_uuid(),
   -- set null : le signalement reste exploitable par la modération si le compte est supprimé.
   reporter_id uuid default auth.uid() references public.profiles (id) on delete set null,
   target_type public.report_target not null,
   target_id uuid not null,
+  -- Auteur du contenu visé (rempli par trigger).
+  target_user_id uuid references public.profiles (id) on delete set null,
   reason public.report_reason not null,
   details text,
+  content_snapshot jsonb not null,
   status public.report_status not null default 'open',
+  resolved_by uuid references public.profiles (id) on delete set null,
+  resolved_at timestamptz,
+  resolution_note text,
   created_at timestamptz not null default now(),
   constraint reports_details_length check (details is null or char_length(details) <= 500),
+  constraint reports_resolution_note_length check (resolution_note is null or char_length(resolution_note) <= 2000),
   constraint reports_once_per_target unique (reporter_id, target_type, target_id)
 );
 create index reports_target_idx on public.reports (target_type, target_id);
 create index reports_status_idx on public.reports (status, created_at desc);
+create index reports_target_user_idx on public.reports (target_user_id);
+create index reports_resolved_by_idx on public.reports (resolved_by);
+
+-- Décisions de modération (journal en ajout seul). Insérer une ligne APPLIQUE la
+-- décision (trigger) : retrait du contenu, suspension, classement des signalements,
+-- notification de la personne concernée (exposé des motifs, art. 17 DSA).
+create table public.moderation_actions (
+  id uuid primary key default gen_random_uuid(),
+  moderator_id uuid default auth.uid() references public.profiles (id) on delete set null,
+  target_type public.report_target not null,
+  target_id uuid not null,
+  -- Personne concernée (déduite du contenu visé par trigger).
+  target_user_id uuid references public.profiles (id) on delete set null,
+  report_id uuid references public.reports (id) on delete set null,
+  action public.moderation_action_type not null,
+  reason_category public.report_reason not null,
+  -- Exposé des motifs communiqué à la personne concernée.
+  statement text not null,
+  -- Fin de suspension (action account_suspended uniquement).
+  suspended_until timestamptz,
+  -- Copie du contenu visé au moment de la décision (rempli par trigger).
+  content_snapshot jsonb,
+  created_at timestamptz not null default now(),
+  constraint moderation_actions_statement_length check (char_length(btrim(statement)) between 1 and 2000 and char_length(statement) <= 2000),
+  constraint moderation_actions_suspension check ((action = 'account_suspended') = (suspended_until is not null))
+);
+create index moderation_actions_target_user_idx on public.moderation_actions (target_user_id, created_at desc);
+create index moderation_actions_target_idx on public.moderation_actions (target_type, target_id);
+create index moderation_actions_moderator_idx on public.moderation_actions (moderator_id);
+create index moderation_actions_report_idx on public.moderation_actions (report_id);
+
+-- Notifications de contenus illicites par des non-membres (art. 16 DSA, formulaire
+-- /signaler). Insertion uniquement côté serveur (service_role), limite globale de débit.
+create table public.public_notices (
+  id uuid primary key default gen_random_uuid(),
+  -- Nom et e-mail facultatifs (art. 16 §2 c : exception pour certaines infractions).
+  reporter_name text,
+  reporter_email text,
+  target_url text not null,
+  reason text not null,
+  details text not null,
+  -- Déclaration de bonne foi obligatoire (art. 16 §2 d).
+  good_faith boolean not null,
+  status public.report_status not null default 'open',
+  resolved_at timestamptz,
+  created_at timestamptz not null default now(),
+  constraint public_notices_reporter_name_length check (
+    reporter_name is null
+    or (char_length(btrim(reporter_name)) between 1 and 100 and char_length(reporter_name) <= 100 and reporter_name !~ '[[:cntrl:]]')
+  ),
+  constraint public_notices_reporter_email_format check (
+    reporter_email is null or (char_length(reporter_email) <= 254 and reporter_email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$')
+  ),
+  constraint public_notices_target_url_length check (char_length(btrim(target_url)) between 1 and 2000 and char_length(target_url) <= 2000),
+  constraint public_notices_reason_length check (char_length(btrim(reason)) between 1 and 100 and char_length(reason) <= 100),
+  constraint public_notices_details_length check (char_length(btrim(details)) between 1 and 2000 and char_length(details) <= 2000),
+  constraint public_notices_good_faith check (good_faith)
+);
+create index public_notices_created_idx on public.public_notices (created_at desc);
+create index public_notices_status_idx on public.public_notices (status, created_at desc);
 
 -- -----------------------------------------------------------------------------
 -- Journal interne des limites de débit (compte aussi les éléments supprimés depuis)

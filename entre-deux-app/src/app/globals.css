@@ -548,6 +548,10 @@
   --shell-top: 0px;
   --shell-bottom: 0px;
 }
+/* Page immersive : pas de pied de page sous la zone plein écran. */
+[data-app-shell]:has([data-immersive]) [data-shell-footer] {
+  display: none;
+}
 @media (width >= 48rem) {
   [data-app-shell] {
     --shell-top: 0px;

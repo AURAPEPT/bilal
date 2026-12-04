@@ -14,10 +14,10 @@
 --
 -- Erreurs des RPC : `raise exception '<code>'` (SQLSTATE P0001). Le message est un
 -- code stable que l'application traduit en français :
---   not_authenticated, not_onboarded, invalid_target, not_found, not_friends,
---   invalid_members, too_many_members, invalid_conversation, slug_taken,
+--   not_authenticated, not_onboarded, account_suspended, invalid_target, not_found,
+--   not_friends, invalid_members, too_many_members, invalid_conversation, slug_taken,
 --   already_friends, already_requested, request_pending, forbidden, invalid_media,
---   rate_limited
+--   invalid_report, invalid_suspension, invalid_moderator, rate_limited
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
@@ -118,7 +118,7 @@ as $$
     and m.status = 'active'
 $$;
 
--- Vrai si l'utilisateur courant a terminé l'onboarding (CGU acceptées).
+-- Vrai si l'utilisateur courant a terminé l'onboarding (CGU acceptées, âge attesté).
 create or replace function public.current_user_onboarded()
 returns boolean
 language sql
@@ -130,6 +130,65 @@ as $$
     select 1 from public.profiles p
     where p.id = auth.uid() and p.onboarded_at is not null
   )
+$$;
+
+-- Vrai si l'utilisateur courant peut publier : onboarding fait ET pas suspendu.
+-- Utilisé par toutes les politiques d'insertion de contenu (posts, commentaires,
+-- messages, offres, likes, demandes d'ami, médias…) et par les RPC qui créent du contenu.
+create or replace function public.is_active_user()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid()
+      and p.onboarded_at is not null
+      and (p.suspended_until is null or p.suspended_until <= now())
+  )
+$$;
+
+-- Vrai si l'utilisateur courant est modérateur (et n'est pas lui-même suspendu).
+create or replace function public.is_moderator()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.moderators m
+    join public.profiles p on p.id = m.user_id
+    where m.user_id = auth.uid()
+      and (p.suspended_until is null or p.suspended_until <= now())
+  )
+$$;
+
+-- Lève not_authenticated / not_onboarded / account_suspended selon l'état du compte courant.
+create or replace function private.assert_active_user()
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_profile public.profiles%rowtype;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated';
+  end if;
+  select * into v_profile from public.profiles p where p.id = auth.uid();
+  if not found or v_profile.onboarded_at is null then
+    raise exception 'not_onboarded';
+  end if;
+  if v_profile.suspended_until is not null and v_profile.suspended_until > now() then
+    raise exception 'account_suspended';
+  end if;
+end;
 $$;
 
 -- Règle de visibilité d'un post (à partir des colonnes de la ligne).
@@ -247,6 +306,138 @@ as $$
         )
       )
   )
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Interne : contenus signalables (modération)
+-- -----------------------------------------------------------------------------
+
+-- Auteur / propriétaire d'un contenu (null si le contenu n'existe pas).
+create or replace function private.content_owner(p_type public.report_target, p_id uuid)
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case p_type
+    when 'post' then (select x.author_id from public.posts x where x.id = p_id)
+    when 'comment' then (select x.author_id from public.comments x where x.id = p_id)
+    when 'message' then (select x.sender_id from public.messages x where x.id = p_id)
+    when 'profile' then (select x.id from public.profiles x where x.id = p_id)
+    when 'offer' then (select x.author_id from public.job_offers x where x.id = p_id)
+    when 'community' then (select x.owner_id from public.communities x where x.id = p_id)
+  end
+$$;
+
+-- Vrai si l'utilisateur courant peut signaler ce contenu : il doit pouvoir le voir
+-- (mêmes règles que la RLS) ; un message : être membre de la conversation.
+create or replace function private.can_report(p_type public.report_target, p_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case p_type
+    when 'post' then public.can_view_post(p_id)
+    when 'comment' then exists (
+      select 1 from public.comments c
+      where c.id = p_id
+        and public.can_view_post(c.post_id)
+        and not coalesce(public.is_blocked_between(c.author_id, auth.uid()), true)
+    )
+    when 'message' then exists (
+      select 1 from public.messages m
+      where m.id = p_id
+        and coalesce(public.is_conversation_member(m.conversation_id, auth.uid()), false)
+    )
+    when 'profile' then exists (
+      select 1 from public.profiles p
+      where p.id = p_id
+        and p.onboarded_at is not null
+        and not coalesce(public.is_blocked_between(p.id, auth.uid()), true)
+    )
+    when 'offer' then exists (
+      select 1 from public.job_offers o
+      where o.id = p_id
+        and not coalesce(public.is_blocked_between(o.author_id, auth.uid()), true)
+    )
+    when 'community' then exists (select 1 from public.communities c where c.id = p_id)
+    else false
+  end
+$$;
+
+-- Copie figée d'un contenu (null s'il n'existe pas), pour reports et moderation_actions.
+create or replace function private.content_snapshot(p_type public.report_target, p_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case p_type
+    when 'post' then (
+      select jsonb_build_object(
+        'type', 'post', 'id', x.id, 'author_id', x.author_id, 'author_username', a.username,
+        'body', x.body, 'category', x.category, 'visibility', x.visibility,
+        'community_id', x.community_id, 'created_at', x.created_at, 'edited_at', x.edited_at,
+        'media', coalesce((
+          select jsonb_agg(jsonb_build_object('path', m.path, 'kind', m.kind, 'position', m.position) order by m.position)
+          from public.post_media m where m.post_id = x.id
+        ), '[]'::jsonb)
+      )
+      from public.posts x join public.profiles a on a.id = x.author_id
+      where x.id = p_id
+    )
+    when 'comment' then (
+      select jsonb_build_object(
+        'type', 'comment', 'id', x.id, 'post_id', x.post_id, 'author_id', x.author_id,
+        'author_username', a.username, 'body', x.body, 'created_at', x.created_at
+      )
+      from public.comments x join public.profiles a on a.id = x.author_id
+      where x.id = p_id
+    )
+    when 'message' then (
+      select jsonb_build_object(
+        'type', 'message', 'id', x.id, 'conversation_id', x.conversation_id, 'is_group', c.is_group,
+        'sender_id', x.sender_id, 'sender_username', a.username, 'body', x.body,
+        'media_path', x.media_path, 'media_kind', x.media_kind, 'created_at', x.created_at
+      )
+      from public.messages x
+      join public.conversations c on c.id = x.conversation_id
+      join public.profiles a on a.id = x.sender_id
+      where x.id = p_id
+    )
+    when 'profile' then (
+      select jsonb_build_object(
+        'type', 'profile', 'id', x.id, 'username', x.username, 'display_name', x.display_name,
+        'avatar_path', x.avatar_path, 'bio', x.bio, 'job_search', x.job_search, 'city', x.city,
+        'status', x.status, 'created_at', x.created_at
+      )
+      from public.profiles x
+      where x.id = p_id
+    )
+    when 'offer' then (
+      select jsonb_build_object(
+        'type', 'offer', 'id', x.id, 'author_id', x.author_id, 'author_username', a.username,
+        'contract', x.contract, 'title', x.title, 'company', x.company, 'city', x.city,
+        'salary', x.salary, 'url', x.url, 'description', x.description, 'contact', x.contact,
+        'created_at', x.created_at, 'expires_at', x.expires_at
+      )
+      from public.job_offers x join public.profiles a on a.id = x.author_id
+      where x.id = p_id
+    )
+    when 'community' then (
+      select jsonb_build_object(
+        'type', 'community', 'id', x.id, 'slug', x.slug, 'name', x.name,
+        'description', x.description, 'visibility', x.visibility, 'owner_id', x.owner_id,
+        'avatar_path', x.avatar_path, 'created_at', x.created_at
+      )
+      from public.communities x
+      where x.id = p_id
+    )
+  end
 $$;
 
 -- -----------------------------------------------------------------------------
@@ -456,9 +647,7 @@ begin
   if v_uid is null then
     raise exception 'not_authenticated';
   end if;
-  if not public.current_user_onboarded() then
-    raise exception 'not_onboarded';
-  end if;
+  perform private.assert_active_user();
 
   begin
     insert into public.communities (slug, name, description, visibility, owner_id)
@@ -499,9 +688,7 @@ begin
   if v_uid is null then
     raise exception 'not_authenticated';
   end if;
-  if not public.current_user_onboarded() then
-    raise exception 'not_onboarded';
-  end if;
+  perform private.assert_active_user();
 
   select c.visibility into v_visibility from public.communities c where c.id = cid;
   if not found then
@@ -547,9 +734,7 @@ begin
   if v_uid is null then
     raise exception 'not_authenticated';
   end if;
-  if not public.current_user_onboarded() then
-    raise exception 'not_onboarded';
-  end if;
+  perform private.assert_active_user();
   if other_user is null or other_user = v_uid then
     raise exception 'invalid_target';
   end if;
@@ -596,9 +781,7 @@ begin
   if v_uid is null then
     raise exception 'not_authenticated';
   end if;
-  if not public.current_user_onboarded() then
-    raise exception 'not_onboarded';
-  end if;
+  perform private.assert_active_user();
 
   select coalesce(array_agg(distinct m), '{}')
   into v_members
@@ -652,6 +835,7 @@ begin
   if v_uid is null then
     raise exception 'not_authenticated';
   end if;
+  perform private.assert_active_user();
 
   if not exists (
     select 1
@@ -788,7 +972,8 @@ $$;
 -- RPC : RGPD
 -- -----------------------------------------------------------------------------
 
--- Export JSON de toutes les données de l'utilisateur courant.
+-- Export JSON de toutes les données de l'utilisateur courant (portabilité RGPD).
+-- Uniquement les données de auth.uid() ; utilisable même suspendu.
 -- (La suppression du compte passe par l'API admin côté serveur : auth.admin.deleteUser,
 -- qui supprime toutes les lignes en cascade ; les fichiers Storage sont à supprimer
 -- via l'API Storage.)
@@ -875,10 +1060,24 @@ begin
       select jsonb_agg(
         jsonb_build_object(
           'id', r.id, 'target_type', r.target_type, 'target_id', r.target_id,
-          'reason', r.reason, 'details', r.details, 'created_at', r.created_at
+          'reason', r.reason, 'details', r.details, 'content_snapshot', r.content_snapshot,
+          'status', r.status, 'resolved_at', r.resolved_at, 'resolution_note', r.resolution_note,
+          'created_at', r.created_at
         ) order by r.created_at
       )
       from public.reports r where r.reporter_id = v_uid
+    ), '[]'::jsonb),
+    -- Décisions me concernant (sans l'identité du modérateur).
+    'moderation_decisions', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'id', a.id, 'target_type', a.target_type, 'target_id', a.target_id,
+          'report_id', a.report_id, 'action', a.action, 'reason_category', a.reason_category,
+          'statement', a.statement, 'suspended_until', a.suspended_until,
+          'content_snapshot', a.content_snapshot, 'created_at', a.created_at
+        ) order by a.created_at
+      )
+      from public.moderation_actions a where a.target_user_id = v_uid
     ), '[]'::jsonb)
   )
   into v_result;
