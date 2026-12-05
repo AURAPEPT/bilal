@@ -24,7 +24,10 @@ export const REPORT_REASONS: Record<ReportReason, { label: string; hint: string 
   harcelement: { label: 'Harcèlement ou intimidation', hint: 'Insultes, menaces, acharnement contre une personne' },
   haine: { label: 'Haine ou discrimination', hint: 'Propos racistes, sexistes, homophobes, validistes…' },
   contenu_choquant: { label: 'Contenu choquant', hint: 'Violence, contenu sexuel, contenu dangereux' },
-  autre: { label: 'Autre chose', hint: 'Explique-nous en quelques mots ci-dessous' },
+  autre: {
+    label: 'Autre chose',
+    hint: 'Par exemple une personne de moins de 15 ans : explique-nous en quelques mots ci-dessous',
+  },
 }
 
 /** Ce qui est signalé, pour les titres (« Signaler ce post »). */
@@ -44,9 +47,11 @@ export type ReportDialogProps = {
   targetId: string
   /** Désignation lisible, ex. « le post de Lina ». Défaut : « ce post », « ce message »… */
   targetLabel?: string
+  /** Raison présélectionnée (ex. « arnaque » depuis l'encart sécurité d'une offre). */
+  defaultReason?: ReportReason
 }
 
-export function ReportDialog({ open, onOpenChange, targetType, targetId, targetLabel }: ReportDialogProps) {
+export function ReportDialog({ open, onOpenChange, targetType, targetId, targetLabel, defaultReason }: ReportDialogProps) {
   return (
     <Dialog
       open={open}
@@ -62,6 +67,7 @@ export function ReportDialog({ open, onOpenChange, targetType, targetId, targetL
           targetType={targetType}
           targetId={targetId}
           targetLabel={targetLabel ?? TARGET_NOUNS[targetType]}
+          defaultReason={defaultReason}
           onDone={() => onOpenChange(false)}
         />
       ) : null}
@@ -73,16 +79,18 @@ function ReportForm({
   targetType,
   targetId,
   targetLabel,
+  defaultReason,
   onDone,
 }: {
   targetType: ReportTargetType
   targetId: string
   targetLabel: string
+  defaultReason?: ReportReason
   onDone: () => void
 }) {
   const toast = useToast()
   const id = useId()
-  const [reason, setReason] = useState<ReportReason | null>(null)
+  const [reason, setReason] = useState<ReportReason | null>(defaultReason ?? null)
   const [details, setDetails] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [reasonError, setReasonError] = useState<string | null>(null)
@@ -198,6 +206,8 @@ function ReportForm({
         </p>
       ) : null}
 
+      <p className="text-sm text-muted">En signalant, tu déclares de bonne foi que ton signalement est exact.</p>
+
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button type="button" variant="ghost" onClick={onDone} disabled={pending}>
           Annuler
@@ -216,11 +226,23 @@ export type ReportButtonProps = {
   targetLabel?: string
   /** icon (défaut) : bouton rond drapeau ; text : bouton « Signaler ». */
   variant?: 'icon' | 'text'
+  /** Raison présélectionnée. */
+  defaultReason?: ReportReason
+  /** Texte du bouton (variante text). Défaut : « Signaler ». */
+  children?: string
   className?: string
 }
 
 /** Bouton « Signaler » qui ouvre ReportDialog. */
-export function ReportButton({ targetType, targetId, targetLabel, variant = 'icon', className }: ReportButtonProps) {
+export function ReportButton({
+  targetType,
+  targetId,
+  targetLabel,
+  variant = 'icon',
+  defaultReason,
+  children,
+  className,
+}: ReportButtonProps) {
   const [open, setOpen] = useState(false)
   const label = `Signaler ${targetLabel ?? TARGET_NOUNS[targetType]}`
   return (
@@ -229,7 +251,7 @@ export function ReportButton({ targetType, targetId, targetLabel, variant = 'ico
         <IconButton icon={Flag} label={label} size="sm" onClick={() => setOpen(true)} className={className} />
       ) : (
         <Button variant="ghost" size="sm" icon={Flag} onClick={() => setOpen(true)} className={className}>
-          Signaler
+          {children ?? 'Signaler'}
         </Button>
       )}
       <ReportDialog
@@ -238,6 +260,7 @@ export function ReportButton({ targetType, targetId, targetLabel, variant = 'ico
         targetType={targetType}
         targetId={targetId}
         targetLabel={targetLabel}
+        defaultReason={defaultReason}
       />
     </>
   )

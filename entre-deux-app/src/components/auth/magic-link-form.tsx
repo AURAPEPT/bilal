@@ -101,7 +101,11 @@ export function MagicLinkForm({ next }: { next: string }) {
   return (
     <form action={formAction} onSubmit={markSubmitted} noValidate className="flex flex-col gap-3">
       <input type="hidden" name="next" value={next} />
-      <Field label="Ton adresse e-mail" error={fieldError}>
+      <Field
+        label="Ton adresse e-mail"
+        hint="Ton e-mail sert uniquement à te connecter et à te prévenir des décisions importantes concernant ton compte."
+        error={fieldError}
+      >
         <Input
           ref={emailRef}
           name="email"

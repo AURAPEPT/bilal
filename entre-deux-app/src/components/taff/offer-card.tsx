@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Building2, CalendarClock, ExternalLink, Flag, Hand, MapPin, Phone, Trash2, Wallet } from 'lucide-react'
 import {
   Button,
@@ -23,8 +24,10 @@ import { ReportDialog } from '@/components/report/report-dialog'
 
 export type OfferCardProps = {
   offer: OfferView
-  /** Appelé après suppression (la liste retire la carte). */
+  /** Appelé après suppression (la liste retire la carte). Sans lui sur le détail : retour à /taff. */
   onRemoved?: (offerId: string) => void
+  /** Page de détail : description complète, titre sans lien. */
+  detail?: boolean
 }
 
 const DAY = 24 * 60 * 60 * 1000
@@ -33,7 +36,8 @@ function interestLabel(count: number): string {
   return count === 0 ? 'Personne pour l’instant' : count === 1 ? '1 personne intéressée' : `${count} personnes intéressées`
 }
 
-export function OfferCard({ offer, onRemoved }: OfferCardProps) {
+export function OfferCard({ offer, onRemoved, detail = false }: OfferCardProps) {
+  const router = useRouter()
   const toast = useToast()
   const titleId = useId()
   const [interested, setInterested] = useState(offer.interested_by_me)
@@ -42,7 +46,7 @@ export function OfferCard({ offer, onRemoved }: OfferCardProps) {
   const [reportOpen, setReportOpen] = useState(false)
   const [announce, setAnnounce] = useState('')
   const [removed, setRemoved] = useState(false)
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(detail)
   const [, startTransition] = useTransition()
   const seq = useRef(0)
 
@@ -94,7 +98,13 @@ export function OfferCard({ offer, onRemoved }: OfferCardProps) {
             ) : null}
           </div>
           <h2 id={titleId} className="mt-2 text-lg font-bold leading-snug [overflow-wrap:anywhere]">
-            {offer.title}
+            {detail ? (
+              offer.title
+            ) : (
+              <Link href={`/taff/${offer.id}`} className="hover:underline">
+                {offer.title}
+              </Link>
+            )}
           </h2>
           <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
             {employer ? (
@@ -226,6 +236,7 @@ export function OfferCard({ offer, onRemoved }: OfferCardProps) {
             }
             toast.success('Offre supprimée')
             if (onRemoved) onRemoved(offer.id)
+            else if (detail) router.replace('/taff')
             else setRemoved(true)
           }}
         />
