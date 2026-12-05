@@ -65,7 +65,7 @@ if (isMain) {
       `NEXT_PUBLIC_SITE_URL=${siteUrl}`,
       // E-mails vers le puits SMTP local (aucun envoi réel) et secret de la tâche quotidienne.
       ...(smtpPort
-        ? ['SMTP_HOST=127.0.0.1', `SMTP_PORT=${smtpPort}`, 'SMTP_FROM=Entre-Deux <no-reply@entre-deux.test>']
+        ? ['SMTP_HOST=127.0.0.1', `SMTP_PORT=${smtpPort}`, 'SMTP_FROM="Entre-Deux <no-reply@entre-deux.test>"']
         : []),
       `CRON_SECRET=${randomBytes(32).toString('hex')}`,
       '',
