@@ -14,7 +14,7 @@ Canaux `inbox:<uid>` et `conversation:<id>` (sujet unique par abonnement), rattr
 ## Limites connues
 1. Suppression faite pendant une coupure du temps réel : visible au rechargement.
 2. Liste : 500 conversations max ; pastilles : 100 max.
-3. Supprimer un message efface sa photo du stockage, même si le message a été signalé (preuve perdue pour la modération) → à revoir en phase 3 (laisser la purge quotidienne, qui épargne les fichiers cités dans un signalement).
+3. Supprimer un message efface sa photo, sauf si elle est citée dans un signalement ou une décision (preuve gardée) : `removeIfOrphaned` de `src/lib/media/cleanup.ts` (coordinateur, idem pour les posts).
 4. Pas d'accusés de lecture, d'indicateur de saisie, de renommage de groupe ni d'exclusion d'un membre de discussion de groupe.
 5. « Masquer la conversation » (1:1) : elle revient si l'autre réécrit.
 6. Suppression d'un groupe ayant encore des membres : couverte par `supabase/tests/50_communities.sql` (vert).

@@ -10,6 +10,7 @@ import { PostList } from '@/components/post/post-list'
 import { requireProfile } from '@/lib/auth'
 import { Constants } from '@/lib/database.types'
 import { getPosts } from '@/lib/posts/queries'
+import { isPermanentSuspension } from '@/lib/moderation/dates'
 import { activeSuspension } from '@/lib/posts/suspension'
 import type { PostCategory, PostSource } from '@/lib/posts/types'
 
@@ -87,7 +88,10 @@ async function Feed({ searchParams }: { searchParams: SearchParams }) {
       <div className="flex flex-col gap-4">
         {suspendedUntil ? (
           <p className="rounded-card border border-line bg-warning-soft px-4 py-3 text-sm font-semibold text-warning" role="status">
-            Ton compte est suspendu jusqu’au {formatShortDate(suspendedUntil)} : tu ne peux pas publier pour l’instant. Tu peux
+            {isPermanentSuspension(suspendedUntil)
+              ? 'Ton compte est suspendu définitivement : tu ne peux plus publier.'
+              : `Ton compte est suspendu jusqu’au ${formatShortDate(suspendedUntil)} : tu ne peux pas publier pour l’instant.`}{' '}
+            Tu peux
             toujours lire la décision dans l’espace Modération et télécharger tes données.
           </p>
         ) : (

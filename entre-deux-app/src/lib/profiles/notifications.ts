@@ -70,9 +70,11 @@ function hrefFor(row: Row, communitySlugs: Map<string, { slug: string; name: str
     }
     case 'conversation_added':
       return id ? `/messages/${id}` : '/messages'
+    // Ancres posées par /moderation (agent MODÉRATION) : décision me concernant, suite de mon signalement.
     case 'moderation':
+      return id ? `/moderation#decision-${id}` : '/moderation'
     case 'report_resolved':
-      return '/moderation'
+      return id ? `/moderation#signalement-${id}` : '/moderation'
   }
 }
 

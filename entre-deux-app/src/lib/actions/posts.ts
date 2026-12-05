@@ -7,6 +7,7 @@ import { Constants } from '@/lib/database.types'
 import { getSessionUser } from '@/lib/auth'
 import { fail, ok, type ActionResult } from '@/lib/actions/result'
 import { humanizeError, SESSION_EXPIRED_MESSAGE } from '@/lib/errors'
+import { removeIfOrphaned } from '@/lib/media/cleanup'
 import { verifyUploadedMediaList } from '@/lib/media/verify'
 import { getPosts } from '@/lib/posts/queries'
 import type { PostPage } from '@/lib/posts/types'
@@ -163,7 +164,7 @@ export async function createPost(input: CreatePostInput): Promise<ActionResult<{
   return ok({ id })
 }
 
-/** Supprime un de ses posts (et ses fichiers). */
+/** Supprime un de ses posts (et ses fichiers, sauf s'ils servent de preuve à la modération). */
 export async function deletePost(postId: string): Promise<ActionResult> {
   const parsed = uuid.safeParse(postId)
   if (!parsed.success) return fail('Ce post n’existe pas (ou plus).')
@@ -185,7 +186,8 @@ export async function deletePost(postId: string): Promise<ActionResult> {
   if (error) return fail(humanizeError(error))
   if (!deleted || deleted.length === 0) return fail('Ce post n’existe plus, ou tu ne peux pas le supprimer.')
 
-  await removeOwnFiles(user.id, (media ?? []).map((m) => m.path))
+  // Fichiers supprimés seulement s'ils ne servent pas de preuve à un signalement (cf. cleanup.ts).
+  await removeIfOrphaned('post-media', user.id, (media ?? []).map((m) => m.path))
   // Pas de revalidation : la liste retire la carte elle-même (pas de retour en haut du fil).
   return ok()
 }

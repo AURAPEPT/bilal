@@ -86,6 +86,16 @@ Dans **Authentication > URL Configuration** :
 
 L'application échange le code reçu sur `/auth/callback` (flux PKCE). Le paramètre `next` y est limité aux chemins internes (commençant par `/`, jamais `//`).
 
+### 5.1 bis Lien de connexion par e-mail
+
+Dans **Authentication > Email Templates > Magic Link**, remplace le lien du gabarit par :
+
+```
+{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email
+```
+
+Le lien est alors vérifié côté serveur et fonctionne aussi s'il est ouvert sur un autre appareil que celui de la demande. Sans ce changement, il ne fonctionne que dans le navigateur qui l'a demandé (l'écran de connexion le dit). Configure aussi un **SMTP personnalisé** (Authentication > SMTP Settings) : le service d'e-mail intégré de Supabase est limité et réservé aux essais.
+
 ### 5.2 Google
 
 Suis la documentation officielle : https://supabase.com/docs/guides/auth/social-login/auth-google
@@ -184,6 +194,8 @@ where user_id = (select id from public.profiles where username = 'pseudo_du_memb
 ```
 
 Un modérateur dont le compte est suspendu perd automatiquement ses droits (`is_moderator()` renvoie faux).
+
+Suspension **définitive** : par convention, `suspended_until = 9999-12-31` (la base n'accepte pas de suspension sans fin) ; l'interface l'affiche « définitive » (`isPermanentSuspension`).
 
 ### Fonctionnement
 

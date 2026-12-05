@@ -6,6 +6,7 @@ import { LIMITS } from '@/config/policy'
 import { fail, ok, type ActionResult } from '@/lib/actions/result'
 import { getSessionUser } from '@/lib/auth'
 import { APP_ERROR_MESSAGES, humanizeError, SESSION_EXPIRED_MESSAGE } from '@/lib/errors'
+import { removeIfOrphaned } from '@/lib/media/cleanup'
 import { isOwnMediaPath, verifyUploadedMedia } from '@/lib/media/verify'
 import {
   countUnreadConversations,
@@ -291,7 +292,7 @@ export async function sendMessage(input: SendMessageInput): Promise<ActionResult
   return ok(message)
 }
 
-/** Supprime un de ses messages (et sa photo). */
+/** Supprime un de ses messages (et sa photo, sauf si elle sert de preuve à la modération). */
 export async function deleteMessage(messageId: string): Promise<ActionResult> {
   const id = uuid.safeParse(messageId)
   if (!id.success) return fail(APP_ERROR_MESSAGES.not_found)
@@ -309,9 +310,8 @@ export async function deleteMessage(messageId: string): Promise<ActionResult> {
   const deleted = data?.[0]
   if (!deleted) return fail(APP_ERROR_MESSAGES.not_found)
 
-  if (deleted.media_path && deleted.media_path.startsWith(`${user.id}/`)) {
-    await supabase.storage.from('message-media').remove([deleted.media_path]).catch(() => undefined)
-  }
+  // Photo supprimée seulement si elle ne sert pas de preuve à un signalement (cf. cleanup.ts).
+  if (deleted.media_path) await removeIfOrphaned('message-media', user.id, [deleted.media_path])
   return ok()
 }
 
