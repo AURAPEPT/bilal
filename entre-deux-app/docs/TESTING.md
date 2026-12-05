@@ -172,6 +172,9 @@ Pièges connus :
 * Les toasts sont répétés dans une région `aria-live` : utiliser l'aide `toast(page, texte)`.
 * `/signaler` refuse un envoi fait moins de 4 s après l'affichage (anti-robot) : attendre
   avant de valider.
+* `/signaler` accepte 5 envois par connexion et par 24 h (empreinte de l'IP) : chaque test
+  envoie une IP fictive dans `x-forwarded-for` (`freshConnection`, `moderation.spec.ts`),
+  que `next start` conserve en local.
 * Pas de Realtime ni d'OAuth en local : les messages se vérifient en rechargeant la page,
   les boutons Google / Apple seulement par leur présence.
 
