@@ -41,6 +41,8 @@ export const viewport: Viewport = {
   ],
   colorScheme: 'dark light',
   viewportFit: 'cover',
+  // Le clavier mobile redimensionne la page : le composeur de messages reste visible.
+  interactiveWidget: 'resizes-content',
 }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
