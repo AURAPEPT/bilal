@@ -72,8 +72,9 @@ export function issueNoticeFormToken(): string {
  * « 5 notices par connexion et par 24 h » en base. Null si l'IP est inconnue (aucune limite
  * par connexion alors ; la limite globale et la limite par e-mail s'appliquent toujours).
  *
- * L'IP vient de l'hébergeur : sur Vercel, `x-real-ip` / `x-forwarded-for` sont posés par la
- * plateforme. Derrière un autre proxy, vérifier qu'il écrase ces en-têtes.
+ * L'IP vient de l'hébergeur : Vercel réécrit `x-forwarded-for` « pour empêcher l'usurpation
+ * d'IP », et `x-real-ip` lui est identique (https://vercel.com/docs/headers/request-headers).
+ * Derrière un autre proxy, vérifier qu'il écrase ces en-têtes.
  */
 export function requesterHash(requestHeaders: Headers): string | null {
   const forwarded = requestHeaders.get('x-forwarded-for')?.split(',')[0]?.trim()

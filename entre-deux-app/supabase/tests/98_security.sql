@@ -2,6 +2,7 @@
 -- Scénario 98 : durcissements de l'audit de sécurité
 --   - fichiers figés comme preuves de modération : non supprimables par leur propriétaire ;
 --   - avatars : on ne liste que son propre dossier ;
+--   - profils : date de suspension, CGU et attestation d'âge lisibles par soi seulement ;
 --   - avatar d'une communauté : fichier existant, envoyé par la personne qui le pose ;
 --   - formulaire public /signaler : usage unique du formulaire, limites par e-mail et par
 --     empreinte de connexion, empreinte jamais conservée avec la notice.
@@ -91,6 +92,34 @@ select tests.lives(
   format('update public.communities set avatar_path = %L where id = %L', :'bob_avatar', :'commu'),
   'avatar de groupe : le serveur (sans session de membre) n''est pas limité'
 );
+
+-- -----------------------------------------------------------------------------
+-- Profils : colonnes de conformité et de modération réservées au membre lui-même
+-- -----------------------------------------------------------------------------
+update public.profiles set suspended_until = now() + interval '3 days' where id = tests.uid('bob');
+select tests.login('alice');
+select tests.throws(
+  format('select suspended_until from public.profiles where id = %L', tests.uid('bob')),
+  '%permission denied%', 'la date de suspension d''un autre membre n''est pas lisible'
+);
+select tests.throws(
+  format('select terms_accepted_at, age_attested_at from public.profiles where id = %L', tests.uid('bob')),
+  '%permission denied%', 'les dates d''acceptation des CGU et d''attestation d''âge d''un autre membre ne sont pas lisibles'
+);
+select tests.throws('select * from public.profiles', '%permission denied%', 'select * sur profiles refusé (colonnes réservées)');
+select tests.rows(
+  format('select username, display_name, avatar_path, bio, city, status, onboarded_at from public.profiles where id = %L', tests.uid('bob')),
+  1, 'les colonnes publiques d''un autre profil restent lisibles'
+);
+select tests.rows('select 1 from public.my_profile()', 1, 'my_profile() : une seule ligne');
+select tests.is((select id from public.my_profile()), tests.uid('alice'), 'my_profile() renvoie son propre profil');
+select tests.logout();
+select tests.login('bob');
+select tests.ok((select suspended_until > now() from public.my_profile()), 'le membre suspendu voit sa propre suspension');
+select tests.logout();
+select tests.login_anon();
+select tests.throws('select * from public.my_profile()', '%permission denied%', 'anon ne peut pas appeler my_profile()');
+select tests.logout();
 
 -- -----------------------------------------------------------------------------
 -- Formulaire public /signaler

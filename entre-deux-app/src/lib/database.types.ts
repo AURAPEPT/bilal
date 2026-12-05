@@ -1049,6 +1049,7 @@ export type Database = {
         Returns: string
       }
       current_user_onboarded: { Args: never; Returns: boolean }
+      current_user_suspended: { Args: never; Returns: boolean }
       export_my_data: { Args: never; Returns: Json }
       feed_page: {
         Args: {
@@ -1139,6 +1140,31 @@ export type Database = {
       my_community_role: {
         Args: { cid: string }
         Returns: Database["public"]["Enums"]["community_role"] | null
+      }
+      my_profile: {
+        Args: never
+        Returns: {
+          age_attested_at: string | null
+          avatar_path: string | null
+          bio: string | null
+          city: string | null
+          created_at: string
+          display_name: string
+          id: string
+          job_search: string | null
+          onboarded_at: string | null
+          status: Database["public"]["Enums"]["profile_status"]
+          suspended_until: string | null
+          terms_accepted_at: string | null
+          updated_at: string
+          username: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "profiles"
+          isOneToOne: false
+          isSetofReturn: true
+        }
       }
       purge_notice_rate_events: { Args: never; Returns: number }
       record_member_activity: {

@@ -131,7 +131,7 @@ $$;
 -- -----------------------------------------------------------------------------
 select tests.login('alice');
 select created_at as alice_created, terms_accepted_at as alice_terms, onboarded_at as alice_onboarded
-from public.profiles where id = auth.uid() \gset
+from public.my_profile() \gset
 select tests.affects(
   $q$update public.profiles set display_name = 'Alice M.', bio = 'En recherche d''alternance', status = 'en_formation' where id = auth.uid()$q$,
   1, 'un membre modifie son profil'
@@ -177,7 +177,7 @@ set terms_accepted_at = '2099-01-01', onboarded_at = null
 where id = auth.uid();
 select tests.ok(
   (select terms_accepted_at = :'alice_terms'::timestamptz and onboarded_at = :'alice_onboarded'::timestamptz
-   from public.profiles where id = auth.uid()),
+   from public.my_profile()),
   'acceptation des CGU et onboarding définitifs (ni modifiables ni annulables)'
 );
 select tests.is(
@@ -209,7 +209,7 @@ select tests.affects(
 );
 select tests.ok(
   (select terms_accepted_at = now() and age_attested_at = now() and onboarded_at = now()
-   from public.profiles where id = auth.uid()),
+   from public.my_profile()),
   'les dates d''acceptation, d''attestation d''âge et d''onboarding sont celles du serveur'
 );
 select tests.lives(
@@ -217,7 +217,7 @@ select tests.lives(
   'tentative d''annuler l''attestation d''âge (sans effet)'
 );
 select tests.ok(
-  (select age_attested_at = now() from public.profiles where id = auth.uid()),
+  (select age_attested_at = now() from public.my_profile()),
   'l''attestation d''âge est définitive'
 );
 select tests.is(public.current_user_onboarded(), true, 'current_user_onboarded() = vrai après onboarding');

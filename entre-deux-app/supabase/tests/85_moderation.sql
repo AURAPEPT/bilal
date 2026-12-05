@@ -429,7 +429,7 @@ select tests.logout();
 select tests.uid('alice') || '/' || gen_random_uuid() || '.jpg' as alice_avatar \gset
 select tests.login('alice');
 select tests.ok(
-  (select suspended_until > now() from public.profiles where id = auth.uid()),
+  (select suspended_until > now() from public.my_profile()),
   'la suspension est visible sur son propre profil'
 );
 select tests.is(public.is_active_user(), false, 'is_active_user() = faux pendant la suspension');

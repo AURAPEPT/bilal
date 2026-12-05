@@ -36,9 +36,11 @@ const loadSessionUser = cache(async (): Promise<User | null> => {
 
 const loadProfile = cache(async (userId: string): Promise<Tables<'profiles'> | null> => {
   const supabase = await createClient()
-  const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle()
+  // Profil complet (dont suspended_until) : réservé au membre lui-même par my_profile() ;
+  // les autres membres ne lisent que les colonnes publiques de profiles.
+  const { data, error } = await supabase.rpc('my_profile').maybeSingle()
   if (error) throw new Error(`Lecture du profil impossible : ${error.message}`)
-  return data
+  return data && data.id === userId ? data : null
 })
 
 /** Chemin interne sûr pour `?next=` (commence par « / », pas « // » ni « /\ »), sinon null. */

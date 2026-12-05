@@ -32,6 +32,24 @@ set name = excluded.name,
 -- signalé effacerait la preuve avant l'examen). Ne répond que pour les fichiers du dossier
 -- de l'appelant (NULL sinon) : aucune information sur les fichiers des autres.
 -- -----------------------------------------------------------------------------
+-- Vrai si le compte courant est suspendu (security definer : la date de suspension n'est pas
+-- lisible directement par les membres, migration 7/7). Sert à la politique d'envoi d'avatar,
+-- possible pendant l'onboarding (is_active_user() exigerait un profil terminé).
+create or replace function public.current_user_suspended()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid() and p.suspended_until > now()
+  )
+$$;
+revoke all on function public.current_user_suspended() from public, anon;
+grant execute on function public.current_user_suspended() to authenticated;
+
 create or replace function public.is_own_media_evidence(object_name text)
 returns boolean
 language plpgsql
@@ -81,10 +99,7 @@ create policy "avatars: envoi dans son dossier"
     bucket_id = 'avatars'
     and (storage.foldername(name))[1] = (select auth.uid()::text)
     and name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|png|webp)$'
-    and not exists (
-      select 1 from public.profiles p
-      where p.id = (select auth.uid()) and p.suspended_until > now()
-    )
+    and not public.current_user_suspended()
   );
 
 create policy "avatars: suppression dans son dossier"

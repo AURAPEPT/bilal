@@ -40,6 +40,28 @@ create trigger communities_avatar_guard
   for each row execute function private.communities_avatar_guard();
 
 -- -----------------------------------------------------------------------------
+-- 3. Profils : les colonnes de conformité et de modération (date de suspension,
+--    acceptation des CGU, attestation d'âge) ne sont plus lisibles par les autres membres
+--    (minimisation, art. 5.1.c RGPD : une sanction n'a pas à être visible de tous).
+--    Le membre lit son propre profil complet par my_profile().
+-- -----------------------------------------------------------------------------
+revoke select on public.profiles from authenticated;
+grant select (id, username, display_name, avatar_path, bio, job_search, city, status, onboarded_at, created_at, updated_at)
+  on public.profiles to authenticated;
+
+create or replace function public.my_profile()
+returns setof public.profiles
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.* from public.profiles p where p.id = (select auth.uid());
+$$;
+revoke all on function public.my_profile() from public, anon;
+grant execute on function public.my_profile() to authenticated;
+
+-- -----------------------------------------------------------------------------
 -- 2. Formulaire public /signaler (art. 16 DSA) : limites par demandeur, en plus de la
 --    limite globale (300 / 24 h), pour que le formulaire ne serve ni à envoyer des e-mails
 --    en masse ni à saturer le canal de notification.
