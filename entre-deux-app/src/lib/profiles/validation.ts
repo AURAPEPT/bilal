@@ -4,7 +4,7 @@
  * Longueurs : src/config/policy.ts (identiques aux contraintes CHECK de la base).
  */
 import { z } from 'zod'
-import { LIMITS } from '@/config/policy'
+import { LIMITS, MIN_SIGNUP_AGE } from '@/config/policy'
 import { Constants } from '@/lib/database.types'
 import { USERNAME_PATTERN } from './types'
 
@@ -62,8 +62,11 @@ const profileShape = {
 /** Onboarding (/bienvenue) : attestation d'âge et acceptation des CGU obligatoires. */
 export const onboardingSchema = z.object({
   ...profileShape,
-  age: z.literal('on', { error: 'Coche cette case pour continuer.' }),
-  terms: z.literal('on', { error: 'Accepte les conditions pour continuer.' }),
+  // Deux cases distinctes, jamais pré-cochées (docs/CONFORMITE.md, D1).
+  age: z.literal('on', { error: `Entre-Deux est réservé aux ${MIN_SIGNUP_AGE} ans et plus.` }),
+  terms: z.literal('on', {
+    error: 'Pour continuer, accepte les conditions d’utilisation et la politique de confidentialité.',
+  }),
 })
 
 /** Paramètres (/parametres) : mêmes champs + bio. */
