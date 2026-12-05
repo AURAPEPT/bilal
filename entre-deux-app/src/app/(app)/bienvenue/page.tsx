@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { Suspense, type ReactNode } from 'react'
+import { LogOut } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { LogoMark } from '@/components/ui/logo'
 import { Skeleton } from '@/components/ui/skeleton'
 import { OnboardingForm } from '@/components/profile/onboarding-form'
@@ -51,6 +53,12 @@ function OnboardingFrame({ children }: { children: ReactNode }) {
           dans tes paramètres.
         </p>
         <div className="mt-8 sm:rounded-[1.75rem] sm:border sm:border-line sm:bg-surface sm:p-8 sm:shadow-card">{children}</div>
+        {/* Sortie possible sans accepter (ex. moins de 15 ans) : sinon la session reste ouverte sans issue. */}
+        <form action="/auth/deconnexion" method="post" className="mt-6 flex justify-center">
+          <Button type="submit" variant="ghost" size="sm" icon={LogOut}>
+            Pas maintenant, me déconnecter
+          </Button>
+        </form>
       </div>
     </div>
   )

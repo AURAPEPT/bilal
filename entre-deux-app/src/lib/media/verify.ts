@@ -86,10 +86,15 @@ export function isOwnMediaPath(path: string, userId: string): boolean {
 }
 
 async function readFirstBytes(url: string): Promise<Uint8Array | null> {
+  // `signal` : exclut la requête de la déduplication de fetch par Next (Server Actions,
+  // rendu), qui duplique le corps avec tee() ; annuler une branche attend alors l'autre,
+  // jamais lue : `reader.cancel()` restait bloqué et la publication avec photo ne finissait pas.
+  const controller = new AbortController()
   const response = await fetch(url, {
     headers: { Range: `bytes=0-${SNIFF_BYTES - 1}` },
     cache: 'no-store',
     redirect: 'error',
+    signal: controller.signal,
   })
   if (!response.ok || !response.body) return null
   // Même si le serveur ignore l'en-tête Range, on ne lit que le début du flux.
@@ -104,7 +109,9 @@ async function readFirstBytes(url: string): Promise<Uint8Array | null> {
       total += value.length
     }
   } finally {
-    await reader.cancel().catch(() => undefined)
+    // Interrompt le téléchargement du reste du fichier (jusqu'à 50 Mo pour une vidéo).
+    controller.abort()
+    reader.cancel().catch(() => undefined)
   }
   const out = new Uint8Array(Math.min(total, SNIFF_BYTES))
   let offset = 0

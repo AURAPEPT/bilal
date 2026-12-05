@@ -153,24 +153,27 @@ export function MessageComposer({
           onClick={() => fileInputRef.current?.click()}
           className="shrink-0 text-muted hover:text-ink"
         />
-        <Textarea
-          ref={textareaRef}
-          rows={1}
-          value={body}
-          onChange={(event) => {
-            setBody(event.target.value)
-            if (error) setError(null)
-          }}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-          maxLength={LIMITS.messageBody}
-          placeholder={placeholder}
-          aria-label="Ton message"
-          aria-describedby={joinIds(error ? errorId : null, showCounter ? counterId : null)}
-          invalid={Boolean(error)}
-          autoComplete="off"
-          className="max-h-40 min-h-11 resize-none rounded-[1.375rem] px-4 py-2.5 leading-snug"
-        />
+        {/* flex-1 : sans lui, le champ (field-sizing: content) prend la largeur du texte indicatif. */}
+        <div className="min-w-0 flex-1">
+          <Textarea
+            ref={textareaRef}
+            rows={1}
+            value={body}
+            onChange={(event) => {
+              setBody(event.target.value)
+              if (error) setError(null)
+            }}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+            maxLength={LIMITS.messageBody}
+            placeholder={placeholder}
+            aria-label="Ton message"
+            aria-describedby={joinIds(error ? errorId : null, showCounter ? counterId : null)}
+            invalid={Boolean(error)}
+            autoComplete="off"
+            className="max-h-40 min-h-11 resize-none rounded-[1.375rem] px-4 py-2.5 leading-snug"
+          />
+        </div>
         <IconButton
           type="submit"
           icon={SendHorizontal}

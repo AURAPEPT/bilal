@@ -68,6 +68,9 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   /* config options here */
+  // Dossier de build : `.next` par défaut. NEXT_DIST_DIR=.next/qa permet un build de test
+  // séparé, sans casser un `next start` qui tourne déjà sur `.next` (docs/TESTING.md §4).
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
