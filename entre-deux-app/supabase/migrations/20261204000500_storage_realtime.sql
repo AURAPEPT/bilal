@@ -16,7 +16,10 @@ values
   ('post-media', 'post-media', false, 52428800,
     array['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime']),
   ('message-media', 'message-media', false, 10485760,
-    array['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+    array['image/jpeg', 'image/png', 'image/webp', 'image/gif']),
+  -- Preuves des contenus retirés (règlement (UE) 2021/784 art. 6) : AUCUNE politique,
+  -- accessible au seul service_role. Voir public.moderation_evidence (migration 6/6).
+  ('moderation-evidence', 'moderation-evidence', false, 52428800, null)
 on conflict (id) do update
 set name = excluded.name,
     public = excluded.public,

@@ -359,3 +359,26 @@ export const getConversation = cache(async (id: string): Promise<ConversationDet
     can_send: canSendResult.data === true,
   }
 })
+
+/* ---------------------------------------------------------------------------
+   Pastille « messages non lus »
+--------------------------------------------------------------------------- */
+
+/** Plafond de lignes lues pour le compte (même valeur que le layout (app) : « 99+ » au-delà). */
+const UNREAD_SCAN_LIMIT = 100
+
+/**
+ * Nombre de conversations non lues de `userId` (dernier message plus récent que sa
+ * dernière lecture) : même calcul que la pastille du layout (app).
+ */
+export async function countUnreadConversations(userId: string, client?: SupabaseServerClient): Promise<number> {
+  const supabase = client ?? (await createClient())
+  const { data, error } = await supabase
+    .from('conversation_members')
+    .select('last_read_at, conversations!inner(last_message_at)')
+    .eq('user_id', userId)
+    .not('conversations.last_message_at', 'is', null)
+    .limit(UNREAD_SCAN_LIMIT)
+  if (error) throw new Error(`Lecture des conversations non lues impossible : ${error.message}`)
+  return (data ?? []).filter((row) => isAfter(row.conversations?.last_message_at ?? null, row.last_read_at)).length
+}

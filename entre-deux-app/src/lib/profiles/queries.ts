@@ -287,12 +287,14 @@ export async function listBlockedMembers(): Promise<BlockedMember[]> {
   const user = await getSessionUser()
   if (!user) return []
   const supabase = await createClient()
-  const { data, error } = await supabase
-    .from('blocks')
-    .select('blocked_id, created_at')
-    .eq('blocker_id', user.id)
-    .order('created_at', { ascending: false })
-    .limit(500)
+  // RPC security definer : seulement les blocages faits par moi (la RLS masque le profil bloqué).
+  const { data, error } = await supabase.rpc('my_blocked_members').limit(500)
   if (error) throw new Error(`Lecture des blocages impossible : ${error.message}`)
-  return (data ?? []).map((row) => ({ id: row.blocked_id, blocked_at: row.created_at }))
+  return (data ?? []).map((row) => ({
+    id: row.blocked_id,
+    blocked_at: row.created_at,
+    username: row.username,
+    display_name: row.display_name,
+    avatar_url: avatarUrl(row.avatar_path),
+  }))
 }

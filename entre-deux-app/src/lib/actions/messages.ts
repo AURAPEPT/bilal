@@ -7,7 +7,15 @@ import { fail, ok, type ActionResult } from '@/lib/actions/result'
 import { getSessionUser } from '@/lib/auth'
 import { APP_ERROR_MESSAGES, humanizeError, SESSION_EXPIRED_MESSAGE } from '@/lib/errors'
 import { isOwnMediaPath, verifyUploadedMedia } from '@/lib/media/verify'
-import { getMessages, isValidCursor, listConversations, MESSAGE_SELECT, toMessageViews, type MessageRow } from '@/lib/messages/queries'
+import {
+  countUnreadConversations,
+  getMessages,
+  isValidCursor,
+  listConversations,
+  MESSAGE_SELECT,
+  toMessageViews,
+  type MessageRow,
+} from '@/lib/messages/queries'
 import {
   CANNOT_SEND_MESSAGE,
   CONVERSATIONS_SCAN_MAX,
@@ -139,8 +147,11 @@ export async function leaveConversation(conversationId: string): Promise<ActionR
   return ok()
 }
 
-/** Marque la conversation comme lue (last_read_at = maintenant). */
-export async function markConversationRead(conversationId: string): Promise<ActionResult> {
+/**
+ * Marque la conversation comme lue (last_read_at = maintenant) et renvoie le nouveau
+ * nombre de conversations non lues (pastille de la coquille).
+ */
+export async function markConversationRead(conversationId: string): Promise<ActionResult<{ unread: number | null }>> {
   const id = uuid.safeParse(conversationId)
   if (!id.success) return fail(APP_ERROR_MESSAGES.invalid_conversation)
   const user = await getSessionUser()
@@ -149,7 +160,19 @@ export async function markConversationRead(conversationId: string): Promise<Acti
   const supabase = await createClient()
   const { error } = await supabase.rpc('mark_conversation_read', { conversation: id.data })
   if (error) return fail(humanizeError(error))
-  return ok()
+  const unread = await countUnreadConversations(user.id, supabase).catch(() => null)
+  return ok({ unread })
+}
+
+/** Nombre de conversations non lues (pastille « Messages » en temps réel). */
+export async function getUnreadConversationsCount(): Promise<ActionResult<{ unread: number }>> {
+  const user = await getSessionUser()
+  if (!user) return fail(SESSION_EXPIRED_MESSAGE)
+  try {
+    return ok({ unread: await countUnreadConversations(user.id) })
+  } catch (error) {
+    return fail(humanizeError(error))
+  }
 }
 
 /**

@@ -4,7 +4,6 @@ import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useSt
 import Link from 'next/link'
 import { useRouter, useSelectedLayoutSegment } from 'next/navigation'
 import { Image as ImageIcon, MessageCircle, Search, SquarePen, UsersRound } from 'lucide-react'
-import { useShellBadges } from '@/components/shell'
 import { Avatar, AvatarStack, Button, EmptyState, IconButton, Input, RelativeTime, useToast } from '@/components/ui'
 import { loadConversations } from '@/lib/actions/messages'
 import { cn } from '@/lib/cn'
@@ -88,7 +87,6 @@ export function ConversationList({ initial, initialHasMore, viewerId, friends }:
   const openId = useSelectedLayoutSegment()
   const router = useRouter()
   const toast = useToast()
-  const { setUnreadMessages } = useShellBadges()
   const headingId = useId()
   const searchId = useId()
 
@@ -176,9 +174,8 @@ export function ConversationList({ initial, initialHasMore, viewerId, friends }:
         scheduleRefresh()
         return
       }
-      const fromOther = row.sender_id !== viewerId
-      const becomesUnread = fromOther && row.conversation_id !== openIdRef.current
-      if (becomesUnread && !existing.unread) setUnreadMessages((n) => n + 1)
+      // La pastille de la coquille est tenue par RealtimeMessagesBadge (compte exact).
+      const becomesUnread = row.sender_id !== viewerId && row.conversation_id !== openIdRef.current
       setItems((prev) =>
         sortByRecency(
           prev.map((c) =>
@@ -406,5 +403,40 @@ export function ConversationListSkeleton() {
         </div>
       ))}
     </div>
+  )
+}
+
+/** Volet des conversations quand leur lecture a échoué (les messages restent accessibles par URL). */
+export function ConversationListError() {
+  const router = useRouter()
+  const [pending, setPending] = useState(false)
+  return (
+    <section aria-labelledby="titre-messages-erreur" className="flex min-w-0 flex-col px-4 pt-4 md:px-6 md:pt-6 lg:h-shell lg:px-4">
+      <h2 id="titre-messages-erreur" className="text-[1.75rem] leading-[1.1] font-extrabold tracking-[-0.025em] text-ink">
+        Messages
+      </h2>
+      <div className="pt-6">
+        <EmptyState
+          icon={MessageCircle}
+          size="sm"
+          title="Tes conversations n’ont pas pu s’afficher"
+          description="Vérifie ta connexion et réessaie dans un instant."
+          action={
+            <Button
+              variant="secondary"
+              loading={pending}
+              loadingText="Chargement…"
+              onClick={() => {
+                setPending(true)
+                router.refresh()
+                setTimeout(() => setPending(false), 1500)
+              }}
+            >
+              Réessayer
+            </Button>
+          }
+        />
+      </div>
+    </section>
   )
 }

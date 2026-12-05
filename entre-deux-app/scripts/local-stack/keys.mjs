@@ -9,6 +9,7 @@
 //           --site-url <url> --keys-file <f> --app-env-file <f>
 // Sans dépendance (node:crypto).
 // =============================================================================
+import { randomBytes } from 'node:crypto';
 import { writeFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +30,11 @@ function arg(name) {
   throw new Error(`argument --${name} manquant`);
 }
 
+function optionalArg(name) {
+  const i = process.argv.indexOf(`--${name}`);
+  return i !== -1 && process.argv[i + 1] !== undefined ? process.argv[i + 1] : null;
+}
+
 const isMain = process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const secret = arg('secret');
@@ -37,6 +43,7 @@ if (isMain) {
   const siteUrl = arg('site-url');
   const keysFile = arg('keys-file');
   const appEnvFile = arg('app-env-file');
+  const smtpPort = optionalArg('smtp-port');
   const { anon, serviceRole } = makeKeys(secret);
 
   mkdirSync(dirname(keysFile), { recursive: true });
@@ -56,6 +63,11 @@ if (isMain) {
       `NEXT_PUBLIC_SUPABASE_ANON_KEY=${anon}`,
       `SUPABASE_SERVICE_ROLE_KEY=${serviceRole}`,
       `NEXT_PUBLIC_SITE_URL=${siteUrl}`,
+      // E-mails vers le puits SMTP local (aucun envoi réel) et secret de la tâche quotidienne.
+      ...(smtpPort
+        ? ['SMTP_HOST=127.0.0.1', `SMTP_PORT=${smtpPort}`, 'SMTP_FROM=Entre-Deux <no-reply@entre-deux.test>']
+        : []),
+      `CRON_SECRET=${randomBytes(32).toString('hex')}`,
       '',
     ].join('\n'),
     { mode: 0o600 },

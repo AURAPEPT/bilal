@@ -88,7 +88,9 @@ export function useRealtimeChanges({
         // Sans jeton frais, l'abonnement échouera et on passera en repli.
       }
       if (cancelled) return
-      channel = supabase.channel(channelName)
+      // Sujet unique par abonnement : `supabase.channel()` renverrait sinon l'ancien canal
+      // du même nom tant que sa fermeture (asynchrone) n'est pas terminée.
+      channel = supabase.channel(`${channelName}:${Math.random().toString(36).slice(2, 10)}`)
       for (const binding of parsedBindings) {
         channel.on(
           'postgres_changes',
@@ -103,7 +105,17 @@ export function useRealtimeChanges({
           },
         )
       }
-      channel.subscribe((state) => {
+      try {
+        subscribe(channel)
+      } catch {
+        hadFailure = true
+        update('offline')
+        scheduleRetry()
+      }
+    }
+
+    const subscribe = (target: RealtimeChannel) => {
+      target.subscribe((state) => {
         if (cancelled) return
         if (state === 'SUBSCRIBED') {
           update('live')

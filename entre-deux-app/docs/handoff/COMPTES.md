@@ -17,7 +17,7 @@
 - Composants : `FriendPicker` (contrat), `RealtimeNotificationsBadge` (monté dans `src/app/(app)/layout.tsx`), `useNotificationInserts`, `useFriendAction`, `useOpenConversation`.
 
 ## Sécurité
-Zod + revérification de session dans chaque action ; avatar vérifié par `verifyUploadedMedia('avatars', …, 'image')`, ancien fichier supprimé s'il est dans le dossier de l'utilisateur ; client admin seulement dans `deleteAccount` (pseudo retapé ; fichiers `{uid}/` des 3 buckets, puis `auth.admin.deleteUser`) ; pas de `dangerouslySetInnerHTML`, pas de `'use cache'`.
+Zod + revérification de session dans chaque action ; avatar vérifié par `verifyUploadedMedia('avatars', …, 'image')`, ancien fichier supprimé s'il est dans le dossier de l'utilisateur ; client admin seulement dans `deleteAccount` (pseudo retapé ; `auth.admin.deleteUser` d'abord, puis fichiers orphelins de `list_orphan_media` — ordre corrigé par le coordinateur pour préserver l'avatar d'un groupe et les preuves de modération) ; pas de `dangerouslySetInnerHTML`, pas de `'use cache'`.
 
 ## Configuration à faire par l'éditeur (Supabase, production)
 - Auth → URL Configuration : `site_url` = URL du site ; Redirect URLs : `${SITE_URL}/auth/callback`.
@@ -25,7 +25,7 @@ Zod + revérification de session dans chaque action ; avatar vérifié par `veri
 - Gabarit d'e-mail du lien magique : `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email` (sinon le lien ne fonctionne que sur l'appareil qui l'a demandé).
 
 ## Limites connues
-- Liste « Membres bloqués » sans nom (la RLS cache le profil bloqué) → RPC `my_blocked_members()` demandée à BACKEND.
-- Après suppression du compte, le client appelle `POST /auth/deconnexion` puis revient à `/`. Si `deleteUser` échoue après l'effacement des fichiers, l'erreur s'affiche et l'on peut réessayer.
+- Liste « Membres bloqués » : noms affichés via la RPC `my_blocked_members()` (coordinateur).
+- Après suppression du compte, le client appelle `POST /auth/deconnexion` puis revient à `/`. Si l'effacement des fichiers échoue après `deleteUser`, la tâche quotidienne les rattrape (orphelins > 24 h).
 - Photo envoyée mais jamais enregistrée : purgée par le nettoyage des fichiers orphelins (BACKEND B3).
 - Pseudos proposés non réservés (doublon 23505 rattrapé avec deux variantes).

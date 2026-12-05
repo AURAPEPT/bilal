@@ -78,6 +78,12 @@ select tests.ok(
   not exists (select 1 from public.feed_page(before => :'first_at', before_id => :'first_id') where id = :'first_id'),
   'feed_page : le curseur ne renvoie pas le dernier post déjà affiché'
 );
+select tests.is((select count(*) from public.feed_page(category => 'tip')), 1::bigint, 'feed_page(category) : filtre par catégorie');
+select tests.is(
+  (select count(*) from public.feed_page(only_friends => true, category => 'moral')), 1::bigint,
+  'feed_page(only_friends, category) : amis ET catégorie, côté base'
+);
+select tests.is((select count(*) from public.feed_page(category => 'sortie')), 0::bigint, 'feed_page(category) : catégorie vide');
 insert into public.post_likes (post_id) values (:'p_friends');
 insert into public.comments (post_id, body) values (:'p_friends', 'Tu vas gérer !') returning id as c_bob \gset
 select tests.throws(

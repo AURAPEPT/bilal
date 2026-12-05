@@ -230,6 +230,34 @@ select tests.rows(
 select tests.logout();
 
 -- -----------------------------------------------------------------------------
+-- my_blocked_members() : MES blocages seulement, avec de quoi les afficher
+-- -----------------------------------------------------------------------------
+select tests.is(
+  pg_get_function_result('public.my_blocked_members()'::regprocedure),
+  'TABLE(blocked_id uuid, username text, display_name text, avatar_path text, created_at timestamp with time zone)',
+  'my_blocked_members : uniquement identifiant, pseudo, nom, avatar et date du blocage'
+);
+select tests.login('alice');
+select tests.is(
+  (select string_agg(username || '/' || display_name, ',') from public.my_blocked_members()), 'bob/Bob',
+  'my_blocked_members : alice voit le membre qu''elle a bloqué (profil masqué par ailleurs)'
+);
+select tests.rows(format('select 1 from public.profiles where id = %L', tests.uid('bob')), 0, '(le profil de bob reste masqué à alice)');
+select tests.logout();
+select tests.login('bob');
+select tests.rows('select 1 from public.my_blocked_members()', 0, 'my_blocked_members : bob ne voit pas qui l''a bloqué');
+select tests.logout();
+select tests.login('dave');
+select tests.is(
+  (select array_agg(blocked_id) from public.my_blocked_members()), array[tests.uid('bob')],
+  'my_blocked_members : dave ne voit que son propre blocage (pas celui d''alice)'
+);
+select tests.logout();
+select tests.login_anon();
+select tests.throws('select * from public.my_blocked_members()', '%permission denied%', 'my_blocked_members : interdit aux visiteurs');
+select tests.logout();
+
+-- -----------------------------------------------------------------------------
 -- Déblocage : visibilité rétablie, amitié NON rétablie
 -- -----------------------------------------------------------------------------
 select tests.login('bob');

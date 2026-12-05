@@ -28,6 +28,8 @@ export type ChatItem =
       created_at: string
       status: 'sending' | 'failed'
       error?: string
+      /** Ligne reçue en temps réel pour cet envoi (le message existe déjà en base). */
+      echo?: { id: string; created_at: string }
     }
 
 export type BubblePosition = {

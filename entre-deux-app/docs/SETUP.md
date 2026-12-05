@@ -37,12 +37,13 @@ npx supabase db push
 | `…_functions.sql` | fonctions utilitaires des politiques RLS et fonctions RPC |
 | `…_triggers.sql` | création du profil à l'inscription, compteurs, notifications, limites de débit, modération |
 | `…_rls.sql` | droits par colonne et politiques RLS de toutes les tables |
-| `…_storage_realtime.sql` | buckets `avatars` (public), `post-media` et `message-media` (privés), politiques Storage, publication Realtime |
+| `…_storage_realtime.sql` | buckets `avatars` (public), `post-media`, `message-media` et `moderation-evidence` (privés), politiques Storage, publication Realtime |
+| `…_retention.sql` | durées de conservation (`run_retention()`), archive LCEN des comptes supprimés, comptes inactifs, preuves retirées, fichiers orphelins, mesure des destinataires actifs (art. 24 §3 DSA) |
 
 Vérifications rapides après le premier `db push` :
 
 - **Table Editor** : toutes les tables du schéma `public` affichent « RLS enabled ».
-- **Storage** : les trois buckets existent, avec leurs limites de taille et de types.
+- **Storage** : les quatre buckets existent, avec leurs limites de taille et de types ; `moderation-evidence` n'a **aucune** politique (service_role seulement).
 - **Database > Publications** : `supabase_realtime` contient `messages`, `notifications` et `conversation_members`.
 
 Pour toute évolution du schéma : ajouter une **nouvelle** migration (ne jamais modifier une migration déjà appliquée en production), la tester (§ 7), puis `npx supabase db push`.
@@ -61,6 +62,8 @@ cp .env.example .env.local
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Project Settings > API Keys : clé *publishable* (`sb_publishable_…`) ou ancienne clé *anon* | publique |
 | `NEXT_PUBLIC_SITE_URL` | URL du site sans « / » final (`http://localhost:3000` en local) | publique |
 | `SUPABASE_SERVICE_ROLE_KEY` | Project Settings > API Keys : clé *secret* (`sb_secret_…`) ou ancienne clé *service_role* | **secrète, serveur uniquement** |
+| `CRON_SECRET` | à générer (`openssl rand -hex 32`, lettres et chiffres, ≥ 16 caractères) ; Vercel l'envoie à la tâche planifiée (§ 6) | **secrète, serveur uniquement** |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | prestataire d'e-mails transactionnels (SMTP). `SMTP_PORT` : 587 (STARTTLS exigé) ou 465 (TLS) ; `SMTP_FROM` : `Entre-Deux <no-reply@ton-domaine>` sur un domaine authentifié (SPF/DKIM) | **secrètes, serveur uniquement** |
 
 Règles :
 
@@ -118,12 +121,20 @@ Dans ce cas, `NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321` et les clés affi
 ## 6. Déploiement sur Vercel
 
 1. **Add New > Project**, importe le dépôt ; si l'application est dans un sous-dossier, règle **Root Directory** sur `entre-deux-app`.
-2. Dans **Settings > Environment Variables**, ajoute les quatre variables du § 4 :
+2. Dans **Settings > Environment Variables**, ajoute les variables du § 4 (dont `CRON_SECRET` et `SMTP_*` pour l'environnement **Production**) :
    - `NEXT_PUBLIC_SITE_URL` = l'URL de production (et, pour les prévisualisations, l'URL correspondante si tu les utilises) ;
    - `SUPABASE_SERVICE_ROLE_KEY` : jamais exposée au navigateur (pas de préfixe `NEXT_PUBLIC_`).
 3. Déploie, puis ajoute l'URL de production (et ton domaine) aux **Redirect URLs** de Supabase (§ 5.1) et aux origines autorisées chez Google.
 4. Vérifie les en-têtes de sécurité sur la page d'accueil (onglet Réseau du navigateur) : `Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options: DENY`, etc.
    Si une ressource légitime est bloquée, la console du navigateur l'indique (directive CSP en cause) : ajuste `next.config.ts`.
+
+**Tâche planifiée de conservation** (`vercel.json`) : chaque jour vers 03 h 17 UTC (sur le plan Hobby, Vercel la déclenche à un moment quelconque de cette heure-là), Vercel appelle `GET /api/cron/retention` sur le déploiement de production avec l'en-tête `Authorization: Bearer <CRON_SECRET>` (documentation Vercel « Managing Cron Jobs », consultée le 5 décembre 2026). La route refuse tout appel si `CRON_SECRET` manque ou ne correspond pas. Elle :
+
+- applique les durées de conservation en base (`run_retention()`, voir § 10) ;
+- supprime les comptes inactifs depuis 2 ans **prévenus au moins 30 jours avant** (puis leurs fichiers), et envoie les prévenances (~30 jours avant) ; sans SMTP configuré, aucune prévenance n'est envoyée et donc **aucun compte n'est supprimé** ;
+- supprime par l'API Storage les fichiers orphelins de plus de 24 h.
+
+Elle répond en JSON avec des compteurs uniquement (aucune donnée personnelle) : consulte-les dans **Observability > Schedules > Cron Jobs > View Logs**. Une modification de `CRON_SECRET` ne prend effet qu'au déploiement suivant. Test manuel : `curl -H "Authorization: Bearer $CRON_SECRET" https://<domaine>/api/cron/retention`.
 
 La CSP est **statique** (sans nonce) pour rester compatible avec le rendu partiel (`cacheComponents`, `partialPrefetching`) ; la justification est en tête de `next.config.ts`.
 
@@ -177,14 +188,18 @@ Un modérateur dont le compte est suspendu perd automatiquement ses droits (`is_
 ### Fonctionnement
 
 - Un membre signale un contenu : la base enregistre une **copie figée** du contenu (`reports.content_snapshot`), y compris pour un message privé, ce qui évite aux modérateurs d'accéder aux conversations.
-- Une décision = une ligne insérée dans `moderation_actions` (retrait, suspension, avertissement, classement sans suite, levée de suspension) avec un **exposé des motifs obligatoire**. La base applique la décision dans la même transaction (suppression du contenu, suspension…), clôt les signalements concernés, prévient le signaleur et notifie la personne visée. Le journal est en ajout seul : aucune décision ne peut être modifiée ni supprimée.
+- Une décision = une ligne insérée dans `moderation_actions` (retrait, suspension, avertissement, classement sans suite, levée de suspension) avec un **exposé des motifs obligatoire** et son fondement (art. 17 DSA : `ground_type` = `illegal` ou `terms`, `ground_reference` = texte ou article des règles, `automated`). La base applique la décision dans la même transaction (suppression du contenu, suspension…), clôt les signalements concernés, prévient le signaleur et notifie la personne visée. Une décision ne peut plus être modifiée, sauf son gel (`legal_hold`) ; elle est purgée au bout d'un an (§ 10).
+- **Procédure judiciaire** : un modérateur peut geler (`legal_hold`) une décision, un signalement ou une notice (ils échappent alors aux purges) et noter la transmission aux autorités (`authorities_notified_at`, `authorities_note`, art. 18 DSA). Pour lever un gel ou en poser un sur l'archive des comptes supprimés (`private.legal_retention`) : SQL Editor.
+- **Contenus terroristes retirés** (règlement (UE) 2021/784) : copie des fichiers dans le bucket `moderation-evidence` et ligne dans `public.moderation_evidence` (service_role), conservées 6 mois (`retain_until`, prolongeable, ou `legal_hold`).
 - L'identité des modérateurs n'est jamais lisible par les membres ; avec la clé secrète (serveur), elle reste consultable pour l'audit.
 - Les signalements de non-membres (formulaire `/signaler`, art. 16 DSA) sont insérés côté serveur dans `public_notices` (limite globale : 300 par 24 h) et lus par les modérateurs.
 
 ## 10. Exploitation et sécurité
 
 - **Clés** : en cas de fuite de la clé secrète, révoque-la dans Project Settings > API Keys et remplace-la sur Vercel. La clé publique ne donne que ce que la RLS autorise.
-- **Suppression de compte** (RGPD) : côté serveur, avec le client `createAdminClient()` : supprimer les fichiers du dossier `{uid}/` dans les trois buckets, puis `auth.admin.deleteUser(uid)` ; la base supprime le profil et ses données en cascade (les signalements et décisions sont conservés, anonymisés).
+- **Suppression de compte** (RGPD) : côté serveur, avec le client `createAdminClient()` : `auth.admin.deleteUser(uid)` (la base archive l'e-mail, l'identifiant et le pseudo pour la LCEN, puis supprime le profil et ses données en cascade ; signalements et décisions restent, anonymisés), puis supprimer par l'API Storage les fichiers listés par `list_orphan_media(p_owner => uid, p_older_than => '0 seconds')` — pas tout le dossier `{uid}/`, qui peut contenir l'avatar d'un groupe encore actif ou un média conservé comme preuve.
+- **Durées de conservation** (appliquées chaque nuit par `run_retention()`, détail dans `docs/CONFORMITE.md` § 2) : notifications 3 mois ; offres 3 mois après expiration (avec les intérêts) ; signalements et notices classés 6 mois ; signalements suivis d'une mesure, notices traitées et décisions 1 an (après la fin d'une suspension si elle est plus tardive) ; signalements ouverts jamais ; preuves 6 mois ; archive LCEN : identifiant et pseudo 1 an, e-mail 5 ans ; détail d'activité par membre jusqu'à l'agrégation mensuelle. Tout ce qui est gelé (`legal_hold`) est conservé. Les durées « choisies » sont à valider par un juriste.
+- **Destinataires actifs** (art. 24 §3 DSA, à communiquer sur demande) : `select * from average_monthly_active_members();` (SQL Editor, ou RPC pour un modérateur) donne la moyenne des 6 derniers mois complets. Un membre est compté actif un mois donné s'il a ouvert au moins une page membre.
 - **Export** (RGPD) : la fonction `export_my_data()` renvoie toutes les données du membre connecté (JSON), même suspendu.
 - **Sauvegardes** : vérifie le plan de sauvegarde du projet Supabase avant l'ouverture.
 - **Limites de débit** : elles sont appliquées dans la base (messages `rate_limited`) ; ajoute une protection en périphérie (pare-feu applicatif Vercel ou équivalent) avant un lancement public.

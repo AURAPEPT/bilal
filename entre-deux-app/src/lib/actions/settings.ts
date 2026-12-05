@@ -8,42 +8,53 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 
 /*
- * Suppression définitive du compte (propriétaire : agent COMPTES).
- * Le client admin (service role) n'est utilisé QUE ici, et seulement pour l'utilisateur de
- * la session, après confirmation par son pseudo : d'abord tous ses fichiers `{uid}/` des
- * trois buckets, puis auth.admin.deleteUser (cascade en base, cf. docs/handoff/BACKEND.md).
+ * Suppression définitive du compte (propriétaire : agent COMPTES ; ordre corrigé par le coordinateur
+ * selon docs/handoff/BACKEND.md). Le client admin (service role) n'est utilisé QUE ici, et seulement
+ * pour l'utilisateur de la session, après confirmation par son pseudo :
+ * 1. auth.admin.deleteUser : la base archive ce qu'exige la LCEN, puis supprime le profil et ses
+ *    données en cascade ;
+ * 2. suppression, par l'API Storage, des fichiers devenus orphelins (`list_orphan_media`). On
+ *    n'efface PAS tout le dossier `{uid}/` : il peut contenir l'avatar d'un groupe qui survit au
+ *    membre, ou un média conservé comme preuve par la modération. Un fichier oublié est rattrapé
+ *    par la tâche quotidienne (orphelins de plus de 24 h).
  */
 
-const MEDIA_BUCKETS = ['avatars', 'post-media', 'message-media'] as const
-const LIST_PAGE = 1000
+const ORPHAN_PAGE = 1000
 const REMOVE_CHUNK = 100
+/** Garde-fou : au plus 20 pages de 1000 fichiers par suppression de compte. */
+const MAX_ORPHAN_PAGES = 20
 
 type AdminClient = ReturnType<typeof createAdminClient>
 
-/** Tous les fichiers du dossier `{uid}/` d'un bucket (liste paginée). */
-async function listUserFiles(admin: AdminClient, bucket: string, userId: string): Promise<string[]> {
-  const paths: string[] = []
-  for (let offset = 0; ; offset += LIST_PAGE) {
-    const { data, error } = await admin.storage.from(bucket).list(userId, { limit: LIST_PAGE, offset })
-    if (error) throw new Error(`Liste des fichiers impossible (${bucket}) : ${error.message}`)
-    const entries = data ?? []
-    for (const entry of entries) {
-      // Les dossiers n'ont pas d'id ; les médias sont rangés à plat dans `{uid}/`.
-      if (entry.id && entry.name) paths.push(`${userId}/${entry.name}`)
+/** Supprime les fichiers orphelins du dossier `{uid}/` (après deleteUser). Ne lève jamais. */
+async function removeOrphanFiles(admin: AdminClient, userId: string): Promise<void> {
+  try {
+    for (let page = 0; page < MAX_ORPHAN_PAGES; page++) {
+      const { data, error } = await admin.rpc('list_orphan_media', {
+        p_owner: userId,
+        p_older_than: '0 seconds',
+        p_limit: ORPHAN_PAGE,
+      })
+      if (error) throw error
+      const rows = data ?? []
+      if (rows.length === 0) return
+      const byBucket = new Map<string, string[]>()
+      for (const row of rows) {
+        const list = byBucket.get(row.bucket_id) ?? []
+        list.push(row.name)
+        byBucket.set(row.bucket_id, list)
+      }
+      for (const [bucket, paths] of byBucket) {
+        for (let index = 0; index < paths.length; index += REMOVE_CHUNK) {
+          const { error: removeError } = await admin.storage.from(bucket).remove(paths.slice(index, index + REMOVE_CHUNK))
+          if (removeError) throw removeError
+        }
+      }
+      if (rows.length < ORPHAN_PAGE) return
     }
-    if (entries.length < LIST_PAGE) break
-  }
-  return paths
-}
-
-async function removeUserFiles(admin: AdminClient, userId: string): Promise<void> {
-  for (const bucket of MEDIA_BUCKETS) {
-    const paths = await listUserFiles(admin, bucket, userId)
-    for (let index = 0; index < paths.length; index += REMOVE_CHUNK) {
-      const chunk = paths.slice(index, index + REMOVE_CHUNK)
-      const { error } = await admin.storage.from(bucket).remove(chunk)
-      if (error) throw new Error(`Suppression des fichiers impossible (${bucket}) : ${error.message}`)
-    }
+  } catch (error) {
+    // Le compte est déjà supprimé : les fichiers restants seront purgés par la tâche quotidienne.
+    console.error('[entre-deux] Fichiers du compte supprimé non effacés (rattrapage quotidien) :', error)
   }
 }
 
@@ -77,15 +88,16 @@ export async function deleteAccount(confirmation: string): Promise<ActionResult>
     return fail('Ce n’est pas ton pseudo. Tape-le exactement comme il apparaît, sans espace.')
   }
 
+  let admin: AdminClient
   try {
-    const admin = createAdminClient()
-    await removeUserFiles(admin, user.id)
+    admin = createAdminClient()
     const { error } = await admin.auth.admin.deleteUser(user.id)
     if (error) throw error
   } catch (error) {
-    console.error('[entre-deux] Suppression de compte incomplète :', error)
+    console.error('[entre-deux] Suppression de compte impossible :', error)
     return fail('La suppression n’a pas pu aboutir. Réessaie dans un instant ; si ça continue, écris-nous.')
   }
+  await removeOrphanFiles(admin, user.id)
 
   // Les cookies de session ne sont PAS effacés ici : modifier des cookies dans une Server
   // Action re-rend la page courante (/parametres), qui redirigerait vers /connexion. Le

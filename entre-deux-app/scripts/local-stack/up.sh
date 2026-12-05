@@ -66,7 +66,7 @@ fi
 # -----------------------------------------------------------------------------
 # 2. Clés API et .env.e2e
 # -----------------------------------------------------------------------------
-"$NODE_BIN" "$LOCAL_STACK_DIR/keys.mjs" --secret "$JWT_SECRET" --api-url "$API_URL" --site-url "$SITE_URL" \
+"$NODE_BIN" "$LOCAL_STACK_DIR/keys.mjs" --secret "$JWT_SECRET" --api-url "$API_URL" --site-url "$SITE_URL" --smtp-port "$SMTP_PORT" \
   --keys-file "$KEYS_FILE" --app-env-file "$APP_ENV_FILE" >/dev/null
 # shellcheck disable=SC1090
 source "$KEYS_FILE"

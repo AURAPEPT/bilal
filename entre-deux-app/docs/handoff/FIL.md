@@ -22,7 +22,7 @@ Textes dans `src/lib/offers/rules.ts`. Employeur, ville, description obligatoire
 ## Pour les autres agents
 - **COMPTES** : `/u/[username]` → `PostList source={{ authorId }}` ; `/parametres` doit permettre le **déblocage** (la confirmation de blocage l'annonce) ; `blockAuthor` peut doublonner votre action de blocage : gardez-en une.
 - **MESSAGES** : `/groupes/[slug]` → `PostComposer communityId` + `PostList source={{ communityId }}` (`createPost` appelle `refresh()`) ; signalement : `ReportButton targetType="message" | "community"`.
-- **BACKEND** : `feed_page` sans paramètre de catégorie : « Amis + catégorie » parcourt au plus 4 pages de 50 posts puis filtre (résultats possiblement incomplets) → ajouter `category`.
+- **BACKEND** : réglé — `feed_page(..., category)` filtre en base ; `getPosts` l'utilise pour tout le fil principal (coordinateur).
 - **MODÉRATION** : quand les nouveaux motifs `report_reason` apparaîtront, tsc signalera les libellés manquants dans `REPORT_REASONS` (textes dans CONFORMITE.md D3).
 
 ## Limites connues

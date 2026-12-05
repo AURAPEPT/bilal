@@ -79,6 +79,19 @@ select tests.ok(
   'export : aucun message d''autrui'
 );
 select tests.ok(:'export'::jsonb -> 'notifications' is not null, 'export : notifications incluses');
+select tests.ok(
+  exists (
+    select 1 from jsonb_array_elements(:'export'::jsonb -> 'conversation_memberships') e
+    where e ->> 'conversation_title' = 'Groupe d''alice' and (e ->> 'conversation_created_by_me')::boolean
+  ),
+  'export : conversations avec leur titre et leur créateur'
+);
+select tests.is(jsonb_array_length(:'export'::jsonb -> 'communities_owned'), 2, 'export : groupes créés');
+select tests.ok(:'export'::jsonb -> 'activity' ? 'last_active_on', 'export : suivi d''activité inclus');
+select tests.ok(
+  (:'export'::jsonb -> 'reports' -> 0) ? 'authorities_notified_at' and not ((:'export'::jsonb -> 'reports' -> 0) ? 'reporter_id'),
+  'export : suivi légal des signalements envoyés'
+);
 select tests.logout();
 
 select tests.login('bob');
@@ -101,6 +114,13 @@ delete from auth.users where id = :'alice_id';
 reset role;
 
 select tests.ok(not exists (select 1 from public.profiles where id = tests.uid('alice')), 'profil supprimé');
+select tests.ok(
+  exists (
+    select 1 from private.legal_retention
+    where user_id = :'alice_id' and username = 'alice' and email = 'alice@example.test'
+  ),
+  'archive LCEN : identifiant, pseudo et e-mail conservés (décret 2021-1362)'
+);
 select tests.ok(not exists (select 1 from public.posts where author_id = tests.uid('alice')), 'posts supprimés');
 select tests.ok(not exists (select 1 from public.comments where author_id = tests.uid('alice')), 'commentaires supprimés');
 select tests.ok(not exists (select 1 from public.post_likes where user_id = tests.uid('alice')), 'likes supprimés');

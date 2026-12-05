@@ -1,6 +1,6 @@
 'use client'
 
-import { UserX } from 'lucide-react'
+import { Avatar } from '@/components/ui'
 import { Button } from '@/components/ui/button'
 import { useFriendAction } from '@/components/friends/friend-actions'
 import { unblockUser } from '@/lib/actions/friends'
@@ -8,14 +8,14 @@ import type { BlockedMember } from '@/lib/profiles/types'
 
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Paris' })
 
-function UnblockButton({ member, index }: { member: BlockedMember; index: number }) {
+function UnblockButton({ member }: { member: BlockedMember }) {
   const { pending, run } = useFriendAction()
   return (
     <Button
       variant="secondary"
       size="sm"
       loading={pending}
-      aria-label={`Débloquer le membre bloqué n° ${index + 1}`}
+      aria-label={`Débloquer ${member.display_name} (@${member.username})`}
       onClick={() => run(() => unblockUser(member.id), 'Membre débloqué')}
     >
       Débloquer
@@ -24,8 +24,8 @@ function UnblockButton({ member, index }: { member: BlockedMember; index: number
 }
 
 /**
- * Membres bloqués. Le profil d'un membre bloqué reste masqué, y compris pour toi (RLS) :
- * seule la date du blocage est connue.
+ * Membres bloqués (RPC my_blocked_members : seulement les blocages que tu as faits).
+ * Pas de lien vers le profil : il reste masqué tant que le blocage dure.
  */
 export function BlockedList({ members }: { members: BlockedMember[] }) {
   if (members.length === 0) {
@@ -37,16 +37,16 @@ export function BlockedList({ members }: { members: BlockedMember[] }) {
         Une fois débloqué, le membre pourra de nouveau voir ton profil et tes posts publics. Il ne sera pas prévenu.
       </p>
       <ul className="mt-2 divide-y divide-line">
-        {members.map((member, index) => (
+        {members.map((member) => (
           <li key={member.id} className="flex items-center gap-3 py-3">
-            <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-2 text-muted">
-              <UserX className="size-5" />
-            </span>
+            <Avatar src={member.avatar_url} name={member.display_name} seed={member.username} size="md" decorative />
             <span className="min-w-0 flex-1">
-              <span className="block font-semibold text-ink">Membre bloqué</span>
-              <span className="block text-sm text-muted">Depuis le {dateFormat.format(new Date(member.blocked_at))}</span>
+              <span className="block truncate font-semibold text-ink">{member.display_name}</span>
+              <span className="block truncate text-sm text-muted">
+                @{member.username} · bloqué·e depuis le {dateFormat.format(new Date(member.blocked_at))}
+              </span>
             </span>
-            <UnblockButton member={member} index={index} />
+            <UnblockButton member={member} />
           </li>
         ))}
       </ul>

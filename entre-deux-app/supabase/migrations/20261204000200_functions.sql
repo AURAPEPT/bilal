@@ -943,7 +943,8 @@ create or replace function public.feed_page(
   before timestamptz default null,
   max integer default 20,
   only_friends boolean default false,
-  before_id uuid default null
+  before_id uuid default null,
+  category public.post_category default null
 )
 returns setof public.posts
 language sql
@@ -964,8 +965,33 @@ as $$
       or p.author_id = auth.uid()
       or coalesce(public.are_friends(p.author_id, auth.uid()), false)
     )
+    and (feed_page.category is null or p.category = feed_page.category)
   order by p.created_at desc, p.id desc
   limit least(greatest(coalesce(feed_page.max, 20), 1), 50)
+$$;
+
+-- Membres que J'AI bloqués (jamais ceux qui m'ont bloqué), avec de quoi les afficher :
+-- la RLS cache le profil d'un membre bloqué, y compris à celui qui l'a bloqué.
+create or replace function public.my_blocked_members()
+returns table (blocked_id uuid, username text, display_name text, avatar_path text, created_at timestamptz)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated';
+  end if;
+  return query
+  select b.blocked_id, p.username::text, p.display_name::text, p.avatar_path::text, b.created_at
+  from public.blocks b
+  join public.profiles p on p.id = b.blocked_id
+  where b.blocker_id = v_uid
+  order by b.created_at desc, b.blocked_id;
+end;
 $$;
 
 -- -----------------------------------------------------------------------------
@@ -1049,9 +1075,35 @@ begin
       where m.user_id = v_uid
     ), '[]'::jsonb),
     'conversation_memberships', coalesce((
-      select jsonb_agg(to_jsonb(cm) order by cm.created_at)
-      from public.conversation_members cm where cm.user_id = v_uid
+      select jsonb_agg(
+        to_jsonb(cm) || jsonb_build_object(
+          'conversation_is_group', c.is_group,
+          'conversation_title', c.title,
+          'conversation_created_at', c.created_at,
+          'conversation_created_by_me', c.created_by is not distinct from v_uid
+        ) order by cm.created_at
+      )
+      from public.conversation_members cm
+      join public.conversations c on c.id = cm.conversation_id
+      where cm.user_id = v_uid
     ), '[]'::jsonb),
+    'communities_owned', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'id', c.id, 'slug', c.slug, 'name', c.name, 'description', c.description,
+          'visibility', c.visibility, 'avatar_path', c.avatar_path, 'created_at', c.created_at
+        ) order by c.created_at
+      )
+      from public.communities c where c.owner_id = v_uid
+    ), '[]'::jsonb),
+    'activity', jsonb_build_object(
+      'last_active_on', (select a.last_active_on from private.account_activity a where a.user_id = v_uid),
+      'inactivity_notice_sent_at',
+        (select a.inactivity_notice_sent_at from private.account_activity a where a.user_id = v_uid),
+      'active_months', coalesce((
+        select jsonb_agg(m.month order by m.month) from private.active_member_months m where m.user_id = v_uid
+      ), '[]'::jsonb)
+    ),
     'messages_sent', coalesce((
       select jsonb_agg(to_jsonb(m) order by m.created_at) from public.messages m where m.sender_id = v_uid
     ), '[]'::jsonb),
@@ -1064,7 +1116,8 @@ begin
           'id', r.id, 'target_type', r.target_type, 'target_id', r.target_id,
           'reason', r.reason, 'details', r.details, 'content_snapshot', r.content_snapshot,
           'status', r.status, 'resolved_at', r.resolved_at, 'resolution_note', r.resolution_note,
-          'created_at', r.created_at
+          'authorities_notified_at', r.authorities_notified_at, 'authorities_note', r.authorities_note,
+          'legal_hold', r.legal_hold, 'created_at', r.created_at
         ) order by r.created_at
       )
       from public.reports r where r.reporter_id = v_uid

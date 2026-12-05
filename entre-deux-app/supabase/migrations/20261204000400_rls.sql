@@ -82,7 +82,8 @@ grant execute on function
   public.add_group_chat_members(uuid, uuid[]),
   public.leave_conversation(uuid),
   public.mark_conversation_read(uuid),
-  public.feed_page(timestamptz, integer, boolean, uuid),
+  public.feed_page(timestamptz, integer, boolean, uuid, public.post_category),
+  public.my_blocked_members(),
   public.export_my_data(),
   public.moderation_action_holds(uuid[])
 to authenticated;

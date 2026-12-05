@@ -66,7 +66,13 @@ export type MemberSearchResult = ProfileSummary & {
  * Membre bloqué. La RLS masque le profil d'un membre bloqué, y compris à celui qui bloque :
  * seuls l'identifiant et la date sont lisibles.
  */
-export type BlockedMember = { id: string; blocked_at: string }
+export type BlockedMember = {
+  id: string
+  blocked_at: string
+  username: string
+  display_name: string
+  avatar_url: string | null
+}
 
 /** Nombre maximal de résultats de recherche de membres. */
 export const MEMBER_SEARCH_LIMIT = 20

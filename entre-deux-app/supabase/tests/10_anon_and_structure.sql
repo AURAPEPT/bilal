@@ -33,9 +33,14 @@ begin
       (select relrowsecurity from pg_class where oid = r.oid),
       format('RLS activée sur public.%s', r.relname)
     );
+    -- Sans politique, une table est réservée au service_role : aucun droit pour les membres.
     perform tests.ok(
-      exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = r.relname),
-      format('au moins une politique sur public.%s', r.relname)
+      exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = r.relname)
+      or (
+        not has_table_privilege('authenticated', r.oid, 'select,insert,update,delete,truncate,references,trigger')
+        and not has_any_column_privilege('authenticated', r.oid, 'select,insert,update,references')
+      ),
+      format('au moins une politique sur public.%s (ou table réservée au service_role)', r.relname)
     );
     perform tests.ok(
       not has_table_privilege('anon', r.oid, 'select,insert,update,delete,truncate,references,trigger')

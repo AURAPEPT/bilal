@@ -1,0 +1,60 @@
+import 'server-only'
+
+import { cache } from 'react'
+import { after } from 'next/server'
+import { createAdminClient } from './admin'
+
+/*
+ * Activité des membres : mesure d'audience minimale (art. 24 §3 DSA, moyenne mensuelle des
+ * destinataires actifs) et suivi des comptes inactifs (suppression après 2 ans).
+ *
+ * - Enregistrée APRÈS la réponse (after() de next/server) : aucune latence ajoutée au rendu.
+ * - Dans after(), un Server Component ne peut plus lire les cookies : on n'utilise donc pas le
+ *   client de l'utilisateur mais le client service_role (sans cookie), avec l'identifiant lu
+ *   pendant le rendu (requireProfile, jeton vérifié par Supabase Auth).
+ * - Au plus un appel par jour (heure de Paris), par membre et par instance serveur ; la RPC
+ *   record_member_activity est de toute façon idempotente.
+ * - Best effort : un échec n'a aucun effet sur la page (journalisé une fois, sans identifiant).
+ */
+
+const MAX_TRACKED_MEMBERS = 50_000
+const recordedToday = new Set<string>()
+let currentDay = ''
+let warned = false
+
+const parisDayFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Paris',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+async function recordNow(userId: string): Promise<void> {
+  const day = parisDayFormat.format(new Date())
+  if (day !== currentDay) {
+    currentDay = day
+    recordedToday.clear()
+  }
+  if (recordedToday.has(userId)) return
+  if (recordedToday.size >= MAX_TRACKED_MEMBERS) recordedToday.clear()
+  recordedToday.add(userId)
+
+  try {
+    const { error } = await createAdminClient().rpc('record_member_activity', { p_user_id: userId })
+    if (error) throw error
+  } catch {
+    recordedToday.delete(userId)
+    if (!warned) {
+      warned = true
+      console.warn('[activité] enregistrement impossible (SUPABASE_SERVICE_ROLE_KEY ou base indisponible).')
+    }
+  }
+}
+
+/**
+ * Programme l'enregistrement de l'activité du membre après la réponse. Mémoïsé par requête :
+ * plusieurs requireProfile() dans le même rendu ne programment qu'un seul appel.
+ */
+export const recordMemberActivity = cache((userId: string): void => {
+  after(() => recordNow(userId))
+})

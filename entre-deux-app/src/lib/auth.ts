@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import type { User } from '@supabase/supabase-js'
 import type { Tables } from '@/lib/database.types'
 import { getSupabaseEnv, MISSING_SUPABASE_ENV_MESSAGE, warnMissingSupabaseEnv } from '@/lib/supabase/env'
+import { recordMemberActivity } from '@/lib/supabase/activity'
 import { createClient } from '@/lib/supabase/server'
 
 /*
@@ -74,10 +75,13 @@ export async function requireUser(nextPath?: string): Promise<User> {
  * - non connecté → /connexion ;
  * - onboarding non terminé (onboarded_at null) → /bienvenue.
  * Ne pas l'appeler sur /bienvenue elle-même (utiliser requireUser()).
+ * Enregistre aussi, après la réponse et au plus une fois par jour, l'activité du membre
+ * (comptes inactifs, destinataires actifs : src/lib/supabase/activity.ts).
  */
 export async function requireProfile(): Promise<{ user: User; profile: Tables<'profiles'> }> {
   const user = await requireUser()
   const profile = await loadProfile(user.id)
   if (!profile || profile.onboarded_at === null) redirect('/bienvenue')
+  recordMemberActivity(user.id)
   return { user, profile }
 }

@@ -75,8 +75,9 @@ export const config = {
      * Toutes les routes sauf :
      * - _next/static (fichiers compilés), _next/image (optimiseur d'images),
      * - favicon.ico, robots.txt, sitemap.xml,
+     * - api/cron/ (tâches planifiées : pas de session, authentifiées par CRON_SECRET),
      * - les fichiers image servis depuis public/ ou app/ (icon.svg…).
      */
-    '/((?!_next/static|_next/image|favicon\\.ico|robots\\.txt|sitemap\\.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico)$).*)',
+    '/((?!_next/static|_next/image|favicon\\.ico|robots\\.txt|sitemap\\.xml|api/cron/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico)$).*)',
   ],
 }

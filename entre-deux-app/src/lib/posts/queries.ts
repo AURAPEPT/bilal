@@ -164,9 +164,6 @@ export type GetPostsOptions = {
   limit?: number
 }
 
-/** Nombre maximal de pages de feed_page parcourues pour un filtre « amis + catégorie ». */
-const MAX_FILTER_SCANS = 4
-
 /**
  * Posts visibles par l'utilisateur courant, du plus récent au plus ancien, paginés par
  * curseur (created_at, id).
@@ -191,62 +188,28 @@ export async function getPosts(opts: GetPostsOptions = {}): Promise<{
 
   const supabase = await createClient()
 
-  // Fil principal sans catégorie, ou amis seulement : RPC feed_page (curseur (created_at, id)).
-  if (!opts.authorId && !opts.communityId && (!opts.category || opts.onlyFriends)) {
-    const collected: PostRow[] = []
-    let cursorAt = before
-    let cursorId = beforeId
-    let hasMore = false
-    // Sans catégorie : une seule page (limit + 1 pour savoir s'il reste des posts).
-    // Avec catégorie (amis) : la RPC ne filtre pas la catégorie ; on parcourt au plus
-    // MAX_FILTER_SCANS pages de 50 et on filtre ici, le curseur suit la dernière ligne lue.
-    const pageSize = opts.category ? POSTS_PAGE_MAX : Math.min(limit + 1, POSTS_PAGE_MAX)
-    for (let scan = 0; scan < (opts.category ? MAX_FILTER_SCANS : 1); scan++) {
-      const { data, error } = await supabase
-        .rpc('feed_page', {
-          before: cursorAt,
-          before_id: cursorId,
-          max: pageSize,
-          only_friends: opts.onlyFriends ?? false,
-        })
-        .select(POST_SELECT)
-      if (error) throw new Error(`Lecture du fil impossible : ${error.message}`)
-      const rows = (data ?? []) as unknown as PostRow[]
-
-      if (!opts.category) {
-        hasMore = rows.length > limit || (rows.length === pageSize && pageSize === limit)
-        collected.push(...rows.slice(0, limit))
-        break
-      }
-
-      for (const row of rows) {
-        if (collected.length >= limit) break
-        cursorAt = row.created_at
-        cursorId = row.id
-        if (row.category === opts.category) collected.push(row)
-      }
-      const exhausted = rows.length < pageSize
-      if (collected.length >= limit) {
-        hasMore = true
-        break
-      }
-      if (exhausted) {
-        hasMore = false
-        break
-      }
-      hasMore = true
-    }
-
+  // Fil principal (tous ou amis seulement, avec ou sans catégorie) : RPC feed_page,
+  // qui filtre la catégorie en base (curseur (created_at, id), posts de groupes exclus).
+  if (!opts.authorId && !opts.communityId) {
+    const pageSize = Math.min(limit + 1, POSTS_PAGE_MAX)
+    const { data, error } = await supabase
+      .rpc('feed_page', {
+        before,
+        before_id: beforeId,
+        max: pageSize,
+        only_friends: opts.onlyFriends ?? false,
+        category: opts.category,
+      })
+      .select(POST_SELECT)
+    if (error) throw new Error(`Lecture du fil impossible : ${error.message}`)
+    const rows = (data ?? []) as unknown as PostRow[]
+    const hasMore = rows.length > limit || (rows.length === pageSize && pageSize === limit)
+    const collected = rows.slice(0, limit)
     const posts = await hydratePosts(supabase, collected, user.id)
-    if (opts.category) {
-      // Le curseur reprend après la dernière ligne parcourue (même non retenue).
-      const nextCursor = hasMore && cursorAt && cursorId ? { before: cursorAt, beforeId: cursorId } : null
-      return { posts, nextCursor }
-    }
     return { posts, nextCursor: nextCursorOf(collected, hasMore) }
   }
 
-  // Requête directe sur posts (RLS can_view_post) : groupe, membre ou catégorie.
+  // Requête directe sur posts (RLS can_view_post) : groupe ou membre.
   let query = supabase.from('posts').select(POST_SELECT)
   if (opts.communityId) query = query.eq('community_id', opts.communityId)
   else query = query.is('community_id', null)

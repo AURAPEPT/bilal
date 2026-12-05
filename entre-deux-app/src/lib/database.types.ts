@@ -4,10 +4,12 @@
 // disponible pour la CLI) et vérifié contre le catalogue Postgres obtenu en les
 // appliquant. Régénérable à l'identique (au formatage près) avec :
 //   npx supabase gen types typescript --linked > src/lib/database.types.ts
-// Seule différence volontaire avec la CLI : le `| null` des retours de
-// are_friends, is_blocked_between, is_community_member, is_conversation_member et
+// Différences volontaires avec la CLI : le `| null` des retours de are_friends,
+// is_blocked_between, is_community_member, is_conversation_member et
 // my_community_role, qui renvoient NULL quand la question ne concerne pas
-// l'utilisateur courant (ou qu'il n'est pas membre actif).
+// l'utilisateur courant (ou qu'il n'est pas membre actif) ; et celui des colonnes
+// my_blocked_members.avatar_path, claim_inactive_accounts_to_warn.email et
+// average_monthly_active_members.{first_month,last_month,average_active_members}.
 //
 // Attention : reports et moderation_actions ont des colonnes non lisibles par les
 // membres (reports.resolved_by, moderation_actions.moderator_id et legal_hold) —
@@ -509,6 +511,47 @@ export type Database = {
           },
         ]
       }
+      moderation_evidence: {
+        Row: {
+          content: Json
+          created_at: string
+          id: string
+          legal_hold: boolean
+          moderation_action_id: string | null
+          removal_order_reference: string | null
+          retain_until: string
+          storage_paths: string[]
+        }
+        Insert: {
+          content?: Json
+          created_at?: string
+          id?: string
+          legal_hold?: boolean
+          moderation_action_id?: string | null
+          removal_order_reference?: string | null
+          retain_until?: string
+          storage_paths?: string[]
+        }
+        Update: {
+          content?: Json
+          created_at?: string
+          id?: string
+          legal_hold?: boolean
+          moderation_action_id?: string | null
+          removal_order_reference?: string | null
+          retain_until?: string
+          storage_paths?: string[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "moderation_evidence_moderation_action_id_fkey"
+            columns: ["moderation_action_id"]
+            isOneToOne: false
+            referencedRelation: "moderation_actions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       moderators: {
         Row: {
           created_at: string
@@ -953,6 +996,15 @@ export type Database = {
         Returns: undefined
       }
       are_friends: { Args: { a: string; b: string }; Returns: boolean | null }
+      average_monthly_active_members: {
+        Args: never
+        Returns: {
+          average_active_members: number | null
+          first_month: string | null
+          last_month: string | null
+          months_counted: number
+        }[]
+      }
       block_user: { Args: { target: string }; Returns: undefined }
       can_read_message_media: {
         Args: { object_name: string }
@@ -968,6 +1020,14 @@ export type Database = {
           p_visibility: Database["public"]["Enums"]["post_visibility"]
         }
         Returns: boolean
+      }
+      claim_inactive_accounts_to_warn: {
+        Args: { p_limit?: number }
+        Returns: {
+          deletion_planned_on: string
+          email: string | null
+          user_id: string
+        }[]
       }
       create_community: {
         Args: {
@@ -988,6 +1048,7 @@ export type Database = {
         Args: {
           before?: string
           before_id?: string
+          category?: Database["public"]["Enums"]["post_category"]
           max?: number
           only_friends?: boolean
         }
@@ -1011,6 +1072,12 @@ export type Database = {
         }
       }
       get_or_create_dm: { Args: { other_user: string }; Returns: string }
+      inactive_accounts_to_delete: {
+        Args: { p_limit?: number }
+        Returns: {
+          user_id: string
+        }[]
+      }
       is_active_user: { Args: never; Returns: boolean }
       is_blocked_between: {
         Args: { a: string; b: string }
@@ -1030,9 +1097,20 @@ export type Database = {
         Returns: Database["public"]["Enums"]["membership_status"]
       }
       leave_conversation: { Args: { conversation: string }; Returns: undefined }
+      list_orphan_media: {
+        Args: { p_limit?: number; p_older_than?: unknown; p_owner?: string }
+        Returns: {
+          bucket_id: string
+          name: string
+        }[]
+      }
       mark_conversation_read: {
         Args: { conversation: string }
         Returns: undefined
+      }
+      mark_inactivity_warned: {
+        Args: { p_user_ids: string[] }
+        Returns: number
       }
       moderation_action_holds: {
         Args: { action_ids: string[] }
@@ -1041,14 +1119,29 @@ export type Database = {
           legal_hold: boolean
         }[]
       }
+      my_blocked_members: {
+        Args: never
+        Returns: {
+          avatar_path: string | null
+          blocked_id: string
+          created_at: string
+          display_name: string
+          username: string
+        }[]
+      }
       my_community_role: {
         Args: { cid: string }
         Returns: Database["public"]["Enums"]["community_role"] | null
+      }
+      record_member_activity: {
+        Args: { p_user_id: string }
+        Returns: undefined
       }
       respond_friend_request: {
         Args: { accept: boolean; request: string }
         Returns: undefined
       }
+      run_retention: { Args: never; Returns: Json }
       unblock_user: { Args: { target: string }; Returns: undefined }
       username_available: { Args: { name: string }; Returns: boolean }
     }
