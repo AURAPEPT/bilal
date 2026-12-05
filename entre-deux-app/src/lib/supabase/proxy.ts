@@ -1,7 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import type { Database } from '@/lib/database.types'
-import { getSupabaseEnv, warnMissingSupabaseEnv } from './env'
+import { getSupabaseEnv, supabaseCookieOptions, warnMissingSupabaseEnv } from './env'
 
 export type SessionUpdate = {
   /** Réponse « continuer » portant les cookies de session rafraîchis. */
@@ -34,6 +34,7 @@ export async function updateSession(request: NextRequest): Promise<SessionUpdate
   }
 
   const supabase = createServerClient<Database>(env.url, env.anonKey, {
+    cookieOptions: supabaseCookieOptions(),
     cookies: {
       getAll() {
         return request.cookies.getAll()

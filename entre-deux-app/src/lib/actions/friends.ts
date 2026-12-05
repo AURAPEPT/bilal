@@ -44,6 +44,9 @@ export async function sendFriendRequest(userId: string): Promise<ActionResult> {
   if (!ctx.ok) return fail(ctx.error)
   try {
     const { error } = await ctx.supabase.from('friendships').insert({ requester_id: ctx.userId, addressee_id: ctx.targetId })
+    // Refus de la RLS (blocage dans un sens ou dans l'autre, compte non accessible) : message
+    // neutre, qui ne dit pas qui a bloqué qui.
+    if (error?.code === '42501') return fail('Impossible d’envoyer une demande d’ami à ce compte.')
     if (error) return fail(humanizeError(error))
   } catch (error) {
     return fail(humanizeError(error))

@@ -8,7 +8,7 @@ import { Avatar, AvatarStack, Button, EmptyState, IconButton, Input, RelativeTim
 import { loadConversations } from '@/lib/actions/messages'
 import { cn } from '@/lib/cn'
 import { humanizeError } from '@/lib/errors'
-import { parseRealtimeMessage, useRealtimeChanges, type ChangeBinding } from '@/lib/messages/realtime'
+import { isConversationAddedNotification, parseRealtimeMessage, useRealtimeChanges, type ChangeBinding } from '@/lib/messages/realtime'
 import { CONVERSATIONS_PAGE_SIZE, personName, type ConversationSummary } from '@/lib/messages/types'
 import type { ProfileSummary } from '@/lib/profiles/types'
 import { NewGroupSheet, NewMessageSheet, normalizeSearch } from './new-conversation-sheets'
@@ -138,7 +138,7 @@ export function ConversationList({ initial, initialHasMore, viewerId, friends }:
   const bindings = useMemo<ChangeBinding[]>(
     () => [
       { event: 'INSERT', table: 'messages' },
-      { event: 'INSERT', table: 'conversation_members', filter: `user_id=eq.${viewerId}` },
+      { event: 'INSERT', table: 'notifications', filter: `user_id=eq.${viewerId}` },
     ],
     [viewerId],
   )
@@ -160,9 +160,10 @@ export function ConversationList({ initial, initialHasMore, viewerId, friends }:
     bindings,
     onResync: reload,
     onChange: (binding, payload) => {
-      if (binding.table === 'conversation_members') {
-        // Ajout à un groupe (ou retour dans une conversation 1:1) : on recharge la liste.
-        scheduleRefresh()
+      if (binding.table === 'notifications') {
+        // Ajout à un groupe de discussion : on recharge la liste. (Une nouvelle conversation
+        // 1:1 apparaît avec son premier message, plus bas.)
+        if (isConversationAddedNotification(payload.new, viewerId)) scheduleRefresh()
         return
       }
       const row = parseRealtimeMessage(payload.new)

@@ -21,7 +21,11 @@ export type LiveStatus = 'connecting' | 'live' | 'offline'
 
 export type ChangeBinding = {
   event: 'INSERT' | 'DELETE'
-  table: 'messages' | 'conversation_members'
+  /**
+   * `conversation_members` n'est plus publiée (ses DELETE contourneraient la RLS) : l'ajout
+   * à un groupe arrive par la notification `conversation_added` (table `notifications`).
+   */
+  table: 'messages' | 'notifications'
   /** Filtre côté serveur, ex. `conversation_id=eq.<uuid>` (sans effet sur DELETE). */
   filter?: string
 }
@@ -150,6 +154,13 @@ export function useRealtimeChanges({
   }, [channelName, bindingsKey, enabled, attempt])
 
   return enabled ? status : 'offline'
+}
+
+/** Vrai si la ligne `notifications` reçue annonce l'ajout du membre à un groupe de discussion. */
+export function isConversationAddedNotification(value: unknown, userId: string): boolean {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  return row.type === 'conversation_added' && row.user_id === userId
 }
 
 /** Ligne `messages` telle qu'envoyée par Realtime (aucune jointure). */

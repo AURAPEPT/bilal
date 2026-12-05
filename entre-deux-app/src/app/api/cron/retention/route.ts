@@ -10,7 +10,8 @@ import { getSiteUrl } from '@/lib/supabase/env'
  * Vercel Cron (vercel.json) avec « Authorization: Bearer ${CRON_SECRET} ».
  *
  *   1. run_retention() : purges en base (notifications, offres, signalements, décisions,
- *      notices, preuves, archive LCEN, journal des limites, agrégat mensuel d'audience) ;
+ *      notices, preuves, archive LCEN, journal des limites, agrégat mensuel d'audience),
+ *      puis purge_notice_rate_events() (empreintes anti-abus du formulaire /signaler) ;
  *   2. comptes inactifs prévenus depuis 30 jours : auth.admin.deleteUser (archive LCEN par
  *      trigger, cascade en base), puis leurs fichiers devenus orphelins ;
  *   3. prévenance (~30 jours avant) des comptes inactifs depuis près de 2 ans — seulement si
@@ -115,6 +116,11 @@ export async function GET(request: Request): Promise<Response> {
     const { data, error } = await admin.rpc('run_retention')
     if (error) errors.push('run_retention')
     else retention = data
+  }
+  // Empreintes anti-abus du formulaire /signaler (24 h ; effacées même sans nouvelle notice).
+  {
+    const { error } = await admin.rpc('purge_notice_rate_events')
+    if (error) errors.push('purge_notice_rate_events')
   }
 
   // 2. Comptes inactifs prévenus depuis au moins 30 jours.

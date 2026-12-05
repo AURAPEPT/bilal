@@ -229,6 +229,7 @@ propositions proportionnées, à valider par le juriste.
 | Signalements suivis d'une mesure + `moderation_actions` (dont `content_snapshot`) | **1 an** après la décision, ou après `suspended_until` si plus tard ; gel en cas de procédure | choisie (cohérente avec LCEN 1 an) |
 | Signalements `open` | jamais purgés automatiquement (à traiter) | — |
 | `private.rate_limit_events` | ~25 h (déjà) et à la suppression du compte (déjà) | — |
+| `private.notice_rate_events` (empreinte HMAC de l'IP, formulaire `/signaler`) | effacée après **24 h** (à chaque notice et par la tâche quotidienne) : **48 h au plus** ; jamais l'IP en clair, jamais liée à la notice | choisie |
 | Archive LCEN après suppression de compte | e-mail **5 ans**, pseudo + identifiant **1 an** | décret 2021-1362 |
 | Contenus terroristes retirés sur injonction | **6 mois** (gel prolongeable sur demande) | règlement 2021/784 art. 6 |
 | Journaux techniques Vercel / Supabase | durée du prestataire (Vercel : 1 h en Hobby, 1 jour en Pro selon la [page Hobby](https://vercel.com/docs/plans/hobby)) ; Supabase : **non vérifié** | — |

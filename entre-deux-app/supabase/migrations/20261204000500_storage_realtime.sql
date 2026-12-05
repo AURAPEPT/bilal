@@ -27,11 +27,52 @@ set name = excluded.name,
     allowed_mime_types = excluded.allowed_mime_types;
 
 -- -----------------------------------------------------------------------------
+-- Preuves : un fichier cité dans la copie figée d'un signalement ou d'une décision de
+-- modération ne peut pas être supprimé par son propriétaire (sinon l'auteur d'un contenu
+-- signalé effacerait la preuve avant l'examen). Ne répond que pour les fichiers du dossier
+-- de l'appelant (NULL sinon) : aucune information sur les fichiers des autres.
+-- -----------------------------------------------------------------------------
+create or replace function public.is_own_media_evidence(object_name text)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_path jsonb := jsonb_build_object('p', object_name);
+begin
+  if v_uid is null or split_part(object_name, '/', 1) <> v_uid::text then
+    return null;
+  end if;
+  return exists (
+    select 1 from public.reports r
+    where r.content_snapshot is not null
+      and jsonb_path_exists(r.content_snapshot, 'lax $.** ? (@ == $p)', v_path)
+  ) or exists (
+    select 1 from public.moderation_actions a
+    where a.content_snapshot is not null
+      and jsonb_path_exists(a.content_snapshot, 'lax $.** ? (@ == $p)', v_path)
+  );
+end;
+$$;
+
+revoke all on function public.is_own_media_evidence(text) from public, anon;
+grant execute on function public.is_own_media_evidence(text) to authenticated;
+
+-- -----------------------------------------------------------------------------
 -- avatars (bucket public : les URL publiques ne passent pas par la RLS)
 -- -----------------------------------------------------------------------------
-create policy "avatars: lecture par les membres connectés"
+-- Bucket public : l'affichage passe par l'URL publique, sans RLS. La politique SELECT ne sert
+-- qu'à l'API (liste, suppression) : limitée à son dossier, sinon tout membre pourrait lister
+-- les dossiers, donc les identifiants de tous les comptes.
+create policy "avatars: lecture de son dossier"
   on storage.objects for select to authenticated
-  using (bucket_id = 'avatars');
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = (select auth.uid()::text)
+  );
 
 -- Possible pendant l'onboarding, mais pas pendant une suspension.
 create policy "avatars: envoi dans son dossier"
@@ -51,6 +92,7 @@ create policy "avatars: suppression dans son dossier"
   using (
     bucket_id = 'avatars'
     and (storage.foldername(name))[1] = (select auth.uid()::text)
+    and public.is_own_media_evidence(name) is not true
   );
 
 -- -----------------------------------------------------------------------------
@@ -80,6 +122,7 @@ create policy "post-media: suppression dans son dossier"
   using (
     bucket_id = 'post-media'
     and (storage.foldername(name))[1] = (select auth.uid()::text)
+    and public.is_own_media_evidence(name) is not true
   );
 
 -- -----------------------------------------------------------------------------
@@ -109,10 +152,15 @@ create policy "message-media: suppression dans son dossier"
   using (
     bucket_id = 'message-media'
     and (storage.foldername(name))[1] = (select auth.uid()::text)
+    and public.is_own_media_evidence(name) is not true
   );
 
 -- -----------------------------------------------------------------------------
--- Realtime : la RLS (select) est appliquée à chaque abonné.
+-- Realtime : la RLS (select) est appliquée à chaque abonné pour les INSERT et UPDATE, mais
+-- PAS aux DELETE (l'ancienne ligne, réduite à sa clé primaire, part à tous les abonnés).
+-- Ne publier que des tables dont la clé primaire ne révèle rien : messages et notifications
+-- (un simple id). conversation_members (paires conversation/membre) n'est PAS publiée :
+-- l'ajout à un groupe est signalé par la notification « conversation_added ».
 -- -----------------------------------------------------------------------------
 do $$
 declare
@@ -121,7 +169,7 @@ begin
   if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
     create publication supabase_realtime;
   end if;
-  foreach t in array array['messages', 'notifications', 'conversation_members'] loop
+  foreach t in array array['messages', 'notifications'] loop
     if not exists (
       select 1 from pg_publication_tables
       where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t

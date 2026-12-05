@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import { useShellBadges } from '@/components/shell'
 import { getUnreadConversationsCount } from '@/lib/actions/messages'
-import { parseRealtimeMessage, useRealtimeChanges, type ChangeBinding } from '@/lib/messages/realtime'
+import { isConversationAddedNotification, parseRealtimeMessage, useRealtimeChanges, type ChangeBinding } from '@/lib/messages/realtime'
 
 const RECOUNT_DELAY_MS = 1_500
 
@@ -52,7 +52,7 @@ export function RealtimeMessagesBadge({ userId }: { userId: string }) {
 
   const bindings: ChangeBinding[] = [
     { event: 'INSERT', table: 'messages' },
-    { event: 'INSERT', table: 'conversation_members', filter: `user_id=eq.${userId}` },
+    { event: 'INSERT', table: 'notifications', filter: `user_id=eq.${userId}` },
   ]
 
   useRealtimeChanges({
@@ -65,6 +65,8 @@ export function RealtimeMessagesBadge({ userId }: { userId: string }) {
         if (!row || row.sender_id === userId) return
         const open = pathnameRef.current === `/messages/${row.conversation_id}`
         if (open && document.visibilityState === 'visible') return
+      } else if (!isConversationAddedNotification(payload.new, userId)) {
+        return
       }
       recount()
     },

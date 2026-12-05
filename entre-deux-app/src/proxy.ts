@@ -31,7 +31,8 @@ function safeInternalPath(value: string | null): string | null {
   const base = 'https://entre-deux.invalid'
   try {
     const url = new URL(value, base)
-    if (url.origin !== base) return null
+    // La normalisation peut produire « //hôte » (« /.//hôte », « /%2e//hôte ») : refusé.
+    if (url.origin !== base || /^[/\\]{2}/.test(url.pathname)) return null
     return `${url.pathname}${url.search}`
   } catch {
     return null

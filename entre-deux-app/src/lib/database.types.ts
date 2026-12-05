@@ -859,12 +859,14 @@ export type Database = {
           decision_note: string | null
           decision_notified_at: string | null
           details: string
+          form_nonce: string | null
           good_faith: boolean
           id: string
           legal_hold: boolean
           reason: Database["public"]["Enums"]["notice_reason"]
           reporter_email: string | null
           reporter_name: string | null
+          requester_hash: string | null
           resolved_at: string | null
           status: Database["public"]["Enums"]["report_status"]
           target_url: string
@@ -877,12 +879,14 @@ export type Database = {
           decision_note?: string | null
           decision_notified_at?: string | null
           details: string
+          form_nonce?: string | null
           good_faith: boolean
           id?: string
           legal_hold?: boolean
           reason: Database["public"]["Enums"]["notice_reason"]
           reporter_email?: string | null
           reporter_name?: string | null
+          requester_hash?: string | null
           resolved_at?: string | null
           status?: Database["public"]["Enums"]["report_status"]
           target_url: string
@@ -895,12 +899,14 @@ export type Database = {
           decision_note?: string | null
           decision_notified_at?: string | null
           details?: string
+          form_nonce?: string | null
           good_faith?: boolean
           id?: string
           legal_hold?: boolean
           reason?: Database["public"]["Enums"]["notice_reason"]
           reporter_email?: string | null
           reporter_name?: string | null
+          requester_hash?: string | null
           resolved_at?: string | null
           status?: Database["public"]["Enums"]["report_status"]
           target_url?: string
@@ -1092,6 +1098,7 @@ export type Database = {
         Returns: boolean | null
       }
       is_moderator: { Args: never; Returns: boolean }
+      is_own_media_evidence: { Args: { object_name: string }; Returns: boolean }
       join_community: {
         Args: { cid: string }
         Returns: Database["public"]["Enums"]["membership_status"]
@@ -1133,6 +1140,7 @@ export type Database = {
         Args: { cid: string }
         Returns: Database["public"]["Enums"]["community_role"] | null
       }
+      purge_notice_rate_events: { Args: never; Returns: number }
       record_member_activity: {
         Args: { p_user_id: string }
         Returns: undefined

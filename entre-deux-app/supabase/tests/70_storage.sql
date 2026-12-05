@@ -117,7 +117,10 @@ select tests.lives(
   format('insert into storage.objects (bucket_id, name) values (%L, %L)', 'post-media', :'bob_file'),
   'bob envoie un fichier dans son dossier'
 );
-select tests.rows(format('select 1 from storage.objects where name = %L', :'alice_avatar'), 1, 'les avatars sont lisibles par les membres connectés');
+select tests.rows(
+  format('select 1 from storage.objects where name = %L', :'alice_avatar'),
+  0, 'avatars : un membre ne liste pas le dossier d''un autre (lecture par l''URL publique)'
+);
 select tests.rows(format('select 1 from storage.objects where name = %L', :'alice_post_img'), 1, 'un ami lit le média d''un post « friends » visible');
 select tests.rows(format('select 1 from storage.objects where name = %L', :'alice_msg_img'), 1, 'un membre de la conversation lit la photo du message');
 select tests.rows(

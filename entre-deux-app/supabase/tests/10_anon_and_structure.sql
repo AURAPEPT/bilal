@@ -89,9 +89,16 @@ begin
   perform tests.is(
     (select count(*) from pg_publication_tables
      where pubname = 'supabase_realtime' and schemaname = 'public'
-       and tablename in ('messages', 'notifications', 'conversation_members')),
-    3::bigint,
-    'messages, notifications et conversation_members sont publiées pour Realtime'
+       and tablename in ('messages', 'notifications')),
+    2::bigint,
+    'messages et notifications sont publiées pour Realtime'
+  );
+  perform tests.is(
+    (select count(*) from pg_publication_tables
+     where pubname = 'supabase_realtime' and schemaname = 'public'
+       and tablename not in ('messages', 'notifications')),
+    0::bigint,
+    'aucune autre table publiée (les DELETE Realtime ne passent pas par la RLS)'
   );
 
   perform tests.ok(

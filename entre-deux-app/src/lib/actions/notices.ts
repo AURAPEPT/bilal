@@ -1,5 +1,6 @@
 'use server'
 
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { LIMITS } from '@/config/policy'
@@ -7,7 +8,7 @@ import { Constants } from '@/lib/database.types'
 import { sendEmail } from '@/lib/email/send'
 import { errorCode, GENERIC_ERROR_MESSAGE } from '@/lib/errors'
 import { dsaContactEmail, noticeAcknowledgementEmail } from '@/lib/moderation/emails'
-import { checkNoticeFormToken, createNoticeFormToken } from '@/lib/moderation/form-token'
+import { checkNoticeFormToken, createNoticeFormToken, requesterHash } from '@/lib/moderation/form-token'
 import { ANONYMOUS_NOTICE_REASON, NOTICE_HONEYPOT_FIELD, shortReference } from '@/lib/moderation/labels'
 import { parseSiteContentUrl, siteUrlErrorMessage } from '@/lib/moderation/targets'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -17,7 +18,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
  * Ouvert à toute personne, sans compte : la seule écriture possible dans public_notices passe
  * par le client service_role, utilisé ICI UNIQUEMENT pour l'insertion (et l'horodatage de
  * l'accusé de réception de la notice qui vient d'être créée). Protections : zod strict, champ
- * « pot de miel », jeton horodaté signé (délai minimal), limite globale en base.
+ * « pot de miel », jeton signé (délai minimal, usage unique), limites en base (globale, par
+ * e-mail, par empreinte d'IP — l'IP n'est jamais enregistrée en clair).
  */
 
 export type NoticeFormState = {
@@ -109,17 +111,15 @@ export async function submitNotice(_prev: NoticeFormState, formData: FormData): 
     return { ok: false, error: 'Ton signalement n’a pas pu être envoyé. Recharge la page et réessaie.', values }
   }
 
-  // Jeton horodaté : délai minimal de remplissage, formulaire pas trop ancien, non falsifié.
+  // Jeton signé : délai minimal de remplissage, formulaire pas trop ancien, non falsifié, usage unique.
   const check = checkNoticeFormToken(formData.get('form_token'), now)
-  if (check === 'too_fast') {
-    return { ok: false, error: 'Prends quelques secondes pour relire ton signalement, puis renvoie-le.', values }
-  }
-  if (check === 'expired' || check === 'invalid') {
+  if (check.status === 'expired' || check.status === 'invalid') {
+    // Nouveau jeton, non antidaté : le délai minimal de remplissage s'applique à nouveau.
     return {
       ok: false,
-      error: 'Le formulaire a expiré. Vérifie tes informations puis renvoie-le (rien n’a été perdu).',
+      error: 'Le formulaire a expiré. Vérifie tes informations puis renvoie-le dans quelques secondes (rien n’a été perdu).',
       values,
-      token: createNoticeFormToken(now - 60_000),
+      token: createNoticeFormToken(now),
     }
   }
 
@@ -132,6 +132,11 @@ export async function submitNotice(_prev: NoticeFormState, formData: FormData): 
       values,
     }
   }
+  // Après la validation : un envoi trop rapide d'un formulaire incomplet montre d'abord les champs à corriger.
+  if (check.status === 'too_fast') {
+    return { ok: false, error: 'Prends quelques secondes pour relire ton signalement, puis renvoie-le.', values }
+  }
+  const formNonce = check.nonce
   const notice = parsed.data
 
   let admin: ReturnType<typeof createAdminClient>
@@ -150,16 +155,27 @@ export async function submitNotice(_prev: NoticeFormState, formData: FormData): 
       reporter_name: notice.reporter_name,
       reporter_email: notice.reporter_email,
       good_faith: true,
+      form_nonce: formNonce,
+      requester_hash: requesterHash(await headers()),
     })
     .select('id, created_at')
     .single()
 
   if (error || !data) {
+    // Même formulaire envoyé deux fois (double clic, retour arrière) : nonce déjà enregistré.
+    if (error?.code === '23505') {
+      return {
+        ok: false,
+        error: 'Ce signalement a déjà été envoyé. Pour en faire un autre, recharge la page.',
+        values,
+        token: createNoticeFormToken(now),
+      }
+    }
     if (errorCode(error) === 'rate_limited') {
       const contact = dsaContactEmail()
       return {
         ok: false,
-        error: `Le formulaire reçoit beaucoup de signalements en ce moment. Réessaie dans quelques heures${contact ? ` ou écris à ${contact}` : ''}. En cas de danger immédiat, appelle le 17 ou le 112.`,
+        error: `Trop de signalements ont été envoyés récemment (depuis cette connexion, avec cette adresse e-mail ou sur l’ensemble du site). Réessaie dans quelques heures${contact ? ` ou écris à ${contact}` : ''}. En cas de danger immédiat, appelle le 17 ou le 112.`,
         values,
       }
     }

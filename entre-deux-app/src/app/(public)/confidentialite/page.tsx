@@ -116,12 +116,15 @@ const PROCESSING_ROWS: readonly (readonly ReactNode[])[] = [
   [
     'Sécurité et lutte contre le spam',
     <>
-      Journal des actions soumises à une limite (type d’action, date)&nbsp;; journaux techniques des
-      hébergeurs (adresse IP, date et heure, ressource demandée, navigateur).
+      Journal des actions soumises à une limite (type d’action, date)&nbsp;; pour le formulaire de
+      signalement ouvert aux non-membres, empreinte chiffrée de l’adresse IP (l’adresse elle-même n’est pas
+      enregistrée) et date d’envoi&nbsp;; journaux techniques des hébergeurs (adresse IP, date et heure,
+      ressource demandée, navigateur).
     </>,
     'Intérêt légitime à sécuriser le service et à empêcher les abus (art. 6.1.f du RGPD).',
     <>
-      Journal anti-spam&nbsp;: environ 1&nbsp;jour. Journaux techniques&nbsp;: durée courte fixée par les
+      Journal anti-spam&nbsp;: environ 1&nbsp;jour. Empreinte de l’adresse IP du formulaire de
+      signalement&nbsp;: 48&nbsp;heures au plus. Journaux techniques&nbsp;: durée courte fixée par les
       hébergeurs, 1&nbsp;an au plus.
     </>,
   ],

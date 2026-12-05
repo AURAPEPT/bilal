@@ -60,3 +60,12 @@ export function getSiteUrl(): string {
   }
   return 'http://localhost:3000'
 }
+
+/**
+ * Options des cookies de session Supabase (fusionnées par @supabase/ssr avec ses valeurs par
+ * défaut : path « / », SameSite=Lax, 400 jours). `Secure` dès que le site est servi en HTTPS,
+ * pour que le jeton ne parte jamais sur une connexion en clair ; pas en local (http).
+ */
+export function supabaseCookieOptions(): { secure: boolean } {
+  return { secure: getSiteUrl().startsWith('https://') }
+}

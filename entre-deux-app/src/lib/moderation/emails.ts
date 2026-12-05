@@ -23,9 +23,14 @@ type NoticeSummary = {
   createdAt: string
 }
 
-function greeting(name: string | null): string {
-  const clean = name?.replace(/\s+/g, ' ').trim()
-  return clean ? `Bonjour ${clean},` : 'Bonjour,'
+/*
+ * Le nom saisi dans le formulaire n'est jamais repris dans l'e-mail : n'importe qui peut
+ * envoyer une notice avec l'adresse d'un tiers, et un texte libre dans le message ferait du
+ * formulaire un relais de spam. L'adresse du contenu, elle, est toujours une URL du site
+ * (normalisée par parseSiteContentUrl).
+ */
+function greeting(): string {
+  return 'Bonjour,'
 }
 
 function signature(): string {
@@ -39,7 +44,7 @@ export function noticeAcknowledgementEmail(notice: NoticeSummary): { subject: st
   return {
     subject: `${site.name} : signalement reçu (référence ${ref})`,
     text: [
-      greeting(notice.reporterName),
+      greeting(),
       '',
       `Nous avons bien reçu ton signalement du ${date} (référence ${ref}).`,
       '',
@@ -67,7 +72,7 @@ export function noticeDecisionEmail(
   return {
     subject: `${site.name} : décision sur ton signalement (référence ${ref})`,
     text: [
-      greeting(notice.reporterName),
+      greeting(),
       '',
       `Voici la décision concernant ton signalement du ${date} (référence ${ref}).`,
       '',

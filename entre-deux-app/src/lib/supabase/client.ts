@@ -1,10 +1,10 @@
 import { createBrowserClient } from '@supabase/ssr'
 import type { Database } from '@/lib/database.types'
-import { requireSupabaseEnv } from './env'
+import { requireSupabaseEnv, supabaseCookieOptions } from './env'
 
 function makeClient() {
   const { url, anonKey } = requireSupabaseEnv()
-  return createBrowserClient<Database>(url, anonKey)
+  return createBrowserClient<Database>(url, anonKey, { cookieOptions: supabaseCookieOptions() })
 }
 
 export type SupabaseBrowserClient = ReturnType<typeof makeClient>

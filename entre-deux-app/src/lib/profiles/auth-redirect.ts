@@ -25,7 +25,8 @@ export function safeNextPath(value: unknown, fallback: string = DEFAULT_AFTER_LO
   } catch {
     return fallback
   }
-  if (url.origin !== FAKE_ORIGIN) return fallback
+  // La normalisation peut produire « //hôte » (« /.//hôte », « /%2e//hôte ») : refusé.
+  if (url.origin !== FAKE_ORIGIN || /^[/\\]{2}/.test(url.pathname)) return fallback
   const path = `${url.pathname}${url.search}${url.hash}`
   if (url.pathname === '/connexion' || url.pathname.startsWith('/auth/') || url.pathname === '/auth') return fallback
   return path
