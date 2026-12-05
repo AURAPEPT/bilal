@@ -35,9 +35,9 @@ const fallbackChromium = '/opt/pw-browsers/chromium';
 const launchOptions =
   !process.env.PLAYWRIGHT_BROWSERS_PATH && existsSync(fallbackChromium) ? { executablePath: fallbackChromium } : {};
 
-if (!apiOnly && !process.env.TEST_WORKER_INDEX && !process.env.E2E_BASE_URL && !existsSync(path.join(ROOT, '.next', 'BUILD_ID'))) {
+if (!apiOnly && !process.env.TEST_WORKER_INDEX && !process.env.E2E_BASE_URL && !existsSync(path.join(ROOT, process.env.NEXT_DIST_DIR || '.next', 'BUILD_ID'))) {
   console.warn(
-    '[playwright] aucun build Next.js (.next/BUILD_ID) : les projets mobile/desktop échoueront.\n' +
+    '[playwright] aucun build Next.js (.next/BUILD_ID, ou $NEXT_DIST_DIR/BUILD_ID) : les projets mobile/desktop échoueront.\n' +
       '  Construire avec les variables de la pile : set -a; . ./.env.e2e; set +a; npx next build',
   );
 }

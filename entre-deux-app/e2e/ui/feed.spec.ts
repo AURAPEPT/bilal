@@ -48,7 +48,7 @@ test('poster un texte, liker, commenter, supprimer', async ({ browser }, testInf
   await expect(postAfter.getByRole('button', { name: /^J.aime/ })).toHaveAttribute('aria-pressed', 'true');
 
   // Commenter (page du post).
-  await postAfter.getByRole('link', { name: 'Commenter' }).click();
+  await postAfter.getByRole('link', { name: /^Commenter/ }).click();
   await expect(page).toHaveURL(/\/post\/[0-9a-f-]{36}/);
   const comment = `Merci ! ${tag()}`;
   await page.getByRole('textbox', { name: 'Ton commentaire' }).fill(comment);

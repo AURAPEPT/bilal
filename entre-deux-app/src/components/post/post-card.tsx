@@ -221,7 +221,8 @@ export function PostCard({ post, viewerId, showCommunity = false, onRemoved, onA
             href={postHref}
             aria-label={
               post.comment_count === 0
-                ? 'Commenter'
+                ? // Le chiffre affiché (0) doit figurer dans le nom accessible (WCAG 2.5.3).
+                  'Commenter (0 commentaire)'
                 : `Voir les ${post.comment_count} ${post.comment_count > 1 ? 'commentaires' : 'commentaire'}`
             }
             className="inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold tabular-nums text-muted transition-colors hover:bg-surface-2 hover:text-ink"

@@ -16,11 +16,20 @@ test.beforeAll(async () => {
   world = await seedWorld();
 });
 
-async function shot(page: Page, project: string, name: string, fullPage = true) {
+async function shot(page: Page, project: string, name: string, fullPage = false) {
   // Laisse finir les animations d'entrée (rise-in) et le chargement des images.
   await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => undefined);
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(shotsDir(), `${project}-${name}.png`), fullPage, animations: 'disabled' });
+}
+
+/** Seconde capture en bas de page (pages longues : formulaires, pieds de page). */
+async function scrolledShot(page: Page, project: string, name: string) {
+  const height = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+  if (height < 200) return;
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await shot(page, project, `${name}-bas`);
+  await page.evaluate(() => window.scrollTo(0, 0));
 }
 
 test('visiteur : accueil, connexion, légal, signaler, 404', async ({ page }, testInfo) => {
@@ -33,7 +42,8 @@ test('visiteur : accueil, connexion, légal, signaler, 404', async ({ page }, te
   ] as const) {
     await page.goto(url);
     await expectNoHorizontalOverflow(page);
-    await shot(page, testInfo.project.name, name, name !== 'cgu');
+    await shot(page, testInfo.project.name, name);
+    await scrolledShot(page, testInfo.project.name, name);
   }
   expect(errors).toEqual([]);
   await page.goto('/nimporte-quoi'); // la 404 du document est attendue
@@ -48,10 +58,13 @@ test('bienvenue (onboarding)', async ({ browser }, testInfo) => {
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await shot(page, testInfo.project.name, 'bienvenue');
+  await scrolledShot(page, testInfo.project.name, 'bienvenue');
   // Erreurs affichées (cases non cochées).
   await page.getByRole('button', { name: /c.est parti/i }).click();
   await expect(page.getByRole('alert').first()).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
   await shot(page, testInfo.project.name, 'bienvenue-erreurs');
+  await scrolledShot(page, testInfo.project.name, 'bienvenue-erreurs');
   await context.close();
 });
 
@@ -81,6 +94,7 @@ test('membre : écrans principaux', async ({ browser }, testInfo) => {
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await shot(page, p, name);
+    await scrolledShot(page, p, name);
   }
 
   // Conversation : écran plein, puis « clavier ouvert » (hauteur réduite, champ focalisé).
