@@ -43,6 +43,8 @@ export function DeleteAccount({ username }: { username: string }) {
       setError(humanizeError(deletionError))
       return false
     }
+    // Ferme la session de cet appareil (cookies effacés par la route de déconnexion).
+    await fetch('/auth/deconnexion', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined)
     toast.toast({
       title: 'Ton compte a été supprimé',
       description: 'Merci d’être passé·e par Entre-Deux. Prends soin de toi, et bonne recherche !',

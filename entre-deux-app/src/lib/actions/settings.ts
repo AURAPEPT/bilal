@@ -4,7 +4,6 @@ import { z } from 'zod'
 import { fail, ok, type ActionResult } from '@/lib/actions/result'
 import { getSessionUser } from '@/lib/auth'
 import { humanizeError } from '@/lib/errors'
-import { clearSupabaseCookies } from '@/lib/profiles/session-cookies'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 
@@ -57,8 +56,8 @@ const confirmationSchema = z
 
 /**
  * Supprime définitivement le compte de la personne connectée. `confirmation` : son pseudo,
- * retapé. En cas de succès la session est fermée ; le client affiche l'au revoir et
- * revient à l'accueil.
+ * retapé. En cas de succès, le client ferme la session (POST /auth/deconnexion), affiche
+ * l'au revoir et revient à l'accueil.
  */
 export async function deleteAccount(confirmation: string): Promise<ActionResult> {
   const parsed = confirmationSchema.safeParse(confirmation)
@@ -88,12 +87,8 @@ export async function deleteAccount(confirmation: string): Promise<ActionResult>
     return fail('La suppression n’a pas pu aboutir. Réessaie dans un instant ; si ça continue, écris-nous.')
   }
 
-  // Le compte n'existe plus : on ferme la session de cet appareil quoi qu'il arrive.
-  try {
-    await supabase.auth.signOut({ scope: 'local' })
-  } catch {
-    // Ignoré : les cookies sont effacés juste après.
-  }
-  await clearSupabaseCookies()
+  // Les cookies de session ne sont PAS effacés ici : modifier des cookies dans une Server
+  // Action re-rend la page courante (/parametres), qui redirigerait vers /connexion. Le
+  // client appelle ensuite POST /auth/deconnexion, puis revient à l'accueil.
   return ok()
 }

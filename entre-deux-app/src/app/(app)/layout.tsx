@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from 'react'
+import { RealtimeNotificationsBadge } from '@/components/notifications/realtime-badge'
 import { AppShell } from '@/components/shell'
 import { SkeletonPost } from '@/components/ui'
 import { requireUser } from '@/lib/auth'
@@ -90,6 +91,8 @@ async function AuthenticatedShell({ children }: { children: ReactNode }) {
       // Simple raccourci d'affichage : /admin revérifie is_moderator() côté serveur.
       isModerator={moderatorResult.data === true}
     >
+      {/* Pastille des notifications en temps réel (ne rend rien ; sous le contexte useShellBadges). */}
+      <RealtimeNotificationsBadge userId={user.id} />
       {children}
     </AppShell>
   )

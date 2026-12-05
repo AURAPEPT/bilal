@@ -73,15 +73,16 @@ export default function ConnexionPage({ searchParams }: { searchParams: SearchPa
           </div>
 
           <p className="mt-7 text-sm text-muted">
-            En continuant, tu acceptes les{' '}
+            Entre-Deux est réservé aux personnes de {MIN_SIGNUP_AGE} ans et plus. À la création de ton compte, on te
+            demandera d’accepter les{' '}
             <Link href="/cgu" className="link">
               conditions d’utilisation
             </Link>{' '}
             et la{' '}
             <Link href="/confidentialite" className="link">
               politique de confidentialité
-            </Link>{' '}
-            d’Entre-Deux. Il faut avoir {MIN_SIGNUP_AGE} ans ou plus pour créer un compte.
+            </Link>
+            .
           </p>
         </section>
 
