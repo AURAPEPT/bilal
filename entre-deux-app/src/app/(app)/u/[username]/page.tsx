@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { Suspense } from 'react'
+import { Suspense, type ReactNode } from 'react'
 import { Briefcase, CalendarDays, MapPin, PenLine, Settings } from 'lucide-react'
 import { PostList } from '@/components/post/post-list'
 import { ProfileActions } from '@/components/profile/profile-actions'
@@ -121,7 +121,7 @@ async function ProfileContent({ params }: { params: Params }) {
   )
 }
 
-function ProfileHeader({ profile, children }: { profile: ProfileView; children: React.ReactNode }) {
+function ProfileHeader({ profile, children }: { profile: ProfileView; children: ReactNode }) {
   return (
     <section aria-labelledby="titre-profil" className="pt-4 md:pt-6">
       <div className="flex items-center gap-4">

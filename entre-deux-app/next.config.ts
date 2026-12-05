@@ -79,6 +79,10 @@ const nextConfig: NextConfig = {
     },
   },
   poweredByHeader: false,
+  // nodemailer (src/lib/email/send.ts) n'est pas dans la liste intégrée de Next : on le charge
+  // avec le require natif de Node plutôt que de le regrouper dans le bundle serveur (modules
+  // net/tls/dns ; aucun build n'a pu être lancé pour vérifier le regroupement).
+  serverExternalPackages: ["nodemailer"],
   images: {
     // Seuls les avatars (bucket public) peuvent passer par next/image ; les médias privés
     // utilisent des URL signées éphémères, affichées avec <img> / <video>.
