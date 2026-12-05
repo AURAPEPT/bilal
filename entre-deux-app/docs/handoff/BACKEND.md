@@ -59,4 +59,4 @@ Une décision = **INSERT dans `moderation_actions` avec la session du modérateu
 Statique dans `next.config.ts` (nonce incompatible avec cacheComponents/PPR) : `script-src 'self' 'unsafe-inline'`, images/médias Supabase + `blob:` (+ `data:` images), `connect-src` Supabase https+wss, `frame-ancestors 'none'`, etc. **N'utilisez aucun script, iframe, police ou image d'un autre domaine** sans le signaler.
 
 ## Limites connues (pour la phase 3)
-`profiles` lisible en entier par les membres (y compris `suspended_until`, `terms_accepted_at`, `age_attested_at`) ; métadonnées vidéo non nettoyées ; exclusion d'une communauté ≠ bannissement ; limite globale des notices publiques saturable (WAF au lancement).
+Réglé en phase 3 (coordinateur, voir `docs/SECURITE.md`) : colonnes sensibles de `profiles` réservées au membre (`my_profile()`), limites par e-mail et par connexion sur les notices publiques. Restent : métadonnées vidéo non nettoyées ; exclusion d'une communauté ≠ bannissement ; limitation de débit par IP à configurer au lancement (pare-feu Vercel).
