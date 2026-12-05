@@ -48,3 +48,25 @@ export const PROFILE_STATUS_OPTIONS = (Object.keys(PROFILE_STATUS_LABELS) as Pro
   value,
   label: PROFILE_STATUS_LABELS[value],
 }))
+
+/** Demande d'ami en attente (reçue ou envoyée), avec l'autre personne. */
+export type FriendRequestView = {
+  id: string
+  created_at: string
+  profile: ProfileSummary
+}
+
+/** Résultat de « Trouver des gens », avec la relation actuelle. */
+export type MemberSearchResult = ProfileSummary & {
+  state: Exclude<FriendshipState, 'self' | 'blocked'>
+  friendshipId: string | null
+}
+
+/**
+ * Membre bloqué. La RLS masque le profil d'un membre bloqué, y compris à celui qui bloque :
+ * seuls l'identifiant et la date sont lisibles.
+ */
+export type BlockedMember = { id: string; blocked_at: string }
+
+/** Nombre maximal de résultats de recherche de membres. */
+export const MEMBER_SEARCH_LIMIT = 20

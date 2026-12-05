@@ -10,8 +10,9 @@
 // l'utilisateur courant (ou qu'il n'est pas membre actif).
 //
 // Attention : reports et moderation_actions ont des colonnes non lisibles par les
-// membres (resolved_by, moderator_id) — y sélectionner des colonnes explicites,
-// jamais select("*").
+// membres (reports.resolved_by, moderation_actions.moderator_id et legal_hold) —
+// y sélectionner des colonnes explicites, jamais select("*"). Le gel d'une
+// décision se lit avec la RPC moderation_action_holds (modérateurs).
 
 export type Json =
   | string
@@ -331,12 +332,12 @@ export type Database = {
       job_offers: {
         Row: {
           author_id: string
-          city: string | null
-          company: string | null
+          city: string
+          company: string
           contact: string | null
           contract: Database["public"]["Enums"]["contract_type"]
           created_at: string
-          description: string | null
+          description: string
           expires_at: string
           id: string
           interest_count: number
@@ -346,12 +347,12 @@ export type Database = {
         }
         Insert: {
           author_id?: string
-          city?: string | null
-          company?: string | null
+          city: string
+          company: string
           contact?: string | null
           contract: Database["public"]["Enums"]["contract_type"]
           created_at?: string
-          description?: string | null
+          description: string
           expires_at?: string
           id?: string
           interest_count?: number
@@ -361,12 +362,12 @@ export type Database = {
         }
         Update: {
           author_id?: string
-          city?: string | null
-          company?: string | null
+          city?: string
+          company?: string
           contact?: string | null
           contract?: Database["public"]["Enums"]["contract_type"]
           created_at?: string
-          description?: string | null
+          description?: string
           expires_at?: string
           id?: string
           interest_count?: number
@@ -432,9 +433,13 @@ export type Database = {
       moderation_actions: {
         Row: {
           action: Database["public"]["Enums"]["moderation_action_type"]
+          automated: boolean
           content_snapshot: Json | null
           created_at: string
+          ground_reference: string
+          ground_type: Database["public"]["Enums"]["moderation_ground_type"]
           id: string
+          legal_hold: boolean
           moderator_id: string | null
           reason_category: Database["public"]["Enums"]["report_reason"]
           report_id: string | null
@@ -446,9 +451,13 @@ export type Database = {
         }
         Insert: {
           action: Database["public"]["Enums"]["moderation_action_type"]
+          automated?: boolean
           content_snapshot?: Json | null
           created_at?: string
+          ground_reference: string
+          ground_type: Database["public"]["Enums"]["moderation_ground_type"]
           id?: string
+          legal_hold?: boolean
           moderator_id?: string | null
           reason_category: Database["public"]["Enums"]["report_reason"]
           report_id?: string | null
@@ -460,9 +469,13 @@ export type Database = {
         }
         Update: {
           action?: Database["public"]["Enums"]["moderation_action_type"]
+          automated?: boolean
           content_snapshot?: Json | null
           created_at?: string
+          ground_reference?: string
+          ground_type?: Database["public"]["Enums"]["moderation_ground_type"]
           id?: string
+          legal_hold?: boolean
           moderator_id?: string | null
           reason_category?: Database["public"]["Enums"]["report_reason"]
           report_id?: string | null
@@ -796,11 +809,17 @@ export type Database = {
       }
       public_notices: {
         Row: {
+          acknowledged_at: string | null
+          authorities_note: string | null
+          authorities_notified_at: string | null
           created_at: string
+          decision_note: string | null
+          decision_notified_at: string | null
           details: string
           good_faith: boolean
           id: string
-          reason: string
+          legal_hold: boolean
+          reason: Database["public"]["Enums"]["notice_reason"]
           reporter_email: string | null
           reporter_name: string | null
           resolved_at: string | null
@@ -808,11 +827,17 @@ export type Database = {
           target_url: string
         }
         Insert: {
+          acknowledged_at?: string | null
+          authorities_note?: string | null
+          authorities_notified_at?: string | null
           created_at?: string
+          decision_note?: string | null
+          decision_notified_at?: string | null
           details: string
           good_faith: boolean
           id?: string
-          reason: string
+          legal_hold?: boolean
+          reason: Database["public"]["Enums"]["notice_reason"]
           reporter_email?: string | null
           reporter_name?: string | null
           resolved_at?: string | null
@@ -820,11 +845,17 @@ export type Database = {
           target_url: string
         }
         Update: {
+          acknowledged_at?: string | null
+          authorities_note?: string | null
+          authorities_notified_at?: string | null
           created_at?: string
+          decision_note?: string | null
+          decision_notified_at?: string | null
           details?: string
           good_faith?: boolean
           id?: string
-          reason?: string
+          legal_hold?: boolean
+          reason?: Database["public"]["Enums"]["notice_reason"]
           reporter_email?: string | null
           reporter_name?: string | null
           resolved_at?: string | null
@@ -835,10 +866,13 @@ export type Database = {
       }
       reports: {
         Row: {
+          authorities_note: string | null
+          authorities_notified_at: string | null
           content_snapshot: Json
           created_at: string
           details: string | null
           id: string
+          legal_hold: boolean
           reason: Database["public"]["Enums"]["report_reason"]
           reporter_id: string | null
           resolution_note: string | null
@@ -850,10 +884,13 @@ export type Database = {
           target_user_id: string | null
         }
         Insert: {
+          authorities_note?: string | null
+          authorities_notified_at?: string | null
           content_snapshot?: Json
           created_at?: string
           details?: string | null
           id?: string
+          legal_hold?: boolean
           reason: Database["public"]["Enums"]["report_reason"]
           reporter_id?: string | null
           resolution_note?: string | null
@@ -865,10 +902,13 @@ export type Database = {
           target_user_id?: string | null
         }
         Update: {
+          authorities_note?: string | null
+          authorities_notified_at?: string | null
           content_snapshot?: Json
           created_at?: string
           details?: string | null
           id?: string
+          legal_hold?: boolean
           reason?: Database["public"]["Enums"]["report_reason"]
           reporter_id?: string | null
           resolution_note?: string | null
@@ -994,6 +1034,13 @@ export type Database = {
         Args: { conversation: string }
         Returns: undefined
       }
+      moderation_action_holds: {
+        Args: { action_ids: string[] }
+        Returns: {
+          id: string
+          legal_hold: boolean
+        }[]
+      }
       my_community_role: {
         Args: { cid: string }
         Returns: Database["public"]["Enums"]["community_role"] | null
@@ -1019,6 +1066,19 @@ export type Database = {
         | "warning"
         | "report_dismissed"
         | "suspension_lifted"
+      moderation_ground_type: "illegal" | "terms"
+      notice_reason:
+        | "terrorisme"
+        | "abus_sexuel_mineur"
+        | "haine"
+        | "harcelement"
+        | "arnaque"
+        | "vie_privee"
+        | "usurpation"
+        | "produits_illicites"
+        | "droit_auteur"
+        | "moins_de_15_ans"
+        | "autre"
       notification_type:
         | "friend_request"
         | "friend_accepted"
@@ -1039,6 +1099,11 @@ export type Database = {
         | "harcelement"
         | "haine"
         | "contenu_choquant"
+        | "moins_de_15_ans"
+        | "terrorisme"
+        | "abus_sexuel_mineur"
+        | "vie_privee"
+        | "usurpation"
         | "autre"
       report_status: "open" | "actioned" | "dismissed"
       report_target:
@@ -1192,6 +1257,20 @@ export const Constants = {
         "report_dismissed",
         "suspension_lifted",
       ],
+      moderation_ground_type: ["illegal", "terms"],
+      notice_reason: [
+        "terrorisme",
+        "abus_sexuel_mineur",
+        "haine",
+        "harcelement",
+        "arnaque",
+        "vie_privee",
+        "usurpation",
+        "produits_illicites",
+        "droit_auteur",
+        "moins_de_15_ans",
+        "autre",
+      ],
       notification_type: [
         "friend_request",
         "friend_accepted",
@@ -1213,6 +1292,11 @@ export const Constants = {
         "harcelement",
         "haine",
         "contenu_choquant",
+        "moins_de_15_ans",
+        "terrorisme",
+        "abus_sexuel_mineur",
+        "vie_privee",
+        "usurpation",
         "autre",
       ],
       report_status: ["open", "actioned", "dismissed"],

@@ -71,3 +71,15 @@ Lire `docs/CONFORMITE.md` §0 (D1 à D5) et la ligne de son agent au §3 avant d
 - **D3** : `/signaler` (art. 16 DSA) et exposé des motifs (art. 17 DSA) selon le modèle ; signalement in-app avec mention de bonne foi.
 - **D4** : aucun traceur soumis à consentement (pas de bandeau) : ni mesure d'audience, ni script, ni `localStorage` à des fins non nécessaires.
 - Identité de l'éditeur : `src/config/site.ts` ; ne jamais inventer une valeur `À_COMPLÉTER`. `npm run check:launch` refuse le lancement tant qu'il en reste.
+
+## E-mails transactionnels (propriétaire : BACKEND ; utilisé par MODÉRATION)
+`src/lib/email/send.ts` (`import 'server-only'`), signature figée :
+```ts
+export type EmailMessage = { to: string; subject: string; text: string; replyTo?: string }
+export function isEmailConfigured(): boolean
+export async function sendEmail(message: EmailMessage): Promise<{ ok: true } | { ok: false; error: string }> // ne lève jamais
+```
+Texte brut uniquement. Si l'envoi échoue, l'action appelante ne doit pas échouer : elle laisse `acknowledged_at` / `decision_notified_at` à null pour qu'un modérateur voie que l'e-mail n'est pas parti.
+
+## Modération (BACKEND partie A, prête)
+Enums : `moderation_ground_type` (`illegal` | `terms`), `notice_reason` (11 valeurs, dont `abus_sexuel_mineur` qui seul dispense de nom et d'e-mail), `report_reason` (+ `moins_de_15_ans`, `terrorisme`, `abus_sexuel_mineur`, `vie_privee`, `usurpation`). Colonnes : `moderation_actions.ground_type`, `ground_reference`, `automated`, `legal_hold` (lu via RPC `moderation_action_holds(action_ids uuid[])`) ; `reports.authorities_notified_at`, `authorities_note`, `legal_hold` ; `public_notices.decision_note` (obligatoire si status ≠ open), `acknowledged_at`, `decision_notified_at`, `authorities_notified_at`, `authorities_note`, `legal_hold`. Bucket de preuves (BACKEND, partie B) : `moderation-evidence` (privé, service_role seulement).

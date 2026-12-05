@@ -3,7 +3,7 @@
 import { useId, useState, useTransition, type FormEvent } from 'react'
 import { CheckCircle2, Flag } from 'lucide-react'
 import { Button, Dialog, Field, IconButton, Textarea, useToast } from '@/components/ui'
-import { LIMITS } from '@/config/policy'
+import { LIMITS, MIN_SIGNUP_AGE } from '@/config/policy'
 import { Constants, type Enums } from '@/lib/database.types'
 import { reportContent } from '@/lib/actions/reports'
 import { humanizeError } from '@/lib/errors'
@@ -24,10 +24,24 @@ export const REPORT_REASONS: Record<ReportReason, { label: string; hint: string 
   harcelement: { label: 'Harcèlement ou intimidation', hint: 'Insultes, menaces, acharnement contre une personne' },
   haine: { label: 'Haine ou discrimination', hint: 'Propos racistes, sexistes, homophobes, validistes…' },
   contenu_choquant: { label: 'Contenu choquant', hint: 'Violence, contenu sexuel, contenu dangereux' },
-  autre: {
-    label: 'Autre chose',
-    hint: 'Par exemple une personne de moins de 15 ans : explique-nous en quelques mots ci-dessous',
+  moins_de_15_ans: {
+    label: `Personne de moins de ${MIN_SIGNUP_AGE} ans`,
+    hint: `Ce compte semble appartenir à quelqu’un de moins de ${MIN_SIGNUP_AGE} ans`,
   },
+  terrorisme: {
+    label: 'Terrorisme ou apologie du terrorisme',
+    hint: 'Appel à la violence, propagande ou soutien à un attentat',
+  },
+  abus_sexuel_mineur: {
+    label: 'Abus sexuel sur mineur',
+    hint: 'Contenu sexuel impliquant un·e mineur·e. Ne le partage pas et n’en fais pas de capture',
+  },
+  vie_privee: {
+    label: 'Atteinte à la vie privée',
+    hint: 'Photo intime, adresse, numéro ou infos perso publiées sans accord',
+  },
+  usurpation: { label: 'Usurpation d’identité', hint: 'Quelqu’un se fait passer pour une autre personne' },
+  autre: { label: 'Autre chose', hint: 'Explique-nous en quelques mots ci-dessous' },
 }
 
 /** Ce qui est signalé, pour les titres (« Signaler ce post »). */

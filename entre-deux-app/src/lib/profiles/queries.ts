@@ -5,9 +5,13 @@ import { getSessionUser } from '@/lib/auth'
 import { avatarUrl } from '@/lib/media/avatar'
 import { createClient } from '@/lib/supabase/server'
 import {
+  MEMBER_SEARCH_LIMIT,
   USERNAME_PATTERN,
+  type BlockedMember,
+  type FriendRequestView,
   type FriendshipDetails,
   type FriendshipState,
+  type MemberSearchResult,
   type ProfileSummary,
   type ProfileView,
 } from './types'
@@ -161,4 +165,134 @@ export async function listFriends(userId?: string, opts: ListFriendsOptions = {}
     friends.push(toProfileSummary(other))
   }
   return sortByName(friends)
+}
+
+/** Demandes d'ami en attente : reçues (à accepter) et envoyées (à annuler), plus récentes d'abord. */
+export async function listFriendRequests(): Promise<{ received: FriendRequestView[]; sent: FriendRequestView[] }> {
+  const empty = { received: [], sent: [] }
+  const user = await getSessionUser()
+  if (!user) return empty
+
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('friendships')
+    .select(
+      `id, created_at, requester_id, addressee_id,
+       requester:profiles!friendships_requester_id_fkey(${PROFILE_SUMMARY_COLUMNS}),
+       addressee:profiles!friendships_addressee_id_fkey(${PROFILE_SUMMARY_COLUMNS})`,
+    )
+    .eq('status', 'pending')
+    .or(`requester_id.eq.${user.id},addressee_id.eq.${user.id}`)
+    .order('created_at', { ascending: false })
+    .limit(500)
+  if (error) throw new Error(`Lecture des demandes impossible : ${error.message}`)
+
+  const received: FriendRequestView[] = []
+  const sent: FriendRequestView[] = []
+  for (const row of data ?? []) {
+    const incoming = row.addressee_id === user.id
+    const other = incoming ? row.requester : row.addressee
+    if (!other) continue
+    const view = { id: row.id, created_at: row.created_at, profile: toProfileSummary(other) }
+    if (incoming) received.push(view)
+    else sent.push(view)
+  }
+  return { received, sent }
+}
+
+/** Échappe les jokers de LIKE (`\`, `%`, `_`) pour une recherche littérale. */
+export function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`)
+}
+
+/** Nettoie une recherche saisie : sans caractères de contrôle ni joker PostgREST (`*`), 50 caractères max. */
+export function normalizeSearchQuery(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  return raw
+    .normalize('NFC')
+    .replace(/[\u0000-\u001f\u007f*]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 50)
+}
+
+/**
+ * « Trouver des gens » : membres dont le pseudo ou le nom contient la recherche (2 caractères
+ * min., insensible à la casse), hors soi-même, 20 résultats max., avec la relation actuelle.
+ * Les membres bloqués (dans un sens ou dans l'autre) sont masqués par la RLS.
+ */
+export async function searchMembers(rawQuery: unknown): Promise<MemberSearchResult[]> {
+  const query = normalizeSearchQuery(rawQuery)
+  if (query.length < 2) return []
+  const user = await getSessionUser()
+  if (!user) return []
+
+  const handle = query.replace(/^@+/, '').toLowerCase()
+  const supabase = await createClient()
+  const base = () =>
+    supabase.from('profiles').select(PROFILE_SUMMARY_COLUMNS).not('onboarded_at', 'is', null).neq('id', user.id)
+
+  // Deux requêtes simples plutôt qu'un filtre `or` : aucune saisie n'est interprétée par PostgREST.
+  const [byUsername, byName] = await Promise.all([
+    handle.length >= 2
+      ? base().ilike('username', `%${escapeLike(handle)}%`).order('username').limit(MEMBER_SEARCH_LIMIT)
+      : Promise.resolve({ data: [], error: null }),
+    base().ilike('display_name', `%${escapeLike(query)}%`).order('display_name').limit(MEMBER_SEARCH_LIMIT),
+  ])
+  if (byUsername.error) throw new Error(`Recherche impossible : ${byUsername.error.message}`)
+  if (byName.error) throw new Error(`Recherche impossible : ${byName.error.message}`)
+
+  const rows = new Map<string, SummaryRow>()
+  for (const row of [...(byUsername.data ?? []), ...(byName.data ?? [])]) rows.set(row.id, row)
+
+  // Classement : pseudo exact, pseudo qui commence par, nom qui commence par, le reste.
+  const lowerQuery = query.toLocaleLowerCase('fr')
+  const rank = (row: SummaryRow) =>
+    row.username === handle
+      ? 0
+      : row.username.startsWith(handle)
+        ? 1
+        : row.display_name.toLocaleLowerCase('fr').startsWith(lowerQuery)
+          ? 2
+          : 3
+  const collator = new Intl.Collator('fr', { sensitivity: 'base' })
+  const found = [...rows.values()]
+    .sort((a, b) => rank(a) - rank(b) || collator.compare(a.display_name, b.display_name))
+    .slice(0, MEMBER_SEARCH_LIMIT)
+  if (found.length === 0) return []
+
+  // Relations avec ces membres (identifiants venant de la base : uuid sûrs).
+  const ids = found.map((row) => row.id).join(',')
+  const { data: links, error } = await supabase
+    .from('friendships')
+    .select('id, requester_id, addressee_id, status')
+    .or(`and(requester_id.eq.${user.id},addressee_id.in.(${ids})),and(addressee_id.eq.${user.id},requester_id.in.(${ids}))`)
+  if (error) throw new Error(`Recherche impossible : ${error.message}`)
+
+  const relations = new Map<string, { state: MemberSearchResult['state']; friendshipId: string }>()
+  for (const link of links ?? []) {
+    const otherId = link.requester_id === user.id ? link.addressee_id : link.requester_id
+    const state = link.status === 'accepted' ? 'friends' : link.requester_id === user.id ? 'pending_sent' : 'pending_received'
+    relations.set(otherId, { state, friendshipId: link.id })
+  }
+
+  return found.map((row) => {
+    const relation = relations.get(row.id)
+    return { ...toProfileSummary(row), state: relation?.state ?? 'none', friendshipId: relation?.friendshipId ?? null }
+  })
+}
+
+/** Membres bloqués par la personne connectée (identifiant et date seulement, cf. BlockedMember). */
+export async function listBlockedMembers(): Promise<BlockedMember[]> {
+  const user = await getSessionUser()
+  if (!user) return []
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('blocks')
+    .select('blocked_id, created_at')
+    .eq('blocker_id', user.id)
+    .order('created_at', { ascending: false })
+    .limit(500)
+  if (error) throw new Error(`Lecture des blocages impossible : ${error.message}`)
+  return (data ?? []).map((row) => ({ id: row.blocked_id, blocked_at: row.created_at }))
 }
