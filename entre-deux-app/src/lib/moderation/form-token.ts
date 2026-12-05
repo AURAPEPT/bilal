@@ -47,3 +47,8 @@ export function checkNoticeFormToken(token: unknown, now: number): NoticeTokenCh
   if (elapsed > NOTICE_MAX_AGE_MS) return 'expired'
   return 'ok'
 }
+
+/** Jeton pour un formulaire affiché maintenant (lit l'horloge : à appeler hors rendu pur). */
+export function issueNoticeFormToken(): string {
+  return createNoticeFormToken(Date.now())
+}

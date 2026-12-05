@@ -20,12 +20,10 @@ export function SnapshotContent({
   if (!view) {
     return <p className="text-sm text-muted">Copie du contenu indisponible.</p>
   }
-  const items: MediaItem[] = view.media
-    .map((ref) => {
-      const url = media[`${ref.bucket}:${ref.path}`]
-      return url ? { url, kind: ref.kind, alt: ref.kind === 'video' ? 'Vidéo du contenu signalé' : 'Photo du contenu signalé' } : null
-    })
-    .filter((item): item is MediaItem => item !== null)
+  const items: MediaItem[] = view.media.flatMap((ref) => {
+    const url = media[`${ref.bucket}:${ref.path}`]
+    return url ? [{ url, kind: ref.kind, alt: ref.kind === 'video' ? 'Vidéo du contenu signalé' : 'Photo du contenu signalé' }] : []
+  })
   const missingMedia = view.media.length - items.length
   const date = formatDateTimeFr(view.createdAt)
 

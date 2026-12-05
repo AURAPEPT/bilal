@@ -2,7 +2,7 @@
 
 import { refresh } from 'next/cache'
 import { z } from 'zod'
-import { Constants, type TablesUpdate } from '@/lib/database.types'
+import { Constants, type Json, type TablesUpdate } from '@/lib/database.types'
 import { sendEmail } from '@/lib/email/send'
 import { APP_ERROR_MESSAGES, humanizeError } from '@/lib/errors'
 import { fail, ok, type ActionResult } from '@/lib/actions/result'
@@ -13,7 +13,7 @@ import type { ModerationActionType, ReportReason, ReportTarget } from '@/lib/mod
 import { getNotice, resolveSiteContent } from '@/lib/moderation/queries'
 import { parseSnapshot, type MediaRef } from '@/lib/moderation/snapshot'
 import { buildLiftStatement, buildRemovalOrderStatement, DECISION_LIMITS, type DecisionMeasure } from '@/lib/moderation/statement'
-import { communityMediaRefs, preserveThenRemoveFiles, removeContentFiles } from '@/lib/moderation/storage'
+import { communityMediaRefs, preserveThenRemoveFiles, removeContentFiles, setEvidenceLegalHold } from '@/lib/moderation/storage'
 import { parseSiteContentUrl, siteUrlErrorMessage } from '@/lib/moderation/targets'
 import { createAdminClient } from '@/lib/supabase/admin'
 
@@ -135,6 +135,8 @@ export type FilesOutcome = {
   /** Copie de preuves demandée (gel ou injonction) mais impossible : originaux conservés. */
   originalsKept: boolean
   preserved: boolean
+  /** Preuve enregistrée dans public.moderation_evidence (null : aucune demandée). */
+  evidenceRecorded: boolean | null
 }
 
 type MeasureInput = {
@@ -148,8 +150,11 @@ type MeasureInput = {
   statement: string
   suspendedUntil: string | null
   legalHold: boolean
-  /** Copier les fichiers dans moderation-evidence avant suppression (gel, injonction). */
-  evidenceFolder: string | null
+  /**
+   * Preuves (public.moderation_evidence + bucket moderation-evidence) avant suppression des
+   * fichiers : injonction de retrait (toujours, même sans fichier) ou décision gelée.
+   */
+  evidence: { orderReference: string | null; legalHold: boolean } | null
 }
 
 type MeasureOutcome = { ok: true; actionIds: string[]; createdAt: string | null; files: FilesOutcome } | { ok: false; error: string }
@@ -164,6 +169,7 @@ async function applyMeasure(context: ModeratorContext, input: MeasureInput): Pro
 
   const actionIds: string[] = []
   let createdAt: string | null = null
+  let removal: { id: string; snapshot: Json | null } | null = null
   const media: MediaRef[] = [...prefetched]
   for (const [index, action] of actions.entries()) {
     const { data, error } = await context.supabase
@@ -195,21 +201,29 @@ async function applyMeasure(context: ModeratorContext, input: MeasureInput): Pro
     }
     actionIds.push(data.id)
     createdAt ??= data.created_at
-    if (action === 'content_removed') media.push(...(parseSnapshot(data.content_snapshot)?.media ?? []))
+    if (action === 'content_removed') {
+      removal = { id: data.id, snapshot: data.content_snapshot }
+      media.push(...(parseSnapshot(data.content_snapshot)?.media ?? []))
+    }
   }
 
   const unique = [...new Map(media.map((ref) => [`${ref.bucket}:${ref.path}`, ref])).values()]
-  const files: FilesOutcome = { total: unique.length, failed: 0, originalsKept: false, preserved: false }
-  if (removes && unique.length > 0) {
-    if (input.evidenceFolder) {
-      const result = await preserveThenRemoveFiles(context, unique, input.evidenceFolder)
-      files.failed = result.failed
-      files.originalsKept = result.originalsKept
-      files.preserved = result.copied === unique.length
-    } else {
-      const result = await removeContentFiles(context, unique)
-      files.failed = result.failed
-    }
+  const files: FilesOutcome = { total: unique.length, failed: 0, originalsKept: false, preserved: false, evidenceRecorded: null }
+  const wantsEvidence = input.evidence !== null && (unique.length > 0 || input.evidence.orderReference !== null)
+  if (removal && wantsEvidence && input.evidence) {
+    const result = await preserveThenRemoveFiles(context, unique, {
+      actionId: removal.id,
+      orderReference: input.evidence.orderReference,
+      content: removal.snapshot ?? {},
+      legalHold: input.evidence.legalHold,
+    })
+    files.failed = result.failed
+    files.originalsKept = result.originalsKept
+    files.preserved = unique.length > 0 && result.copied === unique.length && result.recorded
+    files.evidenceRecorded = result.recorded
+  } else if (removes && unique.length > 0) {
+    const result = await removeContentFiles(context, unique)
+    files.failed = result.failed
   }
   return { ok: true, actionIds, createdAt, files }
 }
@@ -240,12 +254,6 @@ async function updateReportsFollowUp(
     .eq('target_type', target.type)
     .eq('target_id', target.id)
   return { ok: !error, count: rows.length }
-}
-
-function evidenceFolder(prefix: string, reference: string): string {
-  const day = new Date().toISOString().slice(0, 10)
-  const ref = reference.normalize('NFKD').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
-  return `${prefix}-${day}${ref ? `-${ref}` : ''}`
 }
 
 export type DecisionOutcome = {
@@ -329,7 +337,7 @@ export async function decideReportGroup(input: ReportDecisionInput): Promise<Act
       statement: data.statement,
       suspendedUntil: until,
       legalHold: data.legalHold,
-      evidenceFolder: data.legalHold ? evidenceFolder('gel', data.targetId) : null,
+      evidence: data.legalHold ? { orderReference: null, legalHold: true } : null,
     })
     if (!outcome.ok) {
       refresh()
@@ -415,7 +423,7 @@ export async function decideNotice(input: NoticeDecisionInput): Promise<ActionRe
       statement: statement.data,
       suspendedUntil: until,
       legalHold: data.legalHold,
-      evidenceFolder: data.legalHold ? evidenceFolder('gel', data.targetId) : null,
+      evidence: data.legalHold ? { orderReference: null, legalHold: true } : null,
     })
     if (!outcome.ok) {
       refresh()
@@ -602,19 +610,15 @@ export async function executeRemovalOrder(input: z.input<typeof removalOrderSche
     groundReference,
     statement,
     suspendedUntil: null,
-    legalHold: true,
-    evidenceFolder: evidenceFolder('injonction', data.orderReference),
+    // Conservation 6 mois par la preuve (moderation_evidence.retain_until), prolongeable : pas de
+    // gel illimité par défaut (minimisation) ; le gel reste possible depuis l'historique.
+    legalHold: false,
+    evidence: { orderReference: `${data.orderReference} (${data.authority})`.slice(0, 300), legalHold: false },
   })
   if (!outcome.ok) {
     refresh()
     return fail(outcome.error)
   }
-  // Signalements éventuels sur ce contenu : gelés eux aussi (conservation, art. 6 du règlement).
-  await context.supabase
-    .from('reports')
-    .update({ legal_hold: true })
-    .eq('target_type', candidate.type)
-    .eq('target_id', candidate.id)
 
   refresh()
   return ok({ actionId: outcome.actionIds[0], removedAt: outcome.createdAt, files: outcome.files })
@@ -728,6 +732,8 @@ export async function setDecisionLegalHold(input: z.input<typeof decisionHoldSch
     .select('id')
   if (error) return fail(humanizeError(error))
   if (!data || data.length === 0) return fail(APP_ERROR_MESSAGES.not_found)
+  // Les preuves rattachées suivent le gel de la décision (dégel : retour à leur durée normale).
+  const evidenceSynced = await setEvidenceLegalHold(context, parsed.data.actionId, parsed.data.legalHold)
   refresh()
-  return ok()
+  return evidenceSynced ? ok() : fail('Gel de la décision enregistré, mais pas celui de ses preuves : réessaie.')
 }

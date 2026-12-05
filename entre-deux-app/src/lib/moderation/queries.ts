@@ -34,6 +34,8 @@ export type TargetPerson = {
   displayName: string
   avatarUrl: string | null
   suspendedUntil: string | null
+  /** Suspension en cours au moment de la lecture. */
+  suspended: boolean
 }
 
 async function loadPeople(_context: ModeratorContext, ids: readonly (string | null)[]): Promise<Map<string, TargetPerson>> {
@@ -41,6 +43,7 @@ async function loadPeople(_context: ModeratorContext, ids: readonly (string | nu
   const people = new Map<string, TargetPerson>()
   if (unique.length === 0) return people
   const admin = createAdminClient()
+  const now = Date.now()
   for (let i = 0; i < unique.length; i += 200) {
     const { data } = await admin
       .from('profiles')
@@ -53,6 +56,7 @@ async function loadPeople(_context: ModeratorContext, ids: readonly (string | nu
         displayName: row.display_name,
         avatarUrl: avatarUrl(row.avatar_path),
         suspendedUntil: row.suspended_until,
+        suspended: row.suspended_until !== null && Date.parse(row.suspended_until) > now,
       })
     }
   }
@@ -160,7 +164,8 @@ export async function getOpenReportGroups(context: ModeratorContext): Promise<{
       targetId: latest.target_id,
       reports: rows.map((row) => ({ id: row.id, reason: row.reason, details: row.details, createdAt: row.created_at })),
       reasons,
-      mainReason: [...reasons].sort((a, b) => b.count - a.count)[0]?.reason ?? 'autre',
+      // Motif grave présent : il l'emporte ; sinon le motif le plus fréquent.
+      mainReason: (reasons.find((r) => isGraveReason(r.reason)) ?? [...reasons].sort((a, b) => b.count - a.count)[0])?.reason ?? 'autre',
       grave: reasons.some((r) => isGraveReason(r.reason)),
       priority: Math.min(...reasons.map((r) => reasonPriority(r.reason))),
       firstAt: rows[0].created_at,
@@ -345,12 +350,12 @@ export async function resolveSiteContent(context: ModeratorContext, ref: SiteCon
   } else if (ref.kind === 'profile') {
     const { data: profile } = await admin
       .from('profiles')
-      .select('id, username, display_name, avatar_path, bio, job_search, city, status, created_at, onboarded_at')
+      .select('id, username, display_name, avatar_path, bio, job_search, city, status, created_at')
       .eq('username', ref.key)
+      .not('onboarded_at', 'is', null)
       .maybeSingle()
-    if (profile && profile.onboarded_at) {
-      const { onboarded_at: _onboarded, ...rest } = profile
-      found.push({ type: 'profile', id: profile.id, ownerId: profile.id, raw: { type: 'profile', ...rest } })
+    if (profile) {
+      found.push({ type: 'profile', id: profile.id, ownerId: profile.id, raw: { type: 'profile', ...profile } })
     }
   } else {
     const { data: community } = await admin
@@ -392,9 +397,10 @@ export async function resolveSiteContent(context: ModeratorContext, ref: SiteCon
 export async function getNoticeQueue(context: ModeratorContext): Promise<{
   open: (NoticeView & { resolution: NoticeResolution })[]
   pendingEmails: NoticeView[]
+  recentClosed: NoticeView[]
   media: Record<string, string>
 }> {
-  const [{ data: openRows, error }, { data: closedRows }] = await Promise.all([
+  const [{ data: openRows, error }, { data: closedRows }, { data: recentRows }] = await Promise.all([
     context.supabase
       .from('public_notices')
       .select(NOTICE_COLUMNS)
@@ -409,6 +415,12 @@ export async function getNoticeQueue(context: ModeratorContext): Promise<{
       .is('decision_notified_at', null)
       .order('resolved_at', { ascending: false })
       .limit(50),
+    context.supabase
+      .from('public_notices')
+      .select(NOTICE_COLUMNS)
+      .neq('status', 'open')
+      .order('resolved_at', { ascending: false })
+      .limit(30),
   ])
   if (error) throw new Error('Lecture des notices impossible')
 
@@ -433,7 +445,12 @@ export async function getNoticeQueue(context: ModeratorContext): Promise<{
 
   const refs = open.flatMap((notice) => (notice.resolution.ok ? notice.resolution.candidates.flatMap((c) => c.snapshot.media) : []))
   const media = await signModerationMedia(context, refs)
-  return { open, pendingEmails: ((closedRows ?? []) as NoticeRow[]).map(toNoticeView), media }
+  return {
+    open,
+    pendingEmails: ((closedRows ?? []) as NoticeRow[]).map(toNoticeView),
+    recentClosed: ((recentRows ?? []) as NoticeRow[]).map(toNoticeView),
+    media,
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -479,7 +496,7 @@ export const HISTORY_PAGE_SIZE = 30
 export async function getDecisionHistory(
   context: ModeratorContext,
   filters: HistoryFilters,
-): Promise<{ decisions: DecisionView[]; nextBefore: string | null }> {
+): Promise<{ decisions: DecisionView[]; nextBefore: string | null; media: Record<string, string> }> {
   let query = context.supabase
     .from('moderation_actions')
     .select(
@@ -499,7 +516,7 @@ export async function getDecisionHistory(
   if (error) throw new Error('Lecture de l’historique impossible')
   const rows = (data ?? []).slice(0, HISTORY_PAGE_SIZE)
   const nextBefore = (data ?? []).length > HISTORY_PAGE_SIZE ? (rows[rows.length - 1]?.created_at ?? null) : null
-  if (rows.length === 0) return { decisions: [], nextBefore: null }
+  if (rows.length === 0) return { decisions: [], nextBefore: null, media: {} }
 
   const [people, holds, reports] = await Promise.all([
     loadPeople(context, rows.map((row) => row.target_user_id)),
@@ -511,9 +528,7 @@ export async function getDecisionHistory(
   ])
   const holdById = new Map((holds.data ?? []).map((row) => [row.id, row.legal_hold]))
 
-  return {
-    nextBefore,
-    decisions: rows.map((row) => {
+  const decisions: DecisionView[] = rows.map((row) => {
       const related = (reports.data ?? []).filter((r) => r.target_type === row.target_type && r.target_id === row.target_id)
       const notified = related.find((r) => r.authorities_notified_at)
       return {
@@ -537,8 +552,9 @@ export async function getDecisionHistory(
         reportsCount: related.length,
         reportsLegalHold: related.some((r) => r.legal_hold),
       }
-    }),
-  }
+  })
+  const media = await signModerationMedia(context, decisions.flatMap((decision) => decision.snapshot?.media ?? []))
+  return { decisions, nextBefore, media }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -572,6 +588,7 @@ export async function getSuspendedAccounts(context: ModeratorContext): Promise<S
       displayName: row.display_name,
       avatarUrl: avatarUrl(row.avatar_path),
       suspendedUntil: row.suspended_until,
+      suspended: true,
       lastDecision: last ? { id: last.id, createdAt: last.created_at, reasonCategory: last.reason_category } : null,
     }
   })

@@ -3,7 +3,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { connection } from 'next/server'
 import { Skeleton } from '@/components/ui'
-import { createNoticeFormToken } from '@/lib/moderation/form-token'
+import { issueNoticeFormToken } from '@/lib/moderation/form-token'
 import { getSiteUrl } from '@/lib/supabase/env'
 import { EmergencyHelp } from './emergency-help'
 import { NoticeForm } from './notice-form'
@@ -67,7 +67,7 @@ export default function SignalerPage() {
 /** Partie dynamique : jeton horodaté signé (délai minimal de remplissage), lu à chaque requête. */
 async function NoticeFormSection() {
   await connection()
-  return <NoticeForm token={createNoticeFormToken(Date.now())} siteUrl={getSiteUrl()} />
+  return <NoticeForm token={issueNoticeFormToken()} siteUrl={getSiteUrl()} />
 }
 
 function FormFallback() {
