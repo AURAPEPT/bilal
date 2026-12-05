@@ -177,6 +177,12 @@ Pièges connus :
   que `next start` conserve en local.
 * Pas de Realtime ni d'OAuth en local : les messages se vérifient en rechargeant la page,
   les boutons Google / Apple seulement par leur présence.
+* La pile locale s'arrête avec le processus qui l'a lancée : la démarrer depuis un terminal
+  qui reste ouvert, pas depuis un script lancé en tâche de fond. Symptôme : `ECONNREFUSED`
+  sur 127.0.0.1:54324 (puits SMTP) dans presque tous les tests ; `npm run stack:status`.
+* Journal du serveur : « Route /fil used `cookies()` inside `after()` » peut apparaître une
+  fois lors d'un passage complet. C'est un rendu qui se poursuit après une navigation
+  abandonnée par le navigateur ; sans effet sur la page ni sur les tests.
 
 `E2E_BASE_URL=<url>` désactive le serveur intégré (application déjà lancée ailleurs).
 Navigateurs : ceux de `/opt/pw-browsers` (`PLAYWRIGHT_BROWSERS_PATH`) ; ne jamais lancer
