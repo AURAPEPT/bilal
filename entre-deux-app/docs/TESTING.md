@@ -6,7 +6,8 @@ Trois niveaux de vérification, du plus rapide au plus complet :
 | --- | --- | --- |
 | `npm run test:db` | `scripts/test-db.sh` (BACKEND) : cluster PostgreSQL jetable + imitation minimale de Supabase, migrations, ~990 vérifications SQL (RLS, triggers, RPC) | ~10 s |
 | `npm run test:api` | `e2e/api/*.spec.ts` : supabase-js contre la **pile locale** (vrai serveur Auth, vrai PostgREST, Storage émulé), sans navigateur ni Next.js | ~3 s |
-| `npm run test:e2e` | tous les projets Playwright : `api` + `mobile` (390×844) + `desktop` (1440×900) sur `next start` | selon les specs `e2e/ui` |
+| `npm run test:ui` | `e2e/ui/*.spec.ts` : parcours navigateur, captures et accessibilité, projets `mobile` (390×844) + `desktop` (1440×900) sur `next start` (§4) | ~5 min |
+| `npm run test:e2e` | tous les projets Playwright : `api` + `mobile` + `desktop` | ~5 min |
 
 ## 1. La pile locale « compatible Supabase », sans Docker
 
@@ -125,17 +126,54 @@ await openMagicLink(page, email, before);
 Chaque test crée ses propres utilisateurs (adresses uniques `@entre-deux.test`) : pas
 besoin de remettre la base à zéro entre deux exécutions.
 
-## 4. Tests navigateur — `npm run test:e2e`
+## 4. Tests navigateur — `npm run test:ui`
 
-Specs dans `e2e/ui/` (projets `mobile` et `desktop`). `playwright.config.ts` lance
-`next start` sur un **build existant** ; les `NEXT_PUBLIC_*` étant figées au build,
+Specs dans `e2e/ui/`, jouées dans deux projets : `mobile` (390×844, tactile) et
+`desktop` (1440×900), en `fr-FR`. `playwright.config.ts` lance `next start` sur le port
+3000 à partir d'un **build existant** ; les `NEXT_PUBLIC_*` étant figées au build,
 celui-ci doit être fait avec les variables de la pile :
 
 ```bash
 npm run stack:up
 set -a; . ./.env.e2e; set +a; npx next build
-npm run test:e2e                 # ou : npx playwright test --project=mobile
+npm run test:ui                  # mobile + desktop (npm run test:e2e : API comprise)
+npx playwright test e2e/ui/feed.spec.ts --project=mobile   # un seul fichier / projet
+npm run test:a11y                # accessibilité seule (axe-core)
 ```
+
+Build séparé, sans toucher au `.next` d'un serveur déjà lancé : préfixer `next build`
+**et** `playwright test` par `NEXT_DIST_DIR=.next/qa` (lu par `next.config.ts`). Un tel
+build réécrit `tsconfig.json` (chemins `.next/qa/types`) : `git checkout -- tsconfig.json`
+ensuite. Si un serveur tourne déjà sur :3000, il est réutilisé : le relancer après chaque
+build, sinon les tests jouent l'ancien code.
+
+| Spec | Parcours |
+| --- | --- |
+| `public.spec.ts` | accueil, connexion (boutons Google / Apple présents), pages légales, `/cgu#offres`, 404 en français, redirection `/fil` → `/connexion` |
+| `auth.spec.ts` | lien magique saisi dans l'interface → `/bienvenue` (cases âge + CGU **décochées** et obligatoires), pseudo → `/fil` ; déconnexion possible depuis `/bienvenue` |
+| `feed.spec.ts` | post texte puis photo (vrai PNG), j'aime, commentaire, suppressions ; catégories, onglet « Amis » |
+| `offers.spec.ts` | offre : champs obligatoires, case de certification, avertissements, date de publication, détail `/taff/[id]`, « Je suis intéressé·e » |
+| `social.spec.ts` | deux comptes : demande d'ami, acceptation, message privé avec photo (vu au rechargement), blocage, déblocage dans `/parametres` |
+| `groups.spec.ts` | groupe public (création, adhésion, post) et privé (demande, acceptation par l'admin) |
+| `moderation.spec.ts` | formulaire public `/signaler` (nom / e-mail obligatoires sauf « abus sexuel sur mineur », accusé de réception dans le puits SMTP) ; signalement d'un post ; décision motivée d'un modérateur (inséré dans `public.moderators` par `serviceClient()`) dans `/admin`, notification et `/moderation` de la personne visée |
+| `settings.spec.ts` | export JSON, suppression du compte (pseudo à retaper, données effacées) |
+| `visual.spec.ts` | captures des écrans principaux (DPR 1, clair / sombre, menus, dialogues, clavier mobile simulé) ; échoue sur débordement horizontal ou erreur JS |
+| `a11y.spec.ts` | axe-core (WCAG 2.1 A/AA) sur les pages publiques et membres, thèmes clair et sombre : échec sur toute violation `serious` ou `critical`, les autres en annotation |
+
+Captures de `visual.spec.ts` : dossier `QA_SHOTS_DIR` (défaut `test-results/qa`) ; à
+regarder à l'œil (textes coupés, chevauchements, contrastes). Données réalistes créées par
+`seedWorld()` (`e2e/helpers/seed.ts`) ; aides d'interface dans `e2e/helpers/ui.ts`
+(`userPage`, `toast`, `realPng`, `expectNoHorizontalOverflow`, `collectPageErrors`).
+
+Pièges connus :
+
+* Le routeur garde les pages précédentes montées mais masquées : préférer `getByRole`
+  (qui ignore le contenu masqué) ou limiter la recherche au formulaire concerné.
+* Les toasts sont répétés dans une région `aria-live` : utiliser l'aide `toast(page, texte)`.
+* `/signaler` refuse un envoi fait moins de 4 s après l'affichage (anti-robot) : attendre
+  avant de valider.
+* Pas de Realtime ni d'OAuth en local : les messages se vérifient en rechargeant la page,
+  les boutons Google / Apple seulement par leur présence.
 
 `E2E_BASE_URL=<url>` désactive le serveur intégré (application déjà lancée ailleurs).
 Navigateurs : ceux de `/opt/pw-browsers` (`PLAYWRIGHT_BROWSERS_PATH`) ; ne jamais lancer

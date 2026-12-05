@@ -36,6 +36,9 @@ const FIELDS = ['target_url', 'reason', 'details', 'reporter_name', 'reporter_em
 const CONTROL = /[\u0000-\u001f\u007f]/
 const CONTROL_MULTILINE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
 
+const NAME_REQUIRED = 'Indique ton nom : il nous permet de traiter ton signalement.'
+const EMAIL_REQUIRED = 'Indique ton e-mail : on t’y envoie l’accusé de réception et la décision.'
+
 const optionalLine = (max: number, label: string) =>
   z
     .string()
@@ -85,13 +88,13 @@ const noticeSchema = z
   .superRefine((data, ctx) => {
     if (data.reason === ANONYMOUS_NOTICE_REASON) return
     if (!data.reporter_name) {
-      ctx.addIssue({ code: 'custom', path: ['reporter_name'], message: 'Indique ton nom : il nous permet de traiter ton signalement.' })
+      ctx.addIssue({ code: 'custom', path: ['reporter_name'], message: NAME_REQUIRED })
     }
     if (!data.reporter_email) {
       ctx.addIssue({
         code: 'custom',
         path: ['reporter_email'],
-        message: 'Indique ton e-mail : on t’y envoie l’accusé de réception et la décision.',
+        message: EMAIL_REQUIRED,
       })
     }
   })
@@ -125,12 +128,18 @@ export async function submitNotice(_prev: NoticeFormState, formData: FormData): 
 
   const parsed = noticeSchema.safeParse(values)
   if (!parsed.success) {
-    return {
-      ok: false,
-      error: 'Vérifie les champs signalés.',
-      fieldErrors: z.flattenError(parsed.error).fieldErrors,
-      values,
+    const fieldErrors: Record<string, string[] | undefined> = z.flattenError(parsed.error).fieldErrors
+    // Le superRefine (nom et e-mail obligatoires) ne tourne qu'une fois les autres champs
+    // valides : on signale tout de suite les champs de contact manquants, en une seule passe.
+    if (values.reason !== ANONYMOUS_NOTICE_REASON) {
+      if (!values.reporter_name?.trim() && !fieldErrors.reporter_name) {
+        fieldErrors.reporter_name = [NAME_REQUIRED]
+      }
+      if (!values.reporter_email?.trim() && !fieldErrors.reporter_email) {
+        fieldErrors.reporter_email = [EMAIL_REQUIRED]
+      }
     }
+    return { ok: false, error: 'Vérifie les champs signalés.', fieldErrors, values }
   }
   // Après la validation : un envoi trop rapide d'un formulaire incomplet montre d'abord les champs à corriger.
   if (check.status === 'too_fast') {

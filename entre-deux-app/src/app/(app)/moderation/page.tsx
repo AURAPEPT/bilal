@@ -201,7 +201,7 @@ function ReexamHelp({ contactEmail }: { contactEmail: string | null }) {
         <li>
           Réexamen gratuit, par une autre lecture humaine, pendant 6 mois après la décision : écris-nous à{' '}
           {contactEmail ? (
-            <a href={`mailto:${contactEmail}`} className="link break-all font-semibold">
+            <a href={`mailto:${contactEmail}`} className="link wrap-anywhere font-semibold">
               {contactEmail}
             </a>
           ) : (

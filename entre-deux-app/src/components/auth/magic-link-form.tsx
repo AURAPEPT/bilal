@@ -66,7 +66,7 @@ export function MagicLinkForm({ next }: { next: string }) {
           Vérifie ta boîte mail
         </h2>
         <p className="mt-2 text-muted" aria-live="polite">
-          Si l’adresse <strong className="break-all font-semibold text-ink">{state.email}</strong> peut recevoir un lien, il
+          Si l’adresse <strong className="wrap-anywhere font-semibold text-ink">{state.email}</strong> peut recevoir un lien, il
           arrive dans un instant. Il te connecte en un clic, ou crée ton compte si c’est ta première fois.
         </p>
         <p className="mt-2 text-sm text-muted">

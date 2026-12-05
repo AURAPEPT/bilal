@@ -31,7 +31,9 @@ export default function ParametresPage() {
   return (
     <Page width="wide">
       <PageHeader title="Paramètres" description="Ton profil, ton affichage et ton compte." />
-      <div className="grid items-start gap-5 pb-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+      {/* grid-cols-1 (minmax(0, 1fr)) : sans lui, la colonne implicite « auto » s'élargit au texte
+          non coupé (pseudo + date d'un membre bloqué) et la page déborde en largeur sur mobile. */}
+      <div className="grid grid-cols-1 items-start gap-5 pb-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
         <Suspense fallback={<ProfileFormFallback />}>
           <ProfileSection />
         </Suspense>
@@ -147,7 +149,7 @@ async function AccountSection() {
       description={
         user.email ? (
           <>
-            Connecté·e avec <span className="break-all font-semibold text-ink">{user.email}</span>
+            Connecté·e avec <span className="wrap-anywhere font-semibold text-ink">{user.email}</span>
           </>
         ) : undefined
       }

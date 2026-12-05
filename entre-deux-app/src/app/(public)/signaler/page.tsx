@@ -26,7 +26,7 @@ export default function SignalerPage() {
           laisses ton e-mail.
         </p>
         <p>
-          Tu as un compte ? Tu peux aussi utiliser le bouton « Signaler » directement sur le contenu (et les{' '}
+          Tu as un compte ? Tu peux aussi utiliser le bouton «&nbsp;Signaler&nbsp;» directement sur le contenu (et les{' '}
           <Link href="/regles" className="link">
             règles de la communauté
           </Link>{' '}

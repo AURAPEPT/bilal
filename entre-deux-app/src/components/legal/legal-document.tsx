@@ -242,7 +242,7 @@ export function SiteValue({ value, label, block = false }: { value: string; labe
 export function SiteEmail({ email, label, block = false }: { email: string; label?: string; block?: boolean }) {
   if (isToComplete(email)) return <ToComplete label={label} block={block} />
   return (
-    <a href={`mailto:${email}`} className="link break-all">
+    <a href={`mailto:${email}`} className="link wrap-anywhere">
       {email}
     </a>
   )

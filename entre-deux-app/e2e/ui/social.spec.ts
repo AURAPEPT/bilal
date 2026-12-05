@@ -91,6 +91,8 @@ test('ami·es, message privé avec photo, bloquer / débloquer', async ({ browse
   await b.page.goto('/parametres');
   const unblock = b.page.getByRole('button', { name: new RegExp(`Débloquer Alice QA \\(@${alice.username}\\)`) });
   await expect(unblock).toBeVisible();
+  // Pseudo + date non coupés : la page débordait en largeur sur mobile (grille sans grid-cols-1).
+  await expectNoHorizontalOverflow(b.page);
   await unblock.click();
   await expect(unblock).toHaveCount(0);
   await b.page.reload();

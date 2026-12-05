@@ -5,14 +5,25 @@
 //  - un modérateur (inséré dans public.moderators via service_role) décide dans /admin
 //    avec exposé des motifs ; la personne visée est notifiée et voit la décision dans /moderation.
 import { randomBytes } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { latestEmail, waitForEmail } from '../helpers/mail';
 import { serviceClient } from '../helpers/supabase';
 import { createLoggedInUser, uniqueEmail } from '../helpers/users';
 import { collectPageErrors, expectNoHorizontalOverflow, toast, userPage } from '../helpers/ui';
 
+/**
+ * /signaler est limité à 5 envois par connexion et par 24 h (empreinte de l'IP, lue dans
+ * x-forwarded-for puis x-real-ip) : une IP fictive par test pour pouvoir relancer la suite.
+ * En local, `next start` garde un x-forwarded-for déjà présent (sur Vercel, il est réécrit).
+ */
+async function freshConnection(page: Page) {
+  const octet = () => randomBytes(1)[0];
+  await page.setExtraHTTPHeaders({ 'x-forwarded-for': `10.${octet()}.${octet()}.${octet()}` });
+}
+
 test('formulaire public /signaler : champs obligatoires, exception mineurs, accusé de réception', async ({ page }) => {
   const errors = collectPageErrors(page);
+  await freshConnection(page);
   await page.goto('/signaler');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(page.getByText(/17 ou 112/).first()).toBeVisible();
@@ -70,6 +81,7 @@ test('formulaire public /signaler : champs obligatoires, exception mineurs, accu
 });
 
 test('formulaire public /signaler : abus sexuel sur mineur sans nom ni e-mail', async ({ page }) => {
+  await freshConnection(page);
   await page.goto('/signaler');
   const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Envoyer le signalement' }) });
   await form.getByRole('combobox', { name: /^Motif/ }).selectOption({ label: 'Abus sexuel sur mineur' });

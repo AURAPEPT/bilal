@@ -73,12 +73,13 @@ export function issueNoticeFormToken(): string {
  * par connexion alors ; la limite globale et la limite par e-mail s'appliquent toujours).
  *
  * L'IP vient de l'hébergeur : Vercel réécrit `x-forwarded-for` « pour empêcher l'usurpation
- * d'IP », et `x-real-ip` lui est identique (https://vercel.com/docs/headers/request-headers).
- * Derrière un autre proxy, vérifier qu'il écrase ces en-têtes.
+ * d'IP » (https://vercel.com/docs/headers/request-headers), d'où sa priorité ; `x-real-ip` ne
+ * sert qu'à défaut. Hors Vercel, `next start` ne pose `x-forwarded-for` que s'il est absent :
+ * derrière un autre proxy, vérifier qu'il écrase cet en-tête, sinon la limite est contournable.
  */
 export function requesterHash(requestHeaders: Headers): string | null {
   const forwarded = requestHeaders.get('x-forwarded-for')?.split(',')[0]?.trim()
-  const ip = (requestHeaders.get('x-real-ip')?.trim() || forwarded || '').toLowerCase()
+  const ip = (forwarded || requestHeaders.get('x-real-ip')?.trim() || '').toLowerCase()
   if (!ip || ip.length > 64 || !/^[0-9a-f.:]+$/.test(ip)) return null
   const key = derivedKey('entre-deux:notice-requester:v1')
   return key ? sign(key, ip) : null

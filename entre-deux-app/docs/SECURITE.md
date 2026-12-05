@@ -87,9 +87,10 @@ les en-têtes posés par Vercel.
 3. **Supabase Auth.** URL du site et liste blanche des redirections réduite à
    `${SITE_URL}/auth/callback`. Garder les limites d'envoi d'e-mails par défaut, ou les baisser.
    Désactiver les méthodes de connexion non utilisées (mot de passe, téléphone).
-4. **Adresse IP.** Le site se fie à `x-real-ip` / `x-forwarded-for`. Vercel réécrit `X-Forwarded-For`
+4. **Adresse IP.** Le site lit `x-forwarded-for`, puis `x-real-ip`. Vercel réécrit `X-Forwarded-For`
    « pour empêcher l'usurpation d'IP » ([documentation](https://vercel.com/docs/headers/request-headers)).
-   Derrière un autre proxy ou CDN, vérifier qu'il écrase ces en-têtes.
+   Ailleurs, `next start` garde la valeur envoyée par le client : derrière un autre proxy ou CDN,
+   vérifier qu'il écrase cet en-tête, sinon la limite de 5 signalements par connexion est contournable.
 5. **Contact sécurité.** Publier une adresse pour signaler une faille, par exemple
    `/.well-known/security.txt` (RFC 9116). Elle n'est pas créée ici, faute d'adresse : à compléter.
 6. **Surveillance.** Activer les alertes Vercel et Supabase (erreurs 5xx, échecs de la tâche
