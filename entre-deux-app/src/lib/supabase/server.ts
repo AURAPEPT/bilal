@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { createServerClient } from '@supabase/ssr'
+import { io } from 'next/cache'
 import { cookies } from 'next/headers'
 import type { Database } from '@/lib/database.types'
 import { requireSupabaseEnv, supabaseCookieOptions } from './env'
@@ -17,6 +18,10 @@ import { requireSupabaseEnv, supabaseCookieOptions } from './env'
  */
 export async function createClient() {
   const cookieStore = await cookies()
+  // supabase-js lit l'horloge (Date.now) pour la session : avec le préchargement partiel,
+  // cookies() peut se résoudre pendant un pré-rendu ; io() suspend alors le rendu ici
+  // (node_modules/next/dist/docs/app/api-reference/functions/io.md).
+  await io()
   const { url, anonKey } = requireSupabaseEnv()
 
   return createServerClient<Database>(url, anonKey, {
