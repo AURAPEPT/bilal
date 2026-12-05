@@ -62,6 +62,63 @@ function isIsoDate(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 40 && !Number.isNaN(Date.parse(value))
 }
 
+type ServerClient = Awaited<ReturnType<typeof createClient>>
+
+/** Lignes → OfferView : intérêts de l'utilisateur lus en une requête groupée. */
+async function hydrateOffers(supabase: ServerClient, page: OfferRow[], userId: string): Promise<OfferView[]> {
+  let interested = new Set<string>()
+  const others = page.filter((r) => r.author_id !== userId).map((r) => r.id)
+  if (others.length > 0) {
+    const { data: mine, error: interestError } = await supabase
+      .from('offer_interests')
+      .select('offer_id')
+      .eq('user_id', userId)
+      .in('offer_id', others)
+    if (interestError) console.error('[entre-deux] Lecture des intérêts impossible :', interestError.message)
+    interested = new Set((mine ?? []).map((i) => i.offer_id))
+  }
+
+  return page.map((row) => {
+    const url = row.url ? normalizeOfferUrl(row.url) : null
+    return {
+      id: row.id,
+      contract: row.contract,
+      title: row.title,
+      company: row.company,
+      city: row.city,
+      salary: row.salary,
+      url,
+      url_domain: offerDomain(url),
+      description: row.description,
+      contact: row.contact,
+      created_at: row.created_at,
+      expires_at: row.expires_at,
+      interest_count: row.interest_count,
+      interested_by_me: interested.has(row.id),
+      is_mine: row.author_id === userId,
+      author: toAuthor(row.author),
+    }
+  })
+}
+
+/** Une offre non expirée visible par l'utilisateur courant, ou null. */
+export async function getOffer(id: string): Promise<OfferView | null> {
+  if (!isUuid(id)) return null
+  const user = await getSessionUser()
+  if (!user) return null
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('job_offers')
+    .select(OFFER_SELECT)
+    .eq('id', id)
+    .gt('expires_at', new Date().toISOString())
+    .maybeSingle()
+  if (error) throw new Error(`Lecture de l’offre impossible : ${error.message}`)
+  if (!data) return null
+  const [offer] = await hydrateOffers(supabase, [data as unknown as OfferRow], user.id)
+  return offer ?? null
+}
+
 export async function getOffers(
   opts: OfferFilters & { cursor?: OfferCursor | null; limit?: number; authorId?: string } = {},
 ): Promise<OfferPage> {
@@ -98,39 +155,7 @@ export async function getOffers(
   const hasMore = rows.length > limit
   const page = rows.slice(0, limit)
 
-  let interested = new Set<string>()
-  const others = page.filter((r) => r.author_id !== user.id).map((r) => r.id)
-  if (others.length > 0) {
-    const { data: mine, error: interestError } = await supabase
-      .from('offer_interests')
-      .select('offer_id')
-      .eq('user_id', user.id)
-      .in('offer_id', others)
-    if (interestError) console.error('[entre-deux] Lecture des intérêts impossible :', interestError.message)
-    interested = new Set((mine ?? []).map((i) => i.offer_id))
-  }
-
-  const offers: OfferView[] = page.map((row) => {
-    const url = row.url ? normalizeOfferUrl(row.url) : null
-    return {
-      id: row.id,
-      contract: row.contract,
-      title: row.title,
-      company: row.company,
-      city: row.city,
-      salary: row.salary,
-      url,
-      url_domain: offerDomain(url),
-      description: row.description,
-      contact: row.contact,
-      created_at: row.created_at,
-      expires_at: row.expires_at,
-      interest_count: row.interest_count,
-      interested_by_me: interested.has(row.id),
-      is_mine: row.author_id === user.id,
-      author: toAuthor(row.author),
-    }
-  })
+  const offers = await hydrateOffers(supabase, page, user.id)
 
   const last = page[page.length - 1]
   const nextCursor: OfferCursor | null =

@@ -11,7 +11,7 @@ select tests.create_user('newbie', false);
 -- Contenu publié par alice + un fichier (simulé) dans Storage.
 select tests.login('alice');
 insert into public.posts (body, category) values ('Bienvenue sur Entre-Deux', 'tip');
-insert into public.job_offers (contract, title, city) values ('cdi', 'Vendeur·se', 'Lyon');
+insert into public.job_offers (contract, title, city, company, description) values ('cdi', 'Vendeur·se', 'Lyon', 'Entreprise test', 'Description de l''offre');
 insert into storage.objects (bucket_id, name, owner, owner_id)
 values ('avatars', tests.uid('alice') || '/' || gen_random_uuid() || '.jpg', tests.uid('alice'), tests.uid('alice'));
 select tests.logout();

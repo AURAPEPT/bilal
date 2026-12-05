@@ -908,6 +908,10 @@ begin
   if new.status <> 'open' and old.status = 'open' and new.resolved_at is null then
     new.resolved_at := now();
   end if;
+  -- Transmission aux autorités : jamais datée dans le futur.
+  if new.authorities_notified_at > now() then
+    new.authorities_notified_at := now();
+  end if;
   return new;
 end;
 $$;
@@ -1066,8 +1070,8 @@ create trigger moderation_actions_after_insert
   after insert on public.moderation_actions
   for each row execute function private.moderation_actions_after_insert();
 
--- Journal en ajout seul : aucune modification directe (les mises à null des clés
--- étrangères lors d'une suppression de compte restent possibles).
+-- Journal en ajout seul : aucune modification directe, sauf le gel (legal_hold) ; les mises
+-- à null des clés étrangères lors d'une suppression de compte restent possibles.
 create or replace function private.moderation_actions_before_update()
 returns trigger
 language plpgsql
@@ -1075,8 +1079,9 @@ security definer
 set search_path = ''
 as $$
 begin
-  if pg_trigger_depth() = 1 then
-    raise exception 'forbidden' using hint = 'Le journal de modération est en ajout seul.';
+  -- Seul le gel (legal_hold) se modifie directement.
+  if pg_trigger_depth() = 1 and (to_jsonb(new) - 'legal_hold') is distinct from (to_jsonb(old) - 'legal_hold') then
+    raise exception 'forbidden' using hint = 'Le journal de modération est en ajout seul (seul legal_hold est modifiable).';
   end if;
   return new;
 end;
@@ -1110,6 +1115,12 @@ begin
 
   new.status := 'open';
   new.resolved_at := null;
+  new.decision_note := null;
+  new.acknowledged_at := null;
+  new.decision_notified_at := null;
+  new.authorities_notified_at := null;
+  new.authorities_note := null;
+  new.legal_hold := false;
   new.created_at := now();
   return new;
 end;
@@ -1134,10 +1145,28 @@ begin
   new.details := old.details;
   new.good_faith := old.good_faith;
   new.created_at := old.created_at;
+  -- Date de résolution posée par le serveur.
   if new.status <> 'open' and old.status = 'open' then
     new.resolved_at := now();
   elsif new.status = 'open' then
     new.resolved_at := null;
+  else
+    new.resolved_at := old.resolved_at;
+  end if;
+  -- Accusé de réception / notification de la décision : horodatés par le serveur, une fois.
+  if old.acknowledged_at is not null then
+    new.acknowledged_at := old.acknowledged_at;
+  elsif new.acknowledged_at is not null then
+    new.acknowledged_at := now();
+  end if;
+  if old.decision_notified_at is not null then
+    new.decision_notified_at := old.decision_notified_at;
+  elsif new.decision_notified_at is not null then
+    new.decision_notified_at := now();
+  end if;
+  -- Transmission aux autorités : jamais datée dans le futur.
+  if new.authorities_notified_at > now() then
+    new.authorities_notified_at := now();
   end if;
   return new;
 end;

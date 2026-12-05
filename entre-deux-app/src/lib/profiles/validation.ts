@@ -125,3 +125,24 @@ export function normalizeUsernameInput(value: string): string {
     .replace(/[\s\-.]/g, '_')
     .slice(0, 20)
 }
+
+/** Variantes de pseudo à proposer quand celui choisi est pris (non vérifiées). */
+export function usernameCandidates(seed: string, city?: string | null): string[] {
+  const base = usernameFromName(seed) || normalizeUsernameInput(seed).replace(/[^a-z0-9_]/g, '') || 'membre'
+  const short = base.slice(0, 16).replace(/_+$/g, '') || 'membre'
+  const citySlug = city ? usernameFromName(city).slice(0, 12).replace(/_+$/g, '') : ''
+  const candidates = new Set<string>()
+  if (citySlug) candidates.add(`${short.slice(0, Math.max(3, 19 - citySlug.length))}_${citySlug}`)
+  const suffix = () => String(Math.floor(10 + Math.random() * 90))
+  candidates.add(`${short}${suffix()}`)
+  candidates.add(`${short}_${suffix()}`)
+  candidates.add(`${short.slice(0, 17)}_ed`)
+  return [...candidates].filter((name) => name !== base && USERNAME_PATTERN.test(name))
+}
+
+export function usernameTakenMessage(suggestions: string[]): string {
+  const [a, b] = suggestions
+  if (a && b) return `Ce pseudo est déjà pris. Essaie ${a} ou ${b}.`
+  if (a) return `Ce pseudo est déjà pris. Essaie ${a}.`
+  return 'Ce pseudo est déjà pris. Essaie une variante.'
+}

@@ -1075,6 +1075,7 @@ begin
         jsonb_build_object(
           'id', a.id, 'target_type', a.target_type, 'target_id', a.target_id,
           'report_id', a.report_id, 'action', a.action, 'reason_category', a.reason_category,
+          'ground_type', a.ground_type, 'ground_reference', a.ground_reference, 'automated', a.automated,
           'statement', a.statement, 'suspended_until', a.suspended_until,
           'content_snapshot', a.content_snapshot, 'created_at', a.created_at
         ) order by a.created_at
@@ -1086,5 +1087,30 @@ begin
   into v_result;
 
   return v_result;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- RPC : modération
+-- -----------------------------------------------------------------------------
+
+-- Gel (legal_hold) des décisions demandées : lisible par les modérateurs uniquement (la
+-- colonne n'est pas accordée aux membres, pour ne pas révéler une procédure à la personne
+-- visée). Erreur : forbidden (membre non modérateur).
+create or replace function public.moderation_action_holds(action_ids uuid[])
+returns table (id uuid, legal_hold boolean)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is not null and not public.is_moderator() then
+    raise exception 'forbidden';
+  end if;
+  return query
+    select a.id, a.legal_hold
+    from public.moderation_actions a
+    where a.id = any (action_ids);
 end;
 $$;

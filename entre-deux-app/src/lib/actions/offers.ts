@@ -36,7 +36,6 @@ function optionalText(max: number, label: string, multiline = false) {
     })
     .refine((value) => value === null || value.length <= max, `${label} : ${max} caractères maximum.`)
     .refine(
-      // eslint-disable-next-line no-control-regex
       (value) => value === null || !(multiline ? /[\u0000-\u0008\u000b-\u001f\u007f]/ : /[\u0000-\u001f\u007f]/).test(value),
       `${label} : caractères non autorisés.`,
     )
@@ -53,8 +52,7 @@ function requiredText(max: number, label: string, missing: string, multiline = f
         .min(1, missing)
         .max(max, `${label} : ${max} caractères maximum.`)
         .refine(
-          // eslint-disable-next-line no-control-regex
-          (value) => !(multiline ? /[\u0000-\u0008\u000b-\u001f\u007f]/ : /[\u0000-\u001f\u007f]/).test(value),
+              (value) => !(multiline ? /[\u0000-\u0008\u000b-\u001f\u007f]/ : /[\u0000-\u001f\u007f]/).test(value),
           `${label} : caractères non autorisés.`,
         ),
     )

@@ -161,12 +161,12 @@ select tests.login('alice');
 do $$
 begin
   for i in 1..10 loop
-    insert into public.job_offers (contract, title) values ('cdd', 'Offre ' || i);
+    insert into public.job_offers (contract, title, company, city, description) values ('cdd', 'Offre ' || i, 'Entreprise test', 'Lyon', 'Description de l''offre');
   end loop;
 end;
 $$;
 select tests.throws(
-  $q$insert into public.job_offers (contract, title) values ('cdd', 'Offre 11')$q$,
+  $q$insert into public.job_offers (contract, title, company, city, description) values ('cdd', 'Offre 11', 'Entreprise test', 'Lyon', 'Description de l''offre')$q$,
   'rate_limited', 'offres : 11e de la journée refusée'
 );
 select tests.logout();

@@ -83,7 +83,8 @@ grant execute on function
   public.leave_conversation(uuid),
   public.mark_conversation_read(uuid),
   public.feed_page(timestamptz, integer, boolean, uuid),
-  public.export_my_data()
+  public.export_my_data(),
+  public.moderation_action_holds(uuid[])
 to authenticated;
 
 -- -----------------------------------------------------------------------------
@@ -443,9 +444,14 @@ create policy "notifications: suppression par le destinataire"
 -- propres signalements, ou de tous pour les modérateurs ; aucune modification.
 grant select (
   id, reporter_id, target_type, target_id, target_user_id, reason, details,
-  content_snapshot, status, resolved_at, resolution_note, created_at
+  content_snapshot, status, resolved_at, resolution_note,
+  authorities_notified_at, authorities_note, legal_hold, created_at
 ) on public.reports to authenticated;
 grant insert (reporter_id, target_type, target_id, reason, details) on public.reports to authenticated;
+-- Suivi légal (transmission aux autorités, gel) : colonnes modifiables par les modérateurs
+-- seulement (privilèges par colonne + politique). Le signaleur les voit sur ses propres
+-- signalements : n'écrire dans authorities_note qu'une référence courte.
+grant update (authorities_notified_at, authorities_note, legal_hold) on public.reports to authenticated;
 
 create policy "reports: lecture par le signaleur et les modérateurs"
   on public.reports for select to authenticated
@@ -454,6 +460,11 @@ create policy "reports: lecture par le signaleur et les modérateurs"
 create policy "reports: signalement par soi"
   on public.reports for insert to authenticated
   with check (reporter_id = (select auth.uid()));
+
+create policy "reports: suivi légal par les modérateurs"
+  on public.reports for update to authenticated
+  using ((select public.is_moderator()))
+  with check ((select public.is_moderator()));
 
 -- moderators : lecture de sa propre ligne (ou de toutes pour un modérateur) ; écriture
 -- uniquement en SQL / service_role.
@@ -468,12 +479,17 @@ create policy "moderators: lecture par soi et les modérateurs"
 -- Un classement sans suite (report_dismissed) n'est PAS montré à la personne visée :
 -- il ne restreint rien chez elle et révélerait l'existence (et, dans une conversation
 -- à deux, l'auteur) du signalement. Seul le signaleur en est informé (reports.status).
+-- legal_hold n'est PAS lisible par les membres (ne pas révéler une procédure à la
+-- personne visée) : les modérateurs le lisent avec moderation_action_holds(ids).
 grant select (
   id, target_type, target_id, target_user_id, report_id, action, reason_category,
-  statement, suspended_until, content_snapshot, created_at
+  ground_type, ground_reference, automated, statement, suspended_until, content_snapshot, created_at
 ) on public.moderation_actions to authenticated;
-grant insert (moderator_id, target_type, target_id, report_id, action, reason_category, statement, suspended_until)
-  on public.moderation_actions to authenticated;
+grant insert (
+  moderator_id, target_type, target_id, report_id, action, reason_category,
+  ground_type, ground_reference, automated, statement, suspended_until, legal_hold
+) on public.moderation_actions to authenticated;
+grant update (legal_hold) on public.moderation_actions to authenticated;
 
 create policy "moderation_actions: lecture par la cible et les modérateurs"
   on public.moderation_actions for select to authenticated
@@ -486,10 +502,20 @@ create policy "moderation_actions: décision prise par un modérateur"
   on public.moderation_actions for insert to authenticated
   with check (moderator_id = (select auth.uid()) and (select public.is_moderator()));
 
+create policy "moderation_actions: gel par les modérateurs"
+  on public.moderation_actions for update to authenticated
+  using ((select public.is_moderator()))
+  with check ((select public.is_moderator()));
+
 -- public_notices : aucune insertion par anon/authenticated (service_role uniquement) ;
 -- lecture et changement de statut par les modérateurs.
 grant select on public.public_notices to authenticated;
-grant update (status) on public.public_notices to authenticated;
+-- Traitement : statut + décision (obligatoire pour clore), accusés, autorités, gel.
+-- resolved_at et les horodatages d'envoi sont posés par le trigger.
+grant update (
+  status, decision_note, acknowledged_at, decision_notified_at,
+  authorities_notified_at, authorities_note, legal_hold
+) on public.public_notices to authenticated;
 
 create policy "public_notices: lecture par les modérateurs"
   on public.public_notices for select to authenticated

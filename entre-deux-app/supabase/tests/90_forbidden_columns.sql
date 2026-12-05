@@ -39,7 +39,8 @@ begin
                         'content_snapshot', 'status', 'resolved_by', 'resolved_at', 'resolution_note', 'created_at']),
       ('moderators', array['user_id', 'created_at']),
       ('moderation_actions', array['id', 'moderator_id', 'target_type', 'target_id', 'target_user_id', 'report_id',
-                                   'action', 'reason_category', 'statement', 'suspended_until', 'content_snapshot', 'created_at']),
+                                   'action', 'reason_category', 'ground_type', 'ground_reference', 'automated',
+                                   'statement', 'suspended_until', 'content_snapshot', 'created_at']),
       ('public_notices', array['id', 'reporter_name', 'reporter_email', 'target_url', 'reason', 'details',
                                'good_faith', 'resolved_at', 'created_at'])
     ) as t(tbl, cols)
@@ -71,11 +72,13 @@ begin
       ('messages', array['created_at']),
       ('notifications', array['user_id', 'actor_id', 'type', 'entity_id', 'read_at', 'created_at']),
       ('reports', array['id', 'target_user_id', 'content_snapshot', 'status', 'resolved_by', 'resolved_at',
-                        'resolution_note', 'created_at']),
+                        'resolution_note', 'authorities_notified_at', 'authorities_note', 'legal_hold', 'created_at']),
       ('moderators', array['user_id', 'created_at']),
       ('moderation_actions', array['id', 'target_user_id', 'content_snapshot', 'created_at']),
       ('public_notices', array['id', 'reporter_name', 'reporter_email', 'target_url', 'reason', 'details',
-                               'good_faith', 'status', 'resolved_at', 'created_at'])
+                               'good_faith', 'status', 'resolved_at', 'decision_note', 'acknowledged_at',
+                               'decision_notified_at', 'authorities_notified_at', 'authorities_note', 'legal_hold',
+                               'created_at'])
     ) as t(tbl, cols)
   loop
     foreach v_col in array r.cols loop
@@ -95,6 +98,10 @@ begin
     not has_column_privilege('authenticated', 'public.moderation_actions', 'moderator_id', 'SELECT'),
     'SELECT interdit : moderation_actions.moderator_id (identité du modérateur)'
   );
+  perform tests.ok(
+    not has_column_privilege('authenticated', 'public.moderation_actions', 'legal_hold', 'SELECT'),
+    'SELECT interdit : moderation_actions.legal_hold (ne pas révéler une procédure à la personne visée)'
+  );
   -- Aucune écriture des membres sur moderators / public_notices (hors statut).
   perform tests.ok(
     not has_table_privilege('authenticated', 'public.moderators', 'insert,update,delete'),
@@ -106,7 +113,7 @@ begin
   );
   perform tests.ok(
     not has_table_privilege('authenticated', 'public.moderation_actions', 'update,delete'),
-    'moderation_actions : journal en ajout seul (ni UPDATE ni DELETE)'
+    'moderation_actions : journal en ajout seul (ni UPDATE ni DELETE de la table ; seul legal_hold est modifiable)'
   );
 
   -- Aucun TRUNCATE / REFERENCES / TRIGGER pour les membres.

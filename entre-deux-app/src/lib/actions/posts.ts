@@ -186,7 +186,7 @@ export async function deletePost(postId: string): Promise<ActionResult> {
   if (!deleted || deleted.length === 0) return fail('Ce post n’existe plus, ou tu ne peux pas le supprimer.')
 
   await removeOwnFiles(user.id, (media ?? []).map((m) => m.path))
-  revalidatePath('/fil')
+  // Pas de revalidation : la liste retire la carte elle-même (pas de retour en haut du fil).
   return ok()
 }
 

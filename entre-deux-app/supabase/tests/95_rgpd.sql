@@ -19,7 +19,7 @@ values
 -- -----------------------------------------------------------------------------
 select tests.login('bob');
 insert into public.posts (body, category) values ('Post de bob', 'discut') returning id as p_bob \gset
-insert into public.job_offers (contract, title) values ('cdi', 'Offre de bob') returning id as o_bob \gset
+insert into public.job_offers (contract, title, company, city, description) values ('cdi', 'Offre de bob', 'Entreprise test', 'Lyon', 'Description de l''offre') returning id as o_bob \gset
 select tests.logout();
 
 select tests.login('alice');
@@ -27,7 +27,7 @@ insert into public.posts (body, category) values ('Post d''alice', 'tip') return
 insert into public.comments (post_id, body) values (:'p_bob', 'Commentaire d''alice');
 insert into public.post_likes (post_id) values (:'p_bob');
 insert into public.offer_interests (offer_id) values (:'o_bob');
-insert into public.job_offers (contract, title) values ('interim', 'Offre d''alice');
+insert into public.job_offers (contract, title, company, city, description) values ('interim', 'Offre d''alice', 'Entreprise test', 'Lyon', 'Description de l''offre');
 select public.create_community('commu-alice', 'Commu d''alice') as commu \gset
 select public.create_community('solo-alice', 'Toute seule') as solo \gset
 select public.create_group_chat('Groupe d''alice', array[tests.uid('bob'), tests.uid('carol')]) as grp \gset

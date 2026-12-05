@@ -131,8 +131,8 @@ select tests.rows(
 select tests.rows('select 1 from public.moderators', 0, 'un membre ne voit pas la liste des modérateurs');
 select tests.is(public.is_moderator(), false, 'is_moderator() = faux pour un membre');
 select tests.throws(
-  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, statement)
-           values ('post', %L, 'content_removed', 'spam', 'Je me fais justice')$q$, :'p_alice_pub'),
+  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement)
+           values ('post', %L, 'content_removed', 'spam', 'terms', 'Règles de la communauté', 'Je me fais justice')$q$, :'p_alice_pub'),
   '%row-level security%', 'un membre ne peut pas prendre de décision de modération'
 );
 select tests.logout();
@@ -164,33 +164,33 @@ select tests.affects(
   0, 'aucune suppression directe de contenu par un modérateur (passer par moderation_actions)'
 );
 select tests.throws(
-  format($q$insert into public.moderation_actions (moderator_id, target_type, target_id, action, reason_category, statement)
-           values (%L, 'post', %L, 'warning', 'spam', 'Usurpation')$q$, tests.uid('mod2'), :'p_alice'),
+  format($q$insert into public.moderation_actions (moderator_id, target_type, target_id, action, reason_category, ground_type, ground_reference, statement)
+           values (%L, 'post', %L, 'warning', 'spam', 'terms', 'Règles de la communauté', 'Usurpation')$q$, tests.uid('mod2'), :'p_alice'),
   '%row-level security%', 'impossible d''agir au nom d''un autre modérateur'
 );
 select tests.throws(
-  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, statement)
-           values ('post', %L, 'content_removed', 'haine', '   ')$q$, :'p_alice'),
+  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement)
+           values ('post', %L, 'content_removed', 'haine', 'illegal', 'Loi du 29 juillet 1881, art. 24', '   ')$q$, :'p_alice'),
   '%moderation_actions_statement_length%', 'un exposé des motifs est obligatoire'
 );
 select tests.throws(
-  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, statement)
-           values ('post', %L, 'content_removed', 'haine', 'x')$q$, gen_random_uuid()),
+  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement)
+           values ('post', %L, 'content_removed', 'haine', 'illegal', 'Loi du 29 juillet 1881, art. 24', 'x')$q$, gen_random_uuid()),
   'not_found', 'retrait d''un contenu inexistant : not_found'
 );
 select tests.throws(
-  format($q$insert into public.moderation_actions (target_type, target_id, report_id, action, reason_category, statement)
-           values ('post', %L, %L, 'content_removed', 'haine', 'x')$q$, :'p_alice', :'r_msg'),
+  format($q$insert into public.moderation_actions (target_type, target_id, report_id, action, reason_category, ground_type, ground_reference, statement)
+           values ('post', %L, %L, 'content_removed', 'haine', 'illegal', 'Loi du 29 juillet 1881, art. 24', 'x')$q$, :'p_alice', :'r_msg'),
   'invalid_report', 'le signalement lié doit viser le même contenu'
 );
 select tests.throws(
-  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, statement, content_snapshot)
-           values ('post', %L, 'warning', 'haine', 'x', '{}')$q$, :'p_alice'),
+  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement, content_snapshot)
+           values ('post', %L, 'warning', 'haine', 'illegal', 'Loi du 29 juillet 1881, art. 24', 'x', '{}')$q$, :'p_alice'),
   '%permission denied%', 'la copie du contenu d''une décision est faite par le serveur'
 );
 -- Retrait du post signalé.
-insert into public.moderation_actions (target_type, target_id, report_id, action, reason_category, statement)
-values ('post', :'p_alice', :'r_post', 'content_removed', 'haine',
+insert into public.moderation_actions (target_type, target_id, report_id, action, reason_category, ground_type, ground_reference, statement)
+values ('post', :'p_alice', :'r_post', 'content_removed', 'haine', 'illegal', 'Loi du 29 juillet 1881, art. 24',
         'Ton post a été retiré : il contient des propos haineux (règles de la communauté, art. 3).')
 returning id as a_remove \gset
 select tests.is(
@@ -207,8 +207,8 @@ select tests.throws(
   '%permission denied%', 'une décision ne peut pas être supprimée'
 );
 -- Classement sans suite du signalement du message.
-insert into public.moderation_actions (target_type, target_id, report_id, action, reason_category, statement)
-values ('message', :'m_alice', :'r_msg', 'report_dismissed', 'harcelement',
+insert into public.moderation_actions (target_type, target_id, report_id, action, reason_category, ground_type, ground_reference, statement)
+values ('message', :'m_alice', :'r_msg', 'report_dismissed', 'harcelement', 'terms', 'Règles de la communauté',
         'Après examen, ce message ne contrevient pas à nos règles.');
 select tests.is(
   (select status::text || ' | ' || resolution_note from public.reports where id = :'r_msg'),
@@ -216,8 +216,8 @@ select tests.is(
   'report_dismissed : signalement classé, motif communiqué au signaleur'
 );
 select tests.throws(
-  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, statement)
-           values ('message', %L, 'report_dismissed', 'harcelement', 'x')$q$, :'m_alice'),
+  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement)
+           values ('message', %L, 'report_dismissed', 'harcelement', 'terms', 'Règles de la communauté', 'x')$q$, :'m_alice'),
   'not_found', 'report_dismissed sans signalement ouvert : not_found'
 );
 select tests.logout();
@@ -237,18 +237,18 @@ select tests.throws(
   'forbidden', 'journal en ajout seul, même pour le service_role'
 );
 select tests.throws(
-  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, statement)
-           values ('profile', %L, 'warning', 'spam', 'x')$q$, tests.uid('alice')),
+  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement)
+           values ('profile', %L, 'warning', 'spam', 'terms', 'Règles de la communauté', 'x')$q$, tests.uid('alice')),
   'invalid_moderator', 'service_role : le modérateur doit être nommé'
 );
 select tests.throws(
-  format($q$insert into public.moderation_actions (moderator_id, target_type, target_id, action, reason_category, statement)
-           values (%L, 'profile', %L, 'warning', 'spam', 'x')$q$, tests.uid('carol'), tests.uid('dave')),
+  format($q$insert into public.moderation_actions (moderator_id, target_type, target_id, action, reason_category, ground_type, ground_reference, statement)
+           values (%L, 'profile', %L, 'warning', 'spam', 'terms', 'Règles de la communauté', 'x')$q$, tests.uid('carol'), tests.uid('dave')),
   'invalid_moderator', 'service_role : la personne nommée doit être modératrice'
 );
 select tests.lives(
-  format($q$insert into public.moderation_actions (moderator_id, target_type, target_id, action, reason_category, statement)
-           values (%L, 'profile', %L, 'warning', 'spam', 'Avertissement envoyé côté serveur.')$q$, tests.uid('mod'), tests.uid('dave')),
+  format($q$insert into public.moderation_actions (moderator_id, target_type, target_id, action, reason_category, ground_type, ground_reference, statement)
+           values (%L, 'profile', %L, 'warning', 'spam', 'terms', 'Règles de la communauté', 'Avertissement envoyé côté serveur.')$q$, tests.uid('mod'), tests.uid('dave')),
   'service_role : décision au nom d''un modérateur réel'
 );
 select tests.logout();
@@ -300,26 +300,128 @@ select tests.rows('select 1 from public.moderation_actions', 0, 'un tiers ne lit
 select tests.logout();
 
 -- -----------------------------------------------------------------------------
--- Suspension : plus aucune publication ; lecture, export, signalement, suppression OK
+-- Fondement (art. 17 DSA), gel et transmission aux autorités (art. 18 DSA)
 -- -----------------------------------------------------------------------------
 select tests.login('mod');
 select tests.throws(
   format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, statement)
-           values ('profile', %L, 'account_suspended', 'haine', 'x')$q$, tests.uid('alice')),
+           values ('profile', %L, 'warning', 'spam', 'x')$q$, tests.uid('alice')),
+  '%null value in column "ground_type"%', 'fondement obligatoire (ground_type)'
+);
+select tests.throws(
+  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement)
+           values ('profile', %L, 'warning', 'spam', 'terms', %L, 'x')$q$, tests.uid('alice'), 'CGU' || chr(10) || 'art. 3'),
+  '%moderation_actions_ground_reference%', 'référence du fondement sans caractère de contrôle'
+);
+select tests.throws(
+  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement)
+           values ('profile', %L, 'warning', 'spam', 'terms', %L, 'x')$q$, tests.uid('alice'), repeat('r', 301)),
+  '%moderation_actions_ground_reference%', 'référence du fondement limitée à 300 caractères'
+);
+select tests.throws(
+  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement)
+           values ('profile', %L, 'warning', 'spam', 'contrat', 'CGU', 'x')$q$, tests.uid('alice')),
+  '%invalid input value for enum moderation_ground_type%', 'type de fondement : illegal ou terms'
+);
+select tests.affects(
+  format('update public.moderation_actions set legal_hold = true where id = %L', :'a_remove'),
+  1, 'un modérateur gèle une décision'
+);
+select tests.throws(
+  format($q$update public.moderation_actions set statement = 'réécrit', legal_hold = false where id = %L$q$, :'a_remove'),
+  '%permission denied%', 'le gel ne permet pas de réécrire la décision'
+);
+select tests.is(
+  (select h.legal_hold from public.moderation_action_holds(array[:'a_remove'::uuid]) h), true,
+  'moderation_action_holds : le modérateur lit le gel'
+);
+select tests.affects(
+  format($q$update public.reports
+            set authorities_notified_at = now() + interval '2 days', authorities_note = 'PHAROS, réf. 2026-42', legal_hold = true
+            where id = %L$q$, :'r_post'),
+  1, 'un modérateur note la transmission aux autorités et gèle le signalement'
+);
+select tests.ok(
+  (select authorities_notified_at <= now() and legal_hold from public.reports where id = :'r_post'),
+  'transmission aux autorités jamais datée dans le futur'
+);
+select tests.throws(
+  format($q$update public.reports set status = 'dismissed' where id = %L$q$, :'r_post'),
+  '%permission denied%', 'le statut d''un signalement ne change que par une décision'
+);
+select tests.throws(
+  format($q$update public.reports set authorities_note = %L where id = %L$q$, 'note' || chr(9), :'r_post'),
+  '%reports_authorities_note_length%', 'note de transmission sans caractère de contrôle'
+);
+select tests.logout();
+
+select tests.login('alice');
+select tests.throws(
+  'select legal_hold from public.moderation_actions',
+  '%permission denied%', 'la personne visée ne voit pas le gel de sa décision'
+);
+select tests.affects(
+  format('update public.moderation_actions set legal_hold = false where id = %L', :'a_remove'),
+  0, 'la personne visée ne peut pas lever le gel'
+);
+select tests.throws(
+  format('select * from public.moderation_action_holds(array[%L]::uuid[])', :'a_remove'),
+  'forbidden', 'moderation_action_holds réservé aux modérateurs'
+);
+select tests.is(
+  (select ground_type::text || ' | ' || ground_reference || ' | ' || automated::text
+   from public.moderation_actions where id = :'a_remove'),
+  'illegal | Loi du 29 juillet 1881, art. 24 | false',
+  'la personne visée lit le fondement et l''absence d''outil automatisé'
+);
+select tests.logout();
+
+select tests.login('bob');
+select tests.is(
+  (select authorities_note from public.reports where id = :'r_post'), 'PHAROS, réf. 2026-42',
+  'le signaleur voit la transmission aux autorités de son signalement'
+);
+select tests.affects(
+  format('update public.reports set legal_hold = false where id = %L', :'r_post'),
+  0, 'le signaleur ne peut pas modifier le suivi légal'
+);
+select tests.logout();
+
+select tests.login('dave');
+select tests.lives(
+  format($q$insert into public.reports (target_type, target_id, reason) values ('profile', %L, 'moins_de_15_ans')$q$, tests.uid('carol')),
+  'nouveau motif de signalement : personne de moins de 15 ans'
+);
+select tests.logout();
+
+select tests.login_service();
+select tests.lives(
+  format('update public.moderation_actions set legal_hold = false where id = %L', :'a_remove'),
+  'service_role : levée du gel possible'
+);
+select tests.logout();
+
+-- -----------------------------------------------------------------------------
+-- Suspension : plus aucune publication ; lecture, export, signalement, suppression OK
+-- -----------------------------------------------------------------------------
+select tests.login('mod');
+select tests.throws(
+  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement)
+           values ('profile', %L, 'account_suspended', 'haine', 'illegal', 'Loi du 29 juillet 1881, art. 24', 'x')$q$, tests.uid('alice')),
   '%moderation_actions_suspension%', 'une suspension exige une date de fin'
 );
 select tests.throws(
-  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, statement, suspended_until)
-           values ('profile', %L, 'account_suspended', 'haine', 'x', now() - interval '1 day')$q$, tests.uid('alice')),
+  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement, suspended_until)
+           values ('profile', %L, 'account_suspended', 'haine', 'illegal', 'Loi du 29 juillet 1881, art. 24', 'x', now() - interval '1 day')$q$, tests.uid('alice')),
   'invalid_suspension', 'une suspension doit se terminer dans le futur'
 );
 select tests.throws(
-  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, statement, suspended_until)
-           values ('profile', %L, 'warning', 'haine', 'x', now() + interval '1 day')$q$, tests.uid('alice')),
+  format($q$insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement, suspended_until)
+           values ('profile', %L, 'warning', 'haine', 'illegal', 'Loi du 29 juillet 1881, art. 24', 'x', now() + interval '1 day')$q$, tests.uid('alice')),
   '%moderation_actions_suspension%', 'suspended_until réservé aux suspensions'
 );
-insert into public.moderation_actions (target_type, target_id, action, reason_category, statement, suspended_until)
-values ('profile', tests.uid('alice'), 'account_suspended', 'haine',
+insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement, suspended_until)
+values ('profile', tests.uid('alice'), 'account_suspended', 'haine', 'illegal', 'Loi du 29 juillet 1881, art. 24',
         'Compte suspendu 7 jours après plusieurs retraits.', now() + interval '7 days')
 returning id as a_suspend \gset
 select tests.logout();
@@ -348,7 +450,7 @@ select tests.throws(
   '%row-level security%', 'suspendu : message refusé'
 );
 select tests.throws(
-  $q$insert into public.job_offers (contract, title) values ('cdd', 'Offre')$q$,
+  $q$insert into public.job_offers (contract, title, company, city, description) values ('cdd', 'Offre', 'Entreprise test', 'Lyon', 'Description de l''offre')$q$,
   '%row-level security%', 'suspendu : offre refusée'
 );
 select tests.throws(
@@ -396,8 +498,8 @@ select tests.logout();
 
 -- Levée anticipée (recours accepté).
 select tests.login('mod');
-insert into public.moderation_actions (target_type, target_id, action, reason_category, statement)
-values ('profile', tests.uid('alice'), 'suspension_lifted', 'haine', 'Recours accepté : suspension levée.');
+insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement)
+values ('profile', tests.uid('alice'), 'suspension_lifted', 'haine', 'illegal', 'Loi du 29 juillet 1881, art. 24', 'Recours accepté : suspension levée.');
 select tests.logout();
 select tests.login('alice');
 select tests.is(public.is_active_user(), true, 'après levée : compte actif');
@@ -416,7 +518,7 @@ select tests.lives(
   'après levée : message possible'
 );
 select tests.lives(
-  $q$insert into public.job_offers (contract, title) values ('cdd', 'Offre')$q$,
+  $q$insert into public.job_offers (contract, title, company, city, description) values ('cdd', 'Offre', 'Entreprise test', 'Lyon', 'Description de l''offre')$q$,
   'après levée : offre possible'
 );
 select tests.lives(
@@ -442,8 +544,8 @@ select tests.logout();
 
 -- Un modérateur suspendu perd ses droits de modération.
 select tests.login('mod');
-insert into public.moderation_actions (target_type, target_id, action, reason_category, statement, suspended_until)
-values ('profile', tests.uid('mod2'), 'account_suspended', 'autre', 'Abus de modération.', now() + interval '1 day');
+insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement, suspended_until)
+values ('profile', tests.uid('mod2'), 'account_suspended', 'autre', 'terms', 'Règles de la communauté', 'Abus de modération.', now() + interval '1 day');
 select tests.logout();
 select tests.login('mod2');
 select tests.is(public.is_moderator(), false, 'un modérateur suspendu n''est plus modérateur');
@@ -458,10 +560,10 @@ update public.profiles set bio = 'Bio injurieuse', city = 'Paris' where id = aut
 select public.create_community('commu-de-carol', 'Commu de carol') as commu \gset
 select tests.logout();
 select tests.login('mod');
-insert into public.moderation_actions (target_type, target_id, action, reason_category, statement)
-values ('profile', tests.uid('carol'), 'content_removed', 'harcelement', 'Ta bio a été retirée.');
-insert into public.moderation_actions (target_type, target_id, action, reason_category, statement)
-values ('community', :'commu', 'content_removed', 'spam', 'Communauté retirée pour spam.');
+insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement)
+values ('profile', tests.uid('carol'), 'content_removed', 'harcelement', 'terms', 'Règles de la communauté', 'Ta bio a été retirée.');
+insert into public.moderation_actions (target_type, target_id, action, reason_category, ground_type, ground_reference, statement)
+values ('community', :'commu', 'content_removed', 'spam', 'terms', 'Règles de la communauté', 'Communauté retirée pour spam.');
 select tests.logout();
 select tests.ok(
   (select bio is null and city is null and avatar_path is null and display_name = username
@@ -493,51 +595,114 @@ select tests.throws(
 select tests.logout();
 
 select tests.login_service();
-insert into public.public_notices (reporter_name, reporter_email, target_url, reason, details, good_faith)
+insert into public.public_notices (reporter_name, reporter_email, target_url, reason, details, good_faith,
+                                   decision_note, acknowledged_at, legal_hold)
 values ('Camille Martin', 'camille@example.test', 'https://entre-deux.example/post/123', 'haine',
-        'Ce post appelle à la haine contre un groupe de personnes.', true)
+        'Ce post appelle à la haine contre un groupe de personnes.', true, 'forgé', now() - interval '1 day', true)
 returning id as notice \gset
+select tests.ok(
+  (select decision_note is null and acknowledged_at is null and not legal_hold and status = 'open'
+   from public.public_notices where id = :'notice'),
+  'notice : décision, accusé et gel remis à zéro à la création'
+);
 select tests.throws(
-  $q$insert into public.public_notices (target_url, reason, details, good_faith) values ('https://x', 'haine', 'y', false)$q$,
+  $q$insert into public.public_notices (reporter_name, reporter_email, target_url, reason, details, good_faith)
+     values ('Camille', 'camille@example.test', 'https://x', 'haine', 'y', false)$q$,
   '%public_notices_good_faith%', 'la déclaration de bonne foi est obligatoire'
 );
 select tests.throws(
-  $q$insert into public.public_notices (reporter_email, target_url, reason, details, good_faith) values ('pas-un-email', 'https://x', 'haine', 'y', true)$q$,
+  $q$insert into public.public_notices (reporter_name, reporter_email, target_url, reason, details, good_faith)
+     values ('Camille', 'pas-un-email', 'https://x', 'haine', 'y', true)$q$,
   '%public_notices_reporter_email_format%', 'e-mail invalide refusé'
+);
+select tests.throws(
+  $q$insert into public.public_notices (reporter_name, reporter_email, target_url, reason, details, good_faith)
+     values ('Camille', 'camille@example.test', 'https://x', 'spam', 'y', true)$q$,
+  '%invalid input value for enum notice_reason%', 'motif hors liste D3 refusé'
+);
+select tests.throws(
+  $q$insert into public.public_notices (target_url, reason, details, good_faith) values ('https://x', 'haine', 'y', true)$q$,
+  '%public_notices_contact_required%', 'nom et e-mail obligatoires (motif haine)'
+);
+select tests.throws(
+  $q$insert into public.public_notices (reporter_name, target_url, reason, details, good_faith)
+     values ('Camille', 'https://x', 'terrorisme', 'y', true)$q$,
+  '%public_notices_contact_required%', 'e-mail obligatoire (motif terrorisme)'
+);
+select tests.lives(
+  $q$insert into public.public_notices (target_url, reason, details, good_faith)
+     values ('https://entre-deux.example/post/9', 'abus_sexuel_mineur', 'Image pédocriminelle.', true)$q$,
+  'abus sexuel sur mineur : notice anonyme acceptée (art. 16 §2 c DSA)'
 );
 select tests.logout();
 
 select tests.login('carol');
 select tests.rows('select 1 from public.public_notices', 0, 'un membre ne lit pas les notices publiques');
 select tests.affects(
-  format($q$update public.public_notices set status = 'dismissed' where id = %L$q$, :'notice'),
+  format($q$update public.public_notices set status = 'dismissed', decision_note = 'x' where id = %L$q$, :'notice'),
   0, 'un membre ne peut pas traiter une notice'
 );
 select tests.logout();
 
 select tests.login('mod');
-select tests.rows('select 1 from public.public_notices', 1, 'un modérateur lit les notices publiques');
+select tests.rows('select 1 from public.public_notices', 2, 'un modérateur lit les notices publiques');
 select tests.throws(
   format($q$update public.public_notices set details = 'modifié' where id = %L$q$, :'notice'),
   '%permission denied%', 'le contenu d''une notice n''est pas modifiable'
 );
+select tests.throws(
+  format($q$update public.public_notices set resolved_at = now() - interval '1 year' where id = %L$q$, :'notice'),
+  '%permission denied%', 'resolved_at posé par le serveur uniquement'
+);
 select tests.affects(
-  format($q$update public.public_notices set status = 'actioned' where id = %L$q$, :'notice'),
-  1, 'un modérateur change le statut d''une notice'
+  format($q$update public.public_notices set acknowledged_at = now() - interval '3 days' where id = %L$q$, :'notice'),
+  1, 'accusé de réception enregistré'
 );
 select tests.ok(
-  (select resolved_at is not null from public.public_notices where id = :'notice'),
-  'resolved_at renseigné par le serveur'
+  (select acknowledged_at > now() - interval '1 minute' from public.public_notices where id = :'notice'),
+  'accusé de réception horodaté par le serveur (pas de date antérieure)'
+);
+update public.public_notices set acknowledged_at = null where id = :'notice';
+select tests.ok(
+  (select acknowledged_at is not null from public.public_notices where id = :'notice'),
+  'accusé de réception définitif une fois posé'
+);
+select tests.throws(
+  format($q$update public.public_notices set status = 'actioned' where id = %L$q$, :'notice'),
+  '%public_notices_decision_required%', 'clore une notice exige une décision motivée'
+);
+select tests.affects(
+  format($q$update public.public_notices
+            set status = 'actioned', decision_note = 'Contenu retiré : provocation à la haine (loi du 29 juillet 1881, art. 24).',
+                authorities_notified_at = now() + interval '1 day', authorities_note = 'PHAROS, réf. 2026-123',
+                legal_hold = true
+            where id = %L$q$, :'notice'),
+  1, 'un modérateur clôt la notice avec sa décision, la transmission aux autorités et un gel'
+);
+select tests.ok(
+  (select resolved_at is not null and authorities_notified_at <= now() and legal_hold
+   from public.public_notices where id = :'notice'),
+  'resolved_at posé par le serveur ; transmission jamais datée dans le futur'
+);
+select tests.affects(
+  format($q$update public.public_notices set decision_notified_at = now() where id = %L$q$, :'notice'),
+  1, 'notification de la décision enregistrée'
+);
+select tests.throws(
+  format($q$update public.public_notices set authorities_note = %L where id = %L$q$, repeat('n', 301), :'notice'),
+  '%public_notices_authorities_note_length%', 'note de transmission limitée à 300 caractères'
 );
 select tests.logout();
 
 -- Limite globale : 300 notices par 24 h, tous expéditeurs confondus.
-insert into public.public_notices (target_url, reason, details, good_faith)
-select 'https://entre-deux.example/post/' || i, 'spam', 'Notice ' || i, true
-from generate_series(1, 299) as i;
+insert into public.public_notices (reporter_name, reporter_email, target_url, reason, details, good_faith)
+select 'Expéditeur ' || i, 'notice' || i || '@example.test', 'https://entre-deux.example/post/' || i, 'arnaque',
+       'Notice ' || i, true
+from generate_series(1, 298) as i;
 select tests.login_service();
 select tests.throws(
-  $q$insert into public.public_notices (target_url, reason, details, good_faith) values ('https://x', 'spam', 'une de trop', true)$q$,
+  $q$insert into public.public_notices (reporter_name, reporter_email, target_url, reason, details, good_faith)
+     values ('Dernier', 'dernier@example.test', 'https://x', 'arnaque', 'une de trop', true)$q$,
   'rate_limited', 'notices publiques : 301e en 24 h refusée (rate_limited)'
 );
 select tests.logout();

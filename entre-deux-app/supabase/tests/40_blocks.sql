@@ -29,7 +29,7 @@ select tests.logout();
 
 select tests.login('alice');
 insert into public.posts (body, category) values ('Mon astuce du jour', 'tip') returning id as p_alice \gset
-insert into public.job_offers (contract, title) values ('cdd', 'CDD caissier·ère') returning id as o_alice \gset
+insert into public.job_offers (contract, title, company, city, description) values ('cdd', 'CDD caissier·ère', 'Entreprise test', 'Lyon', 'Description de l''offre') returning id as o_alice \gset
 insert into public.comments (post_id, body) values (:'p_carol', 'Essaie Randstad') returning id as c_alice \gset
 select public.join_community(:'community');
 select public.create_community('alice-prive', 'Le cercle d''alice', '', 'private') as alice_private \gset
@@ -42,7 +42,7 @@ select tests.login('bob');
 insert into public.posts (body, category) values ('Post public de bob', 'discut') returning id as p_bob_pub \gset
 insert into public.posts (body, category, visibility) values ('Post amis de bob', 'moral', 'friends')
   returning id as p_bob_fr \gset
-insert into public.job_offers (contract, title) values ('interim', 'Mission manutention') returning id as o_bob \gset
+insert into public.job_offers (contract, title, company, city, description) values ('interim', 'Mission manutention', 'Entreprise test', 'Lyon', 'Description de l''offre') returning id as o_bob \gset
 insert into public.comments (post_id, body) values (:'p_carol', 'Adecco aussi') returning id as c_bob \gset
 insert into public.post_likes (post_id) values (:'p_alice');
 select public.join_community(:'community');

@@ -40,7 +40,13 @@ create type public.notification_type as enum (
   'report_resolved'      -- entity_id = reports.id (décision sur mon signalement, art. 16 DSA)
 );
 create type public.report_target as enum ('post', 'comment', 'message', 'profile', 'offer', 'community');
-create type public.report_reason as enum ('spam', 'arnaque', 'harcelement', 'haine', 'contenu_choquant', 'autre');
+-- Motifs des signalements in-app (et catégories des décisions de modération).
+create type public.report_reason as enum (
+  'spam', 'arnaque', 'harcelement', 'haine', 'contenu_choquant',
+  'moins_de_15_ans',     -- personne de moins de 15 ans (docs/CONFORMITE.md D1)
+  'terrorisme', 'abus_sexuel_mineur', 'vie_privee', 'usurpation',
+  'autre'
+);
 create type public.report_status as enum ('open', 'actioned', 'dismissed');
 create type public.moderation_action_type as enum (
   'content_removed',     -- contenu retiré (supprimé ; profil : champs publics réinitialisés)
@@ -48,6 +54,13 @@ create type public.moderation_action_type as enum (
   'warning',             -- avertissement, sans autre effet
   'report_dismissed',    -- signalement(s) classé(s) sans suite
   'suspension_lifted'    -- levée anticipée d'une suspension (recours, art. 20 DSA)
+);
+-- Fondement d'une décision (art. 17 §3 d-e DSA) : contenu illicite ou règles d'Entre-Deux.
+create type public.moderation_ground_type as enum ('illegal', 'terms');
+-- Motifs du formulaire /signaler (art. 16 DSA), cf. docs/CONFORMITE.md D3.
+create type public.notice_reason as enum (
+  'terrorisme', 'abus_sexuel_mineur', 'haine', 'harcelement', 'arnaque', 'vie_privee',
+  'usurpation', 'produits_illicites', 'droit_auteur', 'moins_de_15_ans', 'autre'
 );
 
 -- -----------------------------------------------------------------------------
@@ -236,11 +249,12 @@ create table public.job_offers (
   author_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
   contract public.contract_type not null,
   title text not null,
-  company text,
-  city text,
+  -- Employeur, lieu et description obligatoires (code du travail L5331-3, L5332-2 : D2).
+  company text not null,
+  city text not null,
   salary text,
   url text,
-  description text,
+  description text not null,
   contact text,
   interest_count integer not null default 0,
   expires_at timestamptz not null default (now() + interval '30 days'),
@@ -248,13 +262,21 @@ create table public.job_offers (
   constraint job_offers_title_length check (
     char_length(btrim(title)) between 1 and 80 and char_length(title) <= 80 and title !~ '[[:cntrl:]]'
   ),
-  constraint job_offers_company_length check (company is null or char_length(company) <= 60),
-  constraint job_offers_city_length check (city is null or char_length(city) <= 50),
+  constraint job_offers_company_length check (
+    char_length(btrim(company)) between 1 and 60 and char_length(company) <= 60 and company !~ '[[:cntrl:]]'
+  ),
+  constraint job_offers_city_length check (
+    char_length(btrim(city)) between 1 and 50 and char_length(city) <= 50 and city !~ '[[:cntrl:]]'
+  ),
   constraint job_offers_salary_length check (salary is null or char_length(salary) <= 40),
   constraint job_offers_url_https check (
     url is null or (char_length(url) <= 500 and url ~ '^https://[^\s/?#@]+\.[^\s/?#@]+([/?#][^\s]*)?$')
   ),
-  constraint job_offers_description_length check (description is null or char_length(description) <= 800),
+  -- Retours à la ligne et tabulations permis ; aucun autre caractère de contrôle.
+  constraint job_offers_description_length check (
+    char_length(btrim(description, E' \t\r\n')) between 1 and 800 and char_length(description) <= 800
+    and description !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'
+  ),
   constraint job_offers_contact_length check (contact is null or char_length(contact) <= 120),
   constraint job_offers_expiry_window check (expires_at > created_at and expires_at <= created_at + interval '90 days'),
   constraint job_offers_interest_count_positive check (interest_count >= 0)
@@ -376,8 +398,16 @@ create table public.reports (
   resolved_by uuid references public.profiles (id) on delete set null,
   resolved_at timestamptz,
   resolution_note text,
+  -- Transmission aux autorités (art. 18 DSA, LCEN art. 6 : PHAROS, 17) et gel en cas de
+  -- procédure (conservation au-delà des durées normales) : renseignés par les modérateurs.
+  authorities_notified_at timestamptz,
+  authorities_note text,
+  legal_hold boolean not null default false,
   created_at timestamptz not null default now(),
   constraint reports_details_length check (details is null or char_length(details) <= 500),
+  constraint reports_authorities_note_length check (
+    authorities_note is null or (char_length(authorities_note) <= 300 and authorities_note !~ '[[:cntrl:]]')
+  ),
   constraint reports_resolution_note_length check (resolution_note is null or char_length(resolution_note) <= 2000),
   constraint reports_once_per_target unique (reporter_id, target_type, target_id)
 );
@@ -405,7 +435,19 @@ create table public.moderation_actions (
   suspended_until timestamptz,
   -- Copie du contenu visé au moment de la décision (rempli par trigger).
   content_snapshot jsonb,
+  -- Fondement (art. 17 §3 d-e DSA) : 'illegal' + texte de loi, ou 'terms' + article des
+  -- CGU / des règles de la communauté (ex. « Code pénal, art. 225-2 », « CGU, Règles de publication »).
+  ground_type public.moderation_ground_type not null,
+  ground_reference text not null,
+  -- Outil automatisé utilisé pour détecter ou décider (art. 17 §3 c DSA).
+  automated boolean not null default false,
+  -- Gel : conservation au-delà des durées normales (procédure en cours). Modérateurs seulement.
+  legal_hold boolean not null default false,
   created_at timestamptz not null default now(),
+  constraint moderation_actions_ground_reference check (
+    char_length(btrim(ground_reference)) between 1 and 300 and char_length(ground_reference) <= 300
+    and ground_reference !~ '[[:cntrl:]]'
+  ),
   constraint moderation_actions_statement_length check (char_length(btrim(statement)) between 1 and 2000 and char_length(statement) <= 2000),
   constraint moderation_actions_suspension check ((action = 'account_suspended') = (suspended_until is not null))
 );
@@ -418,17 +460,39 @@ create index moderation_actions_report_idx on public.moderation_actions (report_
 -- /signaler). Insertion uniquement côté serveur (service_role), limite globale de débit.
 create table public.public_notices (
   id uuid primary key default gen_random_uuid(),
-  -- Nom et e-mail facultatifs (art. 16 §2 c : exception pour certaines infractions).
+  -- Nom et e-mail obligatoires, sauf motif « abus sexuel sur mineur » (art. 16 §2 c DSA).
   reporter_name text,
   reporter_email text,
   target_url text not null,
-  reason text not null,
+  reason public.notice_reason not null,
   details text not null,
   -- Déclaration de bonne foi obligatoire (art. 16 §2 d).
   good_faith boolean not null,
   status public.report_status not null default 'open',
   resolved_at timestamptz,
+  -- Décision communiquée à l'auteur de la notice (art. 16 §5) : obligatoire pour clore.
+  decision_note text,
+  -- Accusé de réception et notification de la décision (posés par le serveur à l'envoi).
+  acknowledged_at timestamptz,
+  decision_notified_at timestamptz,
+  -- Transmission aux autorités et gel (modérateurs), comme pour reports.
+  authorities_notified_at timestamptz,
+  authorities_note text,
+  legal_hold boolean not null default false,
   created_at timestamptz not null default now(),
+  constraint public_notices_contact_required check (
+    reason = 'abus_sexuel_mineur' or (reporter_name is not null and reporter_email is not null)
+  ),
+  constraint public_notices_decision_note_length check (
+    decision_note is null or (
+      char_length(btrim(decision_note, E' \t\r\n')) between 1 and 2000 and char_length(decision_note) <= 2000
+      and decision_note !~ '[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]'
+    )
+  ),
+  constraint public_notices_decision_required check (status = 'open' or decision_note is not null),
+  constraint public_notices_authorities_note_length check (
+    authorities_note is null or (char_length(authorities_note) <= 300 and authorities_note !~ '[[:cntrl:]]')
+  ),
   constraint public_notices_reporter_name_length check (
     reporter_name is null
     or (char_length(btrim(reporter_name)) between 1 and 100 and char_length(reporter_name) <= 100 and reporter_name !~ '[[:cntrl:]]')
@@ -437,7 +501,6 @@ create table public.public_notices (
     reporter_email is null or (char_length(reporter_email) <= 254 and reporter_email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$')
   ),
   constraint public_notices_target_url_length check (char_length(btrim(target_url)) between 1 and 2000 and char_length(target_url) <= 2000),
-  constraint public_notices_reason_length check (char_length(btrim(reason)) between 1 and 100 and char_length(reason) <= 100),
   constraint public_notices_details_length check (char_length(btrim(details)) between 1 and 2000 and char_length(details) <= 2000),
   constraint public_notices_good_faith check (good_faith)
 );
