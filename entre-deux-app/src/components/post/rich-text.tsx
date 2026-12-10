@@ -11,7 +11,28 @@ import { cn } from '@/lib/cn'
 
 const URL_RE = /https:\/\/[^\s<>"'`]+/gi
 /** Ponctuation souvent collée à la fin d'un lien dans une phrase. */
-const TRAILING_RE = /[.,;:!?»)\]}'"…]+$/
+const TRAILING_CHARS = new Set(['.', ',', ';', ':', '!', '?', '»', ')', ']', '}', "'", '"', '…'])
+
+function count(text: string, char: string): number {
+  return text.split(char).length - 1
+}
+
+/**
+ * Retire la ponctuation finale caractère par caractère. Une « ) » est gardée tant qu'elle ferme
+ * une « ( » du lien (liens Wikipédia) : « …_(économie)). » donne « …_(économie) ».
+ * Même logique que src/features/posts/linkify.ts de l'appli iPhone.
+ */
+export function trimTrailing(candidate: string): string {
+  let end = candidate.length
+  while (end > 0) {
+    const char = candidate[end - 1]
+    if (!TRAILING_CHARS.has(char)) break
+    const head = candidate.slice(0, end)
+    if (char === ')' && count(head, ')') <= count(head, '(')) break
+    end -= 1
+  }
+  return candidate.slice(0, end)
+}
 
 type Part = { type: 'text'; value: string } | { type: 'link'; href: string; label: string }
 
@@ -31,14 +52,7 @@ export function splitLinks(text: string): Part[] {
   let last = 0
   for (const match of text.matchAll(URL_RE)) {
     const start = match.index ?? 0
-    let candidate = match[0]
-    // Garde les parenthèses équilibrées (ex. liens Wikipédia), retire la ponctuation finale.
-    const trailing = candidate.match(TRAILING_RE)?.[0] ?? ''
-    if (trailing) {
-      const opens = (candidate.match(/\(/g) ?? []).length
-      const closes = (candidate.match(/\)/g) ?? []).length
-      if (!(trailing === ')' && opens >= closes)) candidate = candidate.slice(0, candidate.length - trailing.length)
-    }
+    const candidate = trimTrailing(match[0])
     const href = safeHttpsUrl(candidate)
     if (!href) continue
     if (start > last) parts.push({ type: 'text', value: text.slice(last, start) })

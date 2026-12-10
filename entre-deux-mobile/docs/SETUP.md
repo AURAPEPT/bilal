@@ -189,7 +189,8 @@ publier.
   droit APNs), et iOS ne demande pas de texte d'autorisation pour ça : « No usage description is
   required » ([Notifications](https://docs.expo.dev/versions/latest/sdk/notifications/)). Les
   push (v2) demanderont une clé APNs et de passer cette option à `true`.
-- Règles de l'App Store visées, compte de démonstration, âge : `docs/ARCHITECTURE.md` § 5.
+- Compte de démonstration, notes pour la revue, questionnaire d'âge, App Privacy, chiffrement :
+  `docs/APP_STORE.md`. Règles de l'App Store visées : `docs/ARCHITECTURE.md` § 5.
 
 ## 9. Icône
 

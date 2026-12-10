@@ -17,8 +17,8 @@ function count(text: string, char: string): number {
 
 /**
  * Retire la ponctuation finale caractère par caractère. Une « ) » est gardée tant qu'elle ferme
- * une « ( » du lien (liens Wikipédia). Le site retire tout le bloc final d'un coup, et coupe donc
- * « …_(économie)). » en « …_(économie » : différence signalée dans le rapport MOBILE-FIL.
+ * une « ( » du lien (liens Wikipédia) : « …_(économie)). » donne « …_(économie) ». Le site
+ * (`trimTrailing` de rich-text.tsx) applique la même logique depuis le 10 décembre 2026.
  */
 function trimTrailing(candidate: string): string {
   let end = candidate.length
