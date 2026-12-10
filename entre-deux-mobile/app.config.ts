@@ -92,7 +92,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-router',
     'expo-apple-authentication',
     ...(googleUrlScheme
-      ? ([['@react-native-google-signin/google-signin', { iosUrlScheme: googleUrlScheme }]] as const)
+      ? [['@react-native-google-signin/google-signin', { iosUrlScheme: googleUrlScheme }] satisfies [string, unknown]]
       : []),
     ['expo-secure-store', { faceIDPermission: false }],
     [

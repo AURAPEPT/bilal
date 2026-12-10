@@ -19,6 +19,8 @@ import {
   isNetworkError,
 } from '@/shared/errors'
 import type { MediaBucket, MediaKind } from '@/shared/media-limits'
+import { getEnv } from './env'
+import { supabase } from './supabase'
 
 /** Codes d'erreur du contrat (§1) + erreurs côté appli (réseau, délai, réponse illisible). */
 export type ApiErrorCode =
@@ -214,11 +216,6 @@ let appClient: ApiClient | null = null
 
 function getAppClient(): ApiClient {
   if (!appClient) {
-    // Import différé : les tests de ce module n'ont pas à charger Supabase.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { supabase } = require('./supabase') as typeof import('./supabase')
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { getEnv } = require('./env') as typeof import('./env')
     appClient = createApiClient({
       baseUrl: getEnv().siteUrl,
       getAccessToken: async () => (await supabase.auth.getSession()).data.session?.access_token ?? null,
