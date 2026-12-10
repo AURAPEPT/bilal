@@ -19,9 +19,8 @@ import { humanizeError } from '@/shared/errors'
 import { Constants } from '@/shared/database.types'
 import { CONTRACT_LABELS, type ContractType } from '@/shared/labels'
 import type { OfferSort, OfferView } from '@/shared/offers/types'
-import { space, useTheme } from '@/theme'
+import { CONTRACT_COLOR, space, useTheme } from '@/theme'
 import { Button, Card, Chip, EmptyState, Skeleton, Text, TextField } from '@/ui'
-import { CONTRACT_COLOR } from '@/theme'
 import { useFavorites, type FavoriteOffer } from './favorites'
 import { useFavoriteOffers, useOffersList } from './hooks'
 import { SafetyNotice } from './Notices'
@@ -64,7 +63,7 @@ export function OffersSegment({ header }: { header: ReactElement }) {
       const offer = fetched.get(item.id)
       if (offer) {
         if (matchesFilters(offer, filters)) result.push({ kind: 'offer', offer })
-      } else if (favoriteQuery.isSuccess && matchesFilters({ ...item, title: item.title }, filters)) {
+      } else if (favoriteQuery.isSuccess && matchesFilters(item, filters)) {
         result.push({ kind: 'gone', favorite: item })
       }
     }
@@ -105,7 +104,7 @@ export function OffersSegment({ header }: { header: ReactElement }) {
       {header}
       <SafetyNotice />
       <Button label="Publier un bon plan" icon={Plus} variant="secondary" onPress={() => router.push('/taff/nouveau')} testID="offers-publish" />
-      <View role="search" style={styles.search}>
+      <View style={styles.search}>
         <TextField
           label="Poste ou entreprise"
           icon={Search}
@@ -237,7 +236,7 @@ export function OffersSegment({ header }: { header: ReactElement }) {
       renderItem={renderItem}
       ListHeaderComponent={listHeader}
       ListEmptyComponent={empty}
-      ListFooterComponent={footer}
+      ListFooterComponent={footer ?? undefined}
       ItemSeparatorComponent={Separator}
       onEndReached={() => {
         if (!favoritesOnly && list.hasNextPage && !list.isFetchingNextPage && !list.isFetchNextPageError) void list.fetchNextPage()

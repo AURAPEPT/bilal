@@ -65,8 +65,9 @@ type MemberRow = {
  * par, le reste (puis ordre alphabétique), comme `searchMembers` du site.
  */
 export function rankMembers(rows: readonly MemberRow[], query: string, limit: number = SEARCH_LIMITS.members): MemberResult[] {
-  const handle = query.replace(/^@+/, '').toLowerCase()
-  const lower = query.toLocaleLowerCase('fr')
+  const bare = query.replace(/^@+/, '')
+  const handle = bare.toLowerCase()
+  const lower = bare.toLocaleLowerCase('fr')
   const unique = new Map<string, MemberRow>()
   for (const row of rows) unique.set(row.id, row)
   const rank = (row: MemberRow) =>

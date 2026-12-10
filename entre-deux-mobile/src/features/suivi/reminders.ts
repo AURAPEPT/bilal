@@ -15,6 +15,7 @@
  * une notification reçue appli ouverte s'affiche quand même en bannière (même doc).
  */
 import * as Notifications from 'expo-notifications'
+import { IosAuthorizationStatus } from 'expo-notifications'
 import { Platform } from 'react-native'
 import { parseLocalDate, type LocalDate } from './dates'
 import { FOLLOW_UP_STATUSES, type ApplicationStatus } from './statuses'
@@ -49,7 +50,7 @@ export function reminderDate(app: Pick<ReminderTarget, 'status' | 'followUpOn' |
 export type ReminderPermission = 'granted' | 'undetermined' | 'denied' | 'unavailable'
 
 function isAllowed(settings: Notifications.NotificationPermissionsStatus): boolean {
-  return settings.granted || settings.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL
+  return settings.granted || settings.ios?.status === IosAuthorizationStatus.PROVISIONAL
 }
 
 /** État de l'autorisation, sans rien demander. */

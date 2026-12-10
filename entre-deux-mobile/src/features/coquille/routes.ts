@@ -45,6 +45,7 @@ export const MEMBER_ROUTES: readonly MemberRoute[] = [
 
   { name: 'taff/[id]', owner: 'MOBILE-TAFF', options: { title: 'Offre' } },
   { name: 'taff/nouveau', owner: 'MOBILE-TAFF', options: form('Publier une offre') },
+  { name: 'taff/candidature', owner: 'MOBILE-TAFF', options: form('Candidature') },
 
   { name: 'messages/[id]', owner: 'MOBILE-SOCIAL', options: { title: 'Conversation' } },
   { name: 'messages/nouveau', owner: 'MOBILE-SOCIAL', options: form('Nouveau message') },

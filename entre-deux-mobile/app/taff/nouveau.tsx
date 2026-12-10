@@ -1,11 +1,10 @@
 // Propriétaire : MOBILE-TAFF
 /**
- * Publier une offre (présentée en feuille modale, voir routes.ts).
- * Écran provisoire du socle. Déclaré dans src/features/coquille/routes.ts (garde de session).
+ * Publier une offre (présentée en feuille modale, voir routes.ts) : mêmes champs, règles et
+ * messages que le site. Déclaré dans src/features/coquille/routes.ts (garde de session).
  */
-import SquarePen from 'lucide-react-native/icons/square-pen'
-import { Placeholder } from '@/features/coquille/Placeholder'
+import { NewOfferForm } from '@/features/taff/NewOfferForm'
 
 export default function NewOffer() {
-  return <Placeholder owner="MOBILE-TAFF" title="Publier une offre" icon={SquarePen} heading="Le formulaire arrive bientôt" />
+  return <NewOfferForm />
 }
