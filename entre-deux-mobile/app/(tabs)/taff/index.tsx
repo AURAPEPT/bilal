@@ -1,24 +1,25 @@
 // Propriétaire : MOBILE-TAFF
 /**
  * Taff : trois segments (docs/FONCTIONNALITES.md §4) :
- * - Offres : liste, filtres (contrat, ville, mot), favoris (sur l'appareil), « Publier une offre »
- *   → /taff/nouveau, détail → /taff/[id] ;
- * - Mon suivi : candidatures gardées sur l'appareil (AsyncStorage), rappels locaux
- *   (expo-notifications, autorisation demandée au premier rappel, jamais au lancement) ;
- * - Outils : fiches pratiques (src/features/outils/content.ts), liens officiels datés.
+ * - Offres : liste paginée, recherche (poste, ville), contrats, tri, favoris (sur l'appareil),
+ *   « Publier un bon plan » → /taff/nouveau, détail → /taff/[id] ;
+ * - Mon suivi : candidatures gardées sur l'appareil, rappels locaux de relance ;
+ * - Outils : fiches pratiques, liste de contrôle, liens officiels datés.
  *
- * Écran provisoire du socle : garder <TabHeaderActions /> (cloche + Mon espace) et le premier
- * enfant défilant (grand titre qui se réduit). Modules déjà installés pour cet onglet :
- * expo-notifications, expo-haptics, expo-clipboard, expo-sharing.
+ * Paramètre facultatif `segment` (offres | suivi | outils) : ouvrir directement un segment,
+ * par exemple après « Je postule, je le suis ».
+ * Garde <TabHeaderActions /> (cloche + Mon espace) ; le premier enfant de chaque segment défile
+ * (grand titre qui se réduit).
  */
-import BriefcaseBusiness from 'lucide-react-native/icons/briefcase-business'
-import ClipboardList from 'lucide-react-native/icons/clipboard-list'
-import Wrench from 'lucide-react-native/icons/wrench'
+import { useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { TabHeaderActions } from '@/features/coquille/TabHeaderActions'
-import { EmptyState, Screen, SegmentedControl } from '@/ui'
+import { OutilsSegment } from '@/features/outils/OutilsSegment'
+import { SuiviSegment } from '@/features/suivi/SuiviSegment'
+import { OffersSegment } from '@/features/taff/OffersSegment'
+import { SegmentedControl } from '@/ui'
 
-type Segment = 'offres' | 'suivi' | 'outils'
+export type TaffSegment = 'offres' | 'suivi' | 'outils'
 
 const SEGMENTS = [
   { value: 'offres', label: 'Offres' },
@@ -26,34 +27,31 @@ const SEGMENTS = [
   { value: 'outils', label: 'Outils' },
 ] as const
 
-const CONTENT = {
-  offres: {
-    icon: BriefcaseBusiness,
-    title: 'Les offres arrivent bientôt',
-    message: 'Intérim, CDD, CDI, alternance, saisonnier : les offres partagées par les membres s’afficheront ici.',
-  },
-  suivi: {
-    icon: ClipboardList,
-    title: 'Ton suivi arrive bientôt',
-    message: 'Tu pourras suivre tes candidatures et programmer tes relances. Tout restera sur ton téléphone.',
-  },
-  outils: {
-    icon: Wrench,
-    title: 'Les outils arrivent bientôt',
-    message: 'CV, lettre, entretien, relance : des fiches courtes et des liens vers les sites officiels.',
-  },
-} as const
+function isSegment(value: unknown): value is TaffSegment {
+  return value === 'offres' || value === 'suivi' || value === 'outils'
+}
 
 export default function TaffTab() {
-  const [segment, setSegment] = useState<Segment>('offres')
-  const content = CONTENT[segment]
+  const params = useLocalSearchParams<{ segment?: string }>()
+  const requested = Array.isArray(params.segment) ? params.segment[0] : params.segment
+  const [segment, setSegment] = useState<TaffSegment>(isSegment(requested) ? requested : 'offres')
+  // Un nouveau paramètre (navigation vers /taff?segment=suivi) change le segment affiché.
+  const [lastRequested, setLastRequested] = useState(requested)
+  if (requested !== lastRequested) {
+    setLastRequested(requested)
+    if (isSegment(requested)) setSegment(requested)
+  }
+
+  const header = (
+    <SegmentedControl<TaffSegment> accessibilityLabel="Rubrique de Taff" options={SEGMENTS} value={segment} onChange={setSegment} testID="taff-segments" />
+  )
+
   return (
     <>
       <TabHeaderActions />
-      <Screen>
-        <SegmentedControl<Segment> accessibilityLabel="Rubrique de Taff" options={SEGMENTS} value={segment} onChange={setSegment} testID="taff-segments" />
-        <EmptyState icon={content.icon} title={content.title} message={content.message} testID="placeholder-MOBILE-TAFF" />
-      </Screen>
+      {segment === 'offres' ? <OffersSegment header={header} /> : null}
+      {segment === 'suivi' ? <SuiviSegment header={header} /> : null}
+      {segment === 'outils' ? <OutilsSegment header={header} /> : null}
     </>
   )
 }

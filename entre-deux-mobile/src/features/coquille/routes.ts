@@ -47,6 +47,8 @@ export const MEMBER_ROUTES: readonly MemberRoute[] = [
   { name: 'taff/nouveau', owner: 'MOBILE-TAFF', options: form('Publier une offre') },
 
   { name: 'messages/[id]', owner: 'MOBILE-SOCIAL', options: { title: 'Conversation' } },
+  { name: 'messages/nouveau', owner: 'MOBILE-SOCIAL', options: form('Nouveau message') },
+  { name: 'messages/infos', owner: 'MOBILE-SOCIAL', options: sheet('Infos du groupe', [0.75, 1]) },
   { name: 'groupes/[slug]', owner: 'MOBILE-SOCIAL', options: { title: 'Groupe' } },
   { name: 'groupes/nouveau', owner: 'MOBILE-SOCIAL', options: form('Créer un groupe') },
   { name: 'notifications', owner: 'MOBILE-SOCIAL', options: { title: 'Notifications' } },
