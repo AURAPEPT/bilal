@@ -68,14 +68,14 @@ export default function FriendsScreen() {
   const [busy, setBusy] = useState<string | null>(null)
   const [pulling, setPulling] = useState(false)
 
-  const received = requests.data?.received ?? []
-  const sent = requests.data?.sent ?? []
+  const received = requests.data?.received.length ?? 0
+  const sent = requests.data?.sent.length ?? 0
 
   const rows = useMemo<Row[]>(() => {
     if (tab === 'amis') return (friends.data ?? []).map((friend) => ({ kind: 'friend', friend }))
-    const list = tab === 'recues' ? received : sent
+    const list = (tab === 'recues' ? requests.data?.received : requests.data?.sent) ?? []
     return list.map((request) => ({ kind: 'request', request, incoming: tab === 'recues' }))
-  }, [friends.data, received, sent, tab])
+  }, [friends.data, requests.data, tab])
 
   const invalidate = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.friends.all })
@@ -256,8 +256,8 @@ export default function FriendsScreen() {
             onChange={setTab}
             options={[
               { value: 'amis', label: friends.data ? `Amis (${friends.data.length})` : 'Amis' },
-              { value: 'recues', label: received.length > 0 ? `Reçues (${received.length})` : 'Reçues' },
-              { value: 'envoyees', label: 'Envoyées' },
+              { value: 'recues', label: received > 0 ? `Reçues (${received})` : 'Reçues' },
+              { value: 'envoyees', label: sent > 0 ? `Envoyées (${sent})` : 'Envoyées' },
             ]}
           />
         </View>

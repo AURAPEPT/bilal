@@ -5,7 +5,7 @@ import { CHECKLIST_STORAGE_KEY, EMPTY_CHECKLIST, checklistStore, parseChecklist,
 import { INTERVIEW_CHECKLIST, OFFICIAL_LINKS, OFFICIAL_LINK_GROUPS, TOOL_SHEETS } from '../content'
 
 /** Domaines officiels autorisés (État, opérateurs publics, réseau des Missions locales). */
-const OFFICIAL_HOSTS = ['www.francetravail.fr', 'candidat.francetravail.fr', 'mes-aides.francetravail.fr', 'www.1jeune1solution.gouv.fr', 'www.unml.info']
+const OFFICIAL_HOSTS = ['www.francetravail.fr', 'candidat.francetravail.fr', 'mes-aides.francetravail.fr', 'www.1jeune1solution.gouv.fr', 'www.unml.info', 'www.service-public.fr']
 
 function allText(): string {
   const parts: string[] = []

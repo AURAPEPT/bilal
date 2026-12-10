@@ -88,38 +88,32 @@ export default function NewConversation() {
     [close, router],
   )
 
-  const startDirect = useCallback(
-    async (friend: ProfileSummary) => {
-      if (busyId) return
-      setBusyId(friend.id)
-      const result = await getOrCreateDirectConversation(friend.id, userId)
-      setBusyId(null)
-      if (!result.ok) {
-        toast.show({ message: result.error, tone: 'danger' })
-        return
+  const startDirect = async (friend: ProfileSummary) => {
+    if (busyId) return
+    setBusyId(friend.id)
+    const result = await getOrCreateDirectConversation(friend.id, userId)
+    setBusyId(null)
+    if (!result.ok) {
+      toast.show({ message: result.error, tone: 'danger' })
+      return
+    }
+    void queryClient.invalidateQueries({ queryKey: messageKeys.inbox() })
+    openConversation(result.conversationId)
+  }
+
+  const toggle = (friend: ProfileSummary) => {
+    setError(null)
+    setSelected((current) => {
+      if (current.includes(friend.id)) return current.filter((id) => id !== friend.id)
+      if (current.length >= remaining) {
+        setError(mode === 'ajout' ? `Tu peux ajouter ${remaining} personne${remaining > 1 ? 's' : ''} au plus.` : `${GROUP_CHAT_MAX_OTHERS} ami·es au plus.`)
+        return current
       }
-      void queryClient.invalidateQueries({ queryKey: messageKeys.inbox() })
-      openConversation(result.conversationId)
-    },
-    [busyId, openConversation, queryClient, toast, userId],
-  )
+      return [...current, friend.id]
+    })
+  }
 
-  const toggle = useCallback(
-    (friend: ProfileSummary) => {
-      setError(null)
-      setSelected((current) => {
-        if (current.includes(friend.id)) return current.filter((id) => id !== friend.id)
-        if (current.length >= remaining) {
-          setError(mode === 'ajout' ? `Tu peux ajouter ${remaining} personne${remaining > 1 ? 's' : ''} au plus.` : `${GROUP_CHAT_MAX_OTHERS} ami·es au plus.`)
-          return current
-        }
-        return [...current, friend.id]
-      })
-    },
-    [mode, remaining],
-  )
-
-  const submit = useCallback(async () => {
+  const submit = async () => {
     if (submitting) return
     if (mode === 'groupe' && selected.length < GROUP_CHAT_MIN_OTHERS) {
       setError(`Choisis au moins ${GROUP_CHAT_MIN_OTHERS} ami·es pour créer un groupe.`)
@@ -158,17 +152,14 @@ export default function NewConversation() {
     } finally {
       setSubmitting(false)
     }
-  }, [close, conversationId, mode, openConversation, queryClient, selected, submitting, title, toast, userId])
+  }
 
-  const renderItem = useCallback<ListRenderItem<ProfileSummary>>(
-    ({ item }) =>
-      mode === 'message' ? (
-        <FriendRow friend={item} onPress={startDirect} busy={busyId === item.id} disabled={busyId !== null && busyId !== item.id} hint="Ouvre la conversation." />
-      ) : (
-        <FriendRow friend={item} onPress={toggle} checked={selected.includes(item.id)} />
-      ),
-    [busyId, mode, selected, startDirect, toggle],
-  )
+  const renderItem: ListRenderItem<ProfileSummary> = ({ item }) =>
+    mode === 'message' ? (
+      <FriendRow friend={item} onPress={startDirect} busy={busyId === item.id} disabled={busyId !== null && busyId !== item.id} hint="Ouvre la conversation." />
+    ) : (
+      <FriendRow friend={item} onPress={toggle} checked={selected.includes(item.id)} />
+    )
 
   const loading = friends.isPending || (mode === 'ajout' && conversation.isPending)
   const loadError = friends.isError ? friends.error : mode === 'ajout' && conversation.isError ? conversation.error : null

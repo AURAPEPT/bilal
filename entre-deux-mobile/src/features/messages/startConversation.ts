@@ -12,7 +12,7 @@
  */
 import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useAuth } from '@/lib/auth'
 import { queryKeys } from '@/lib/query'
 import { supabase } from '@/lib/supabase'
@@ -45,6 +45,9 @@ export type StartConversation = ((otherUserId: string) => Promise<boolean>) & {
   pending: boolean
 }
 
+/** Verrou contre le double appui (une seule ouverture de conversation à la fois dans l'appli). */
+const startLock = { busy: false }
+
 /**
  * Renvoie une fonction `start(otherUserId)` : ouvre la conversation privée et renvoie `true`,
  * ou affiche l'erreur et renvoie `false`. Ignore les appuis répétés pendant l'appel.
@@ -55,13 +58,12 @@ export function useStartConversation(): StartConversation {
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const myId = user?.id ?? null
-  const inFlight = useRef(false)
   const [pending, setPending] = useState(false)
 
   const start = useCallback(
     async (otherUserId: string): Promise<boolean> => {
-      if (inFlight.current) return false
-      inFlight.current = true
+      if (startLock.busy) return false
+      startLock.busy = true
       setPending(true)
       try {
         const result = await getOrCreateDirectConversation(otherUserId, myId)
@@ -73,7 +75,7 @@ export function useStartConversation(): StartConversation {
         router.push({ pathname: '/messages/[id]', params: { id: result.conversationId } })
         return true
       } finally {
-        inFlight.current = false
+        startLock.busy = false
         setPending(false)
       }
     },

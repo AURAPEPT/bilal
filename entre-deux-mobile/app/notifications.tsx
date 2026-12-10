@@ -139,16 +139,23 @@ export default function NotificationsScreen() {
     return out
   }, [query.data])
 
-  // Non lues reçues du serveur → surlignées, puis tout est marqué comme lu (pastille à 0).
+  // Non lues reçues du serveur → surlignées (ajustement pendant le rendu, à chaque nouvelle liste).
+  const [seenItems, setSeenItems] = useState<NotificationView[] | null>(null)
+  if (seenItems !== items) {
+    setSeenItems(items)
+    const fresh = items.filter((item) => item.unread && !highlight.has(item.id))
+    if (fresh.length > 0) {
+      const next = new Set(highlight)
+      for (const item of fresh) next.add(item.id)
+      setHighlight(next)
+    }
+  }
+
+  // Puis tout est marqué comme lu côté serveur (pastille à 0).
   const markedFor = useRef<string | null>(null)
   useEffect(() => {
     const unread = items.filter((item) => item.unread)
     if (unread.length === 0) return
-    setHighlight((current) => {
-      const next = new Set(current)
-      for (const item of unread) next.add(item.id)
-      return next
-    })
     const marker = unread.map((item) => item.id).join(',')
     if (markedFor.current === marker) return
     markedFor.current = marker

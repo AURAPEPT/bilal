@@ -114,6 +114,14 @@ export const OFFICIAL_LINK_GROUPS: readonly OfficialLinkGroup[] = [
         source: '1jeune1solution (Gouvernement)',
         verifiedAt: VERIFIED_ON,
       },
+      {
+        id: 'service-public-travail',
+        title: 'Tes droits au travail',
+        description: 'Les fiches officielles sur le recrutement, le contrat, le salaire, les congés, la formation et le départ d’un emploi.',
+        url: 'https://www.service-public.fr/particuliers/vosdroits/N19806',
+        source: 'Service Public (Direction de l’information légale et administrative)',
+        verifiedAt: VERIFIED_ON,
+      },
     ],
   },
 ]
