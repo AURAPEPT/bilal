@@ -14,4 +14,9 @@ module.exports = defineConfig([
       globals: { process: 'readonly', Buffer: 'readonly', console: 'readonly', __dirname: 'readonly', require: 'readonly', module: 'writable', jest: 'readonly' },
     },
   },
+  {
+    // Les fabriques de `jest.mock` doivent utiliser require() (elles sont remontées avant les imports).
+    files: ['jest.setup.ts', '**/__tests__/**'],
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
 ])

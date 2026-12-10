@@ -1,3 +1,4 @@
+import { describe, expect, it } from '@jest/globals'
 import { readEnv, type EnvSource } from '../env'
 
 const valid: EnvSource = {

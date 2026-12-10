@@ -1,3 +1,4 @@
+import { describe, expect, it, jest } from '@jest/globals'
 import { ApiError, TIMEOUT_MESSAGE, createApiClient, type ApiClientDeps } from '../api'
 
 // Le client de l'appli (session Supabase) n'est pas utilisé ici : on teste le transport seul.

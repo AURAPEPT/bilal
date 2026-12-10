@@ -1,3 +1,4 @@
+import { describe, expect, it } from '@jest/globals'
 import { gateHref, resolveGate, type ProfileState } from '../gate'
 import type { MyProfile } from '../profile'
 

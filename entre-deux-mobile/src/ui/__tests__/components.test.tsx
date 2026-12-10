@@ -1,11 +1,13 @@
+import { describe, expect, it, jest } from '@jest/globals'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
 import { useState, type ReactElement } from 'react'
 import { ThemeProvider } from '@/theme'
 import { Button, Checkbox, IconButton, SegmentedControl, countLabel, initialsOf } from '@/ui'
 import Bell from 'lucide-react-native/icons/bell'
 
+// RNTL 14 : render, fireEvent et act sont asynchrones (rendu asynchrone de React 19).
 async function renderWithTheme(ui: ReactElement) {
-  const result = render(<ThemeProvider>{ui}</ThemeProvider>)
+  const result = await render(<ThemeProvider>{ui}</ThemeProvider>)
   // Le ThemeProvider lit la préférence enregistrée (AsyncStorage simulé) : on attend la fin.
   await act(async () => {})
   return result
@@ -16,7 +18,7 @@ describe('Button', () => {
     const onPress = jest.fn()
     await renderWithTheme(<Button label="C’est parti" onPress={onPress} />)
     const button = screen.getByRole('button', { name: 'C’est parti' })
-    fireEvent.press(button)
+    await fireEvent.press(button)
     expect(onPress).toHaveBeenCalledTimes(1)
   })
 
@@ -26,7 +28,7 @@ describe('Button', () => {
     const button = screen.getByRole('button', { name: 'Envoi…' })
     expect(button).toBeBusy()
     expect(button).toBeDisabled()
-    fireEvent.press(button)
+    await fireEvent.press(button)
     expect(onPress).not.toHaveBeenCalled()
   })
 })
@@ -41,7 +43,7 @@ describe('Checkbox', () => {
     await renderWithTheme(<Consent />)
     const box = screen.getByRole('checkbox', { name: 'J’ai 15 ans ou plus.' })
     expect(box).not.toBeChecked()
-    fireEvent.press(box)
+    await fireEvent.press(box)
     expect(screen.getByRole('checkbox', { name: 'J’ai 15 ans ou plus.' })).toBeChecked()
   })
 })
@@ -68,7 +70,7 @@ describe('SegmentedControl', () => {
       />,
     )
     expect(screen.getByRole('radio', { name: 'Auto' })).toBeChecked()
-    fireEvent.press(screen.getByRole('radio', { name: 'Sombre' }))
+    await fireEvent.press(screen.getByRole('radio', { name: 'Sombre' }))
     expect(onChange).toHaveBeenCalledWith('dark')
   })
 })

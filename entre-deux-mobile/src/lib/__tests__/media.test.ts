@@ -1,3 +1,4 @@
+import { describe, expect, it, jest } from '@jest/globals'
 import { MEDIA_LIMITS } from '@/shared/media-limits'
 import {
   MEDIA_PATH_PATTERN,

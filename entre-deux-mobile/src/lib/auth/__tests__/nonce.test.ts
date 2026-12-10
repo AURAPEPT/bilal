@@ -1,3 +1,5 @@
+/// <reference types="node" />
+import { describe, expect, it, jest } from '@jest/globals'
 import { createHash } from 'node:crypto'
 import { createAppleNonce, sha256Hex } from '../nonce'
 

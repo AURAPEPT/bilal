@@ -1,3 +1,5 @@
+/// <reference types="node" />
+import { describe, expect, it } from '@jest/globals'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { MEMBER_ROUTES, TAB_NAMES } from '../routes'

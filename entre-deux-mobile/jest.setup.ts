@@ -2,6 +2,8 @@
  * Préparation commune des tests : variables publiques factices (aucun secret), stockage local
  * en mémoire, module Google simulé.
  */
+/// <reference types="node" />
+import { jest } from '@jest/globals'
 process.env.EXPO_PUBLIC_SUPABASE_URL = 'https://projet-test.supabase.co'
 process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = 'cle-anon-de-test'
 process.env.EXPO_PUBLIC_SITE_URL = 'https://entre-deux.test'
