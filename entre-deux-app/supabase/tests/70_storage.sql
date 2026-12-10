@@ -93,6 +93,9 @@ select tests.lives(
          'post-media', :'alice_post_img', 'post-media', :'alice_orphan_vid', 'message-media', :'alice_msg_img'),
   'post-media et message-media : envoi dans son dossier'
 );
+-- Vérifiés par le serveur (registre des médias, migration 8) avant d'être rattachés.
+select tests.verify_media('post-media', :'alice_post_img');
+select tests.verify_media('message-media', :'alice_msg_img');
 -- Le fichier image est rattaché à un post « friends » ; la vidéo n'est rattachée à rien.
 insert into public.posts (body, category, visibility) values ('Ma tenue pour l''entretien', 'moral', 'friends')
   returning id as p_friends \gset

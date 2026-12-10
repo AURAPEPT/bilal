@@ -153,6 +153,15 @@ try {
   process.exit(2)
 }
 
+// Révocation « Se connecter avec Apple » à la suppression d'un compte (appli iPhone,
+// src/lib/account/apple.ts) : facultative, mais une configuration partielle la désactive sans
+// bruit. Avertissement seulement (variables lues dans l'environnement du script).
+const APPLE_VARS = ['APPLE_TEAM_ID', 'APPLE_KEY_ID', 'APPLE_PRIVATE_KEY', 'APPLE_CLIENT_IDS']
+const appleMissing = APPLE_VARS.filter((name) => (process.env[name] ?? '').trim() === '')
+if (appleMissing.length > 0 && appleMissing.length < APPLE_VARS.length) {
+  console.warn(`⚠ Révocation Apple désactivée : ${appleMissing.join(', ')} manque(nt) (les quatre variables sont nécessaires).`)
+}
+
 if (missing.length === 0) {
   console.log(`✓ ${shownFile} : aucune valeur « ${MARKER} ».`)
   console.log('  Pensez aussi à la liste « Avant la mise en ligne » de docs/CONFORMITE.md.')

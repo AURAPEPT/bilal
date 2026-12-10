@@ -21,6 +21,9 @@ values
 
 select tests.uid('alice') || '/' || gen_random_uuid() || '.jpg' as alice_img \gset
 select tests.uid('bob') || '/' || gen_random_uuid() || '.jpg' as bob_img \gset
+-- Fichiers vérifiés par le serveur (registre des médias, migration 8).
+select tests.verify_media('message-media', :'alice_img');
+select tests.verify_media('message-media', :'bob_img');
 
 -- -----------------------------------------------------------------------------
 -- Conversations 1:1

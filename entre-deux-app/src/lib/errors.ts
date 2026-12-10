@@ -32,6 +32,7 @@ export const APP_ERROR_CODES = [
   'invalid_suspension',
   'invalid_moderator',
   'rate_limited',
+  'content_filtered',
 ] as const
 
 export type AppErrorCode = (typeof APP_ERROR_CODES)[number]
@@ -60,11 +61,14 @@ export const APP_ERROR_MESSAGES: Record<AppErrorCode, string> = {
   already_requested: 'Ta demande est déjà envoyée : il ne reste plus qu’à attendre sa réponse.',
   request_pending: 'Cette personne t’a déjà envoyé une demande : va dans tes demandes pour l’accepter.',
   forbidden: 'Tu n’as pas les droits pour faire ça.',
-  invalid_media: 'Médias refusés : jusqu’à 4 photos, ou une seule vidéo sans photo.',
+  invalid_media:
+    'Ce fichier n’a pas pu être ajouté. Renvoie-le (jusqu’à 4 photos, ou une seule vidéo sans photo).',
   invalid_report: 'Ce signalement n’est pas valide ou a déjà été traité.',
   invalid_suspension: 'Date de suspension invalide : choisis une date dans le futur.',
   invalid_moderator: 'Cette action est réservée à l’équipe de modération.',
   rate_limited: 'Doucement ! Tu vas un peu vite. Réessaie dans une minute.',
+  // Filtre automatique (migration 8, règles de la communauté) : neutre, sans citer le terme.
+  content_filtered: 'Ton texte contient un terme refusé par nos règles. Reformule-le.',
 }
 
 const APP_CODES = new Set<string>(APP_ERROR_CODES)

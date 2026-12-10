@@ -1,0 +1,38 @@
+{
+  "cli": {
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "base": {
+      "ios": {
+        "image": "sdk-58"
+      }
+    },
+    "development": {
+      "extends": "base",
+      "developmentClient": true,
+      "distribution": "internal",
+      "environment": "development"
+    },
+    "preview": {
+      "extends": "base",
+      "distribution": "internal",
+      "environment": "preview"
+    },
+    "production": {
+      "extends": "base",
+      "distribution": "store",
+      "environment": "production",
+      "autoIncrement": true
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "appleId": "REMPLACER-par-ton-identifiant-apple@exemple.fr",
+        "ascAppId": "REMPLACER-par-l-identifiant-Apple-de-l-appli-dans-App-Store-Connect",
+        "appleTeamId": "REMPLACER-par-ton-Team-ID"
+      }
+    }
+  }
+}

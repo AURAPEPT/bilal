@@ -29,26 +29,46 @@ const parisDayFormat = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit',
 })
 
-async function recordNow(userId: string): Promise<void> {
+export type ActivityOutcome = 'recorded' | 'already' | 'unavailable' | 'failed'
+
+/**
+ * Enregistre tout de suite l'activité du jour (au plus une fois par jour et par instance).
+ * Utilisé après la réponse par les pages du site (ci-dessous) et directement par
+ * POST /api/v1/activity (appli iPhone), qui n'a pas besoin de after(). Ne lève jamais.
+ */
+export async function recordMemberActivityNow(userId: string): Promise<ActivityOutcome> {
   const day = parisDayFormat.format(new Date())
   if (day !== currentDay) {
     currentDay = day
     recordedToday.clear()
   }
-  if (recordedToday.has(userId)) return
+  if (recordedToday.has(userId)) return 'already'
   if (recordedToday.size >= MAX_TRACKED_MEMBERS) recordedToday.clear()
   recordedToday.add(userId)
 
+  let admin: ReturnType<typeof createAdminClient>
   try {
-    const { error } = await createAdminClient().rpc('record_member_activity', { p_user_id: userId })
-    if (error) throw error
+    admin = createAdminClient()
   } catch {
-    recordedToday.delete(userId)
-    if (!warned) {
-      warned = true
-      console.warn('[activité] enregistrement impossible (SUPABASE_SERVICE_ROLE_KEY ou base indisponible).')
-    }
+    return giveUp(userId, 'unavailable')
   }
+  try {
+    const { error } = await admin.rpc('record_member_activity', { p_user_id: userId })
+    if (error) throw error
+    return 'recorded'
+  } catch {
+    return giveUp(userId, 'failed')
+  }
+}
+
+/** Échec : on pourra réessayer plus tard dans la journée (journalisé une fois, sans identifiant). */
+function giveUp(userId: string, outcome: 'unavailable' | 'failed'): ActivityOutcome {
+  recordedToday.delete(userId)
+  if (!warned) {
+    warned = true
+    console.warn('[activité] enregistrement impossible (SUPABASE_SERVICE_ROLE_KEY ou base indisponible).')
+  }
+  return outcome
 }
 
 /**
@@ -56,5 +76,7 @@ async function recordNow(userId: string): Promise<void> {
  * plusieurs requireProfile() dans le même rendu ne programment qu'un seul appel.
  */
 export const recordMemberActivity = cache((userId: string): void => {
-  after(() => recordNow(userId))
+  after(async () => {
+    await recordMemberActivityNow(userId)
+  })
 })

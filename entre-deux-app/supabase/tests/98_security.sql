@@ -3,7 +3,7 @@
 --   - fichiers figés comme preuves de modération : non supprimables par leur propriétaire ;
 --   - avatars : on ne liste que son propre dossier ;
 --   - profils : date de suspension, CGU et attestation d'âge lisibles par soi seulement ;
---   - avatar d'une communauté : fichier existant, envoyé par la personne qui le pose ;
+--   - avatar d'une communauté : fichier vérifié (registre), envoyé par la personne qui le pose ;
 --   - formulaire public /signaler : usage unique du formulaire, limites par e-mail et par
 --     empreinte de connexion, empreinte jamais conservée avec la notice.
 -- =============================================================================
@@ -24,12 +24,14 @@ select tests.uid('bob') || '/' || gen_random_uuid() || '.webp' as bob_avatar \gs
 -- -----------------------------------------------------------------------------
 select tests.login('alice');
 insert into storage.objects (bucket_id, name) values ('post-media', :'evid_img'), ('post-media', :'free_img');
+select tests.verify_media('post-media', :'evid_img');
 insert into public.posts (body, category) values ('Post signalé avec photo', 'tip') returning id as p_alice \gset
 insert into public.post_media (post_id, path, kind) values (:'p_alice', :'evid_img', 'image');
 select tests.logout();
 
 select tests.login('bob');
 insert into storage.objects (bucket_id, name) values ('avatars', :'bob_avatar');
+select tests.verify_media('avatars', :'bob_avatar');
 insert into public.reports (target_type, target_id, reason) values ('post', :'p_alice', 'haine');
 select tests.is(
   public.is_own_media_evidence(:'evid_img'), null::boolean,
@@ -63,6 +65,7 @@ select tests.logout();
 -- -----------------------------------------------------------------------------
 select tests.login('alice');
 insert into storage.objects (bucket_id, name) values ('avatars', :'alice_avatar');
+select tests.verify_media('avatars', :'alice_avatar');
 select tests.rows(format('select 1 from storage.objects where name = %L', :'alice_avatar'), 1, 'avatars : on voit son propre fichier');
 select tests.rows(format('select 1 from storage.objects where name = %L', :'bob_avatar'), 0, 'avatars : on ne liste pas le dossier d''un autre');
 

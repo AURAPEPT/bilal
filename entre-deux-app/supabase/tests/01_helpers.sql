@@ -7,6 +7,9 @@
 --                                         (role authenticated + request.jwt.claims) ;
 --   tests.login_anon() / tests.login_service() / tests.logout() ;
 --   tests.make_moderator(nom)           : ajoute un modérateur (superutilisateur) ;
+--   tests.verify_media(bucket, chemin)  : crée le fichier dans storage.objects s'il manque
+--                                         et l'inscrit au registre des médias vérifiés
+--                                         (comme le fait le serveur après vérification) ;
 --   tests.ok / tests.is / tests.throws / tests.lives / tests.rows / tests.affects :
 --     assertions ; un échec lève une exception (« ÉCHEC : … ») qui arrête tout.
 -- Chaque assertion réussie affiche « ok - <description> ».
@@ -128,6 +131,47 @@ language plpgsql
 as $$
 begin
   delete from private.rate_limit_events;
+end;
+$$;
+
+-- Inscrit un fichier au registre des médias vérifiés (private.verified_media), comme le
+-- serveur après lecture de son contenu (src/lib/media/verify.ts). Crée la ligne
+-- storage.objects si elle manque. Type et MIME déduits de l'extension. Utilisable
+-- connecté comme membre (security definer). Renvoie le chemin.
+create or replace function tests.verify_media(p_bucket text, p_name text)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ext text := lower(substring(p_name from '\.([a-z0-9]+)$'));
+  v_owner uuid := split_part(p_name, '/', 1)::uuid;
+  v_kind public.media_kind;
+  v_mime text;
+  v_id uuid;
+  v_version text;
+begin
+  v_kind := case when v_ext in ('mp4', 'webm', 'mov') then 'video' else 'image' end::public.media_kind;
+  v_mime := case v_ext
+    when 'jpg' then 'image/jpeg' when 'jpeg' then 'image/jpeg' when 'png' then 'image/png'
+    when 'webp' then 'image/webp' when 'gif' then 'image/gif' when 'mp4' then 'video/mp4'
+    when 'webm' then 'video/webm' when 'mov' then 'video/quicktime' else 'application/octet-stream'
+  end;
+  select o.id, o.version into v_id, v_version
+  from storage.objects o where o.bucket_id = p_bucket and o.name = p_name;
+  if v_id is null then
+    v_id := gen_random_uuid();
+    v_version := gen_random_uuid()::text;
+    insert into storage.objects (id, bucket_id, name, owner, owner_id, version, metadata)
+    values (v_id, p_bucket, p_name, v_owner, v_owner::text, v_version, jsonb_build_object('mimetype', v_mime));
+  end if;
+  insert into private.verified_media (bucket_id, name, owner_id, kind, mime, object_id, object_version)
+  values (p_bucket, p_name, v_owner, v_kind, v_mime, v_id, v_version)
+  on conflict (bucket_id, name) do update
+    set kind = excluded.kind, mime = excluded.mime, object_id = excluded.object_id,
+        object_version = excluded.object_version, verified_at = now();
+  return p_name;
 end;
 $$;
 

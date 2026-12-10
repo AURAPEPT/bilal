@@ -16,7 +16,9 @@ import { getSiteUrl } from '@/lib/supabase/env'
  *      trigger, cascade en base), puis leurs fichiers devenus orphelins ;
  *   3. prévenance (~30 jours avant) des comptes inactifs depuis près de 2 ans — seulement si
  *      l'envoi d'e-mails est configuré : un compte n'est jamais supprimé sans prévenance ;
- *   4. fichiers orphelins de plus de 24 h, supprimés par l'API Storage (jamais en SQL).
+ *   4. fichiers orphelins de plus de 24 h, supprimés par l'API Storage (jamais en SQL) ;
+ *   5. purge_verified_media() : registre des médias vérifiés (migration 8), entrées rattachées
+ *      à rien depuis plus de 24 h ou dont le fichier n'existe plus.
  *
  * Idempotente et bornée (lots limités, arrêt avant maxDuration) : un passage manqué ou
  * répété est rattrapé au suivant. La réponse ne contient que des compteurs.
@@ -176,9 +178,17 @@ export async function GET(request: Request): Promise<Response> {
   }
   if (files.failed > 0) errors.push('storage')
 
+  // 5. Registre des médias vérifiés (après l'étape 4, qui supprime des fichiers).
+  let verifiedMediaPurged = 0
+  {
+    const { data, error } = await admin.rpc('purge_verified_media')
+    if (error) errors.push('purge_verified_media')
+    else verifiedMediaPurged = data ?? 0
+  }
+
   const ok = errors.length === 0 && accounts.delete_failed === 0
   return Response.json(
-    { ok, retention, accounts, files, errors, duration_ms: Date.now() - started },
+    { ok, retention, accounts, files, verified_media_purged: verifiedMediaPurged, errors, duration_ms: Date.now() - started },
     { status: ok ? 200 : 500, headers: NO_STORE },
   )
 }

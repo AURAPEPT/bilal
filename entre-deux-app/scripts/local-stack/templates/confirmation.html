@@ -1,0 +1,10 @@
+<!-- Pile locale : gabarit « Confirm signup » de Supabase Auth (servi par smtp-sink.mjs). Même
+     texte que docs/SETUP.md §5.1 bis, avec {{ .ConfirmationURL }} comme lien (tests e2e). -->
+<h2>Bienvenue sur Entre-Deux</h2>
+<p>Bonjour,</p>
+<p>Pour confirmer ton adresse e-mail depuis l’appli, saisis ce code :</p>
+<p style="font-size:28px;font-weight:bold;letter-spacing:6px;font-family:monospace">{{ .Token }}</p>
+<p>Sur le site, tu peux aussi cliquer sur ce lien :</p>
+<p><a href="{{ .ConfirmationURL }}">Confirmer mon adresse</a></p>
+<p>Le code et le lien sont valables 1 heure et ne servent qu’une fois.<br>
+Si tu n’as rien demandé, ignore cet e-mail.</p>

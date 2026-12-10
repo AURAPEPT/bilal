@@ -16,6 +16,10 @@ values (tests.uid('alice'), tests.uid('bob'), 'accepted', now());
 select tests.uid('alice') || '/' || gen_random_uuid() || '.jpg' as alice_img \gset
 select tests.uid('alice') || '/' || gen_random_uuid() || '.mp4' as alice_vid \gset
 select tests.uid('bob') || '/' || gen_random_uuid() || '.jpg' as bob_img \gset
+-- Fichiers vérifiés par le serveur (registre des médias, migration 8).
+select tests.verify_media('post-media', :'alice_img');
+select tests.verify_media('post-media', :'alice_vid');
+select tests.verify_media('post-media', :'bob_img');
 
 -- -----------------------------------------------------------------------------
 -- Publication

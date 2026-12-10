@@ -26,6 +26,8 @@ select tests.logout();
 
 select tests.uid('alice') || '/' || gen_random_uuid() || '.jpg' as alice_img \gset
 select tests.uid('alice') || '/' || gen_random_uuid() || '.jpg' as alice_img2 \gset
+-- Vérifié par le serveur (registre des médias, migration 8).
+select tests.verify_media('post-media', :'alice_img');
 
 select tests.login('alice');
 insert into public.posts (body, category, visibility) values ('Texte original litigieux', 'discut', 'friends')
