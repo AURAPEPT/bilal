@@ -22,7 +22,7 @@ const LINA = '22222222-2222-4222-8222-222222222222'
 const blocked = [{ blocked_id: LINA, username: 'lina', display_name: 'Lina Haddad', avatar_path: null, created_at: '2026-11-03T10:00:00Z' }]
 
 async function renderScreen() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
   await render(
     <QueryClientProvider client={client}>
       <ThemeProvider>
@@ -57,7 +57,12 @@ describe('Comptes bloqués', () => {
   })
 
   it('affiche les membres bloqués et débloque après confirmation', async () => {
-    mockRpc.mockImplementation(async (name) => (name === 'my_blocked_members' ? { data: blocked, error: null } : { data: null, error: null }))
+    let list = blocked
+    mockRpc.mockImplementation(async (name) => {
+      if (name === 'my_blocked_members') return { data: list, error: null }
+      list = []
+      return { data: null, error: null }
+    })
     await renderScreen()
     expect(screen.getByText('Lina Haddad')).toBeTruthy()
     expect(screen.getByText(/@lina · bloqué·e depuis le 3 novembre 2026/)).toBeTruthy()
