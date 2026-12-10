@@ -63,7 +63,7 @@ function escapeLike(value: string): string {
 
 /** Texte d'une ligne sans caractères de contrôle. */
 export function singleLine(value: string): string {
-  // eslint-disable-next-line no-control-regex
+   
   return value.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
@@ -72,7 +72,7 @@ export function multiLine(value: string): string {
   return (
     value
       .replace(/\r\n?/g, '\n')
-      // eslint-disable-next-line no-control-regex
+       
       .replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, '')
       .replace(/\n{3,}/g, '\n\n')
       .trim()
@@ -94,7 +94,7 @@ export async function fetchMyCommunities(userId: string): Promise<Community[]> {
 
 /** Groupes publics à découvrir (recherche par nom), les plus suivis d'abord. */
 export async function fetchDiscoverCommunities(userId: string, rawQuery = ''): Promise<Community[]> {
-  // eslint-disable-next-line no-control-regex
+   
   const query = rawQuery.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 60)
   let request = supabase.from('communities').select(COMMUNITY_COLUMNS).eq('visibility', 'public')
   if (query) request = request.ilike('name', `%${escapeLike(query)}%`)

@@ -52,6 +52,8 @@ export const MEMBER_ROUTES: readonly MemberRoute[] = [
   { name: 'messages/infos', owner: 'MOBILE-SOCIAL', options: sheet('Infos du groupe', [0.75, 1]) },
   { name: 'groupes/[slug]', owner: 'MOBILE-SOCIAL', options: { title: 'Groupe' } },
   { name: 'groupes/nouveau', owner: 'MOBILE-SOCIAL', options: form('Créer un groupe') },
+  { name: 'groupes/membres', owner: 'MOBILE-SOCIAL', options: { title: 'Membres' } },
+  { name: 'groupes/a-propos', owner: 'MOBILE-SOCIAL', options: { title: 'À propos du groupe' } },
   { name: 'notifications', owner: 'MOBILE-SOCIAL', options: { title: 'Notifications' } },
   { name: 'amis', owner: 'MOBILE-SOCIAL', options: { title: 'Amis' } },
   { name: 'moderation', owner: 'MOBILE-SOCIAL', options: { title: 'Modération' } },

@@ -23,7 +23,8 @@ import { Button, Card, Divider, EmptyState, Screen, Skeleton, Text, TextField, u
 
 function RowsSkeleton({ label }: { label: string }) {
   return (
-    <Card padded style={styles.skeleton} accessible accessibilityLabel={label}>
+    <View accessible accessibilityLabel={label}>
+      <Card padded style={styles.skeleton}>
       {[0, 1, 2].map((i) => (
         <View key={i} style={styles.skeletonRow}>
           <Skeleton width={48} height={48} radius={16} />
@@ -33,7 +34,8 @@ function RowsSkeleton({ label }: { label: string }) {
           </View>
         </View>
       ))}
-    </Card>
+      </Card>
+    </View>
   )
 }
 

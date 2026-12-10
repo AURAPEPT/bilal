@@ -128,7 +128,7 @@ describe('PostComposer', () => {
     await fireEvent.press(screen.getByTestId('compose-submit'))
     expect(onPublished).not.toHaveBeenCalled()
     expect(screen.getByTestId('compose-body').props.value).toBe('Texte interdit')
-    expect(screen.getAllByRole('alert').length).toBeGreaterThan(0)
+    expect(screen.getByText('Ton texte contient un terme refusé par nos règles. Reformule-le.')).toBeOnTheScreen()
   })
 
   it('brouillon vide : rien n’est envoyé', async () => {

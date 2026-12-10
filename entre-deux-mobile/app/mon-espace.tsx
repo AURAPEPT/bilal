@@ -12,9 +12,10 @@ import UserRound from 'lucide-react-native/icons/user-round'
 import { useRouter, type Href } from 'expo-router'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { useFriendRequests } from '@/features/amis/api'
 import { useAuth } from '@/lib/auth'
 import { THEME_PREFERENCE_LABELS, radii, space, useTheme, type ThemePreference } from '@/theme'
-import { Avatar, Card, Divider, ListItem, Screen, SegmentedControl, Text, confirm } from '@/ui'
+import { Avatar, Badge, Card, Divider, ListItem, Screen, SegmentedControl, Text, confirm } from '@/ui'
 
 const THEME_OPTIONS = (['auto', 'dark', 'light'] as const).map((value) => ({ value, label: THEME_PREFERENCE_LABELS[value] }))
 
@@ -23,6 +24,8 @@ export default function MonEspace() {
   const { profile, isSuspended, signOut } = useAuth()
   const { preference, setPreference } = useTheme()
   const [signingOut, setSigningOut] = useState(false)
+  const requests = useFriendRequests()
+  const received = requests.data?.received.length ?? 0
 
   // La feuille se ferme, puis l'écran visé s'ouvre sur la pile racine.
   const go = (href: Href) => {
@@ -73,7 +76,13 @@ export default function MonEspace() {
           onPress={username ? () => go({ pathname: '/u/[username]', params: { username } }) : undefined}
         />
         <Divider inset={52} />
-        <ListItem icon={HeartHandshake} title="Mes amis" onPress={() => go('/amis')} />
+        <ListItem
+          icon={HeartHandshake}
+          title="Mes amis"
+          subtitle={received > 0 ? `${received} demande${received > 1 ? 's' : ''} reçue${received > 1 ? 's' : ''}` : undefined}
+          trailing={received > 0 ? <Badge label={String(received)} tone="accent" variant="solid" /> : undefined}
+          onPress={() => go(received > 0 ? { pathname: '/amis', params: { onglet: 'recues' } } : '/amis')}
+        />
         <Divider inset={52} />
         <ListItem icon={Settings} title="Paramètres" onPress={() => go('/parametres')} />
         <Divider inset={52} />

@@ -7,7 +7,7 @@ import Globe from 'lucide-react-native/icons/globe'
 import Lock from 'lucide-react-native/icons/lock'
 import { memo } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
-import { ROLE_LABELS, VISIBILITY_LABELS, membersLabel, type CommunitySummary } from '@/shared/communities/types'
+import { ROLE_LABELS, VISIBILITY_HINTS, VISIBILITY_LABELS, membersLabel, type CommunitySummary, type CommunityVisibility } from '@/shared/communities/types'
 import { MIN_TOUCH, radii, space, useTheme } from '@/theme'
 import { Avatar, Badge, Text } from '@/ui'
 import type { Community } from './api'
@@ -81,7 +81,59 @@ export function Notice({ icon: Icon, children }: { icon: LucideIcon; children: s
   )
 }
 
+const VISIBILITY_OPTIONS: { value: CommunityVisibility; icon: LucideIcon }[] = [
+  { value: 'public', icon: Globe },
+  { value: 'private', icon: Lock },
+]
+
+/** « Qui peut voir le groupe ? » : Public / Privé (cartes à choix unique). */
+export function VisibilityChoice({ value, onChange, disabled }: { value: CommunityVisibility; onChange: (value: CommunityVisibility) => void; disabled?: boolean }) {
+  const { colors } = useTheme()
+  return (
+    <View style={styles.choice} accessibilityRole="radiogroup" accessibilityLabel="Qui peut voir le groupe ?">
+      <Text variant="bodyStrong">Qui peut voir le groupe ?</Text>
+      {VISIBILITY_OPTIONS.map((option) => {
+        const checked = value === option.value
+        const Icon = option.icon
+        return (
+          <Pressable
+            key={option.value}
+            onPress={() => onChange(option.value)}
+            disabled={disabled}
+            accessibilityRole="radio"
+            accessibilityState={{ checked, disabled }}
+            accessibilityLabel={VISIBILITY_LABELS[option.value]}
+            accessibilityHint={VISIBILITY_HINTS[option.value]}
+            testID={`visibility-${option.value}`}
+            style={({ pressed }) => [
+              styles.option,
+              { borderColor: checked ? colors.ink : colors.lineStrong, backgroundColor: checked || pressed ? colors.surface2 : 'transparent' },
+            ]}
+          >
+            <View style={[styles.radio, { borderColor: checked ? colors.accent : colors.lineStrong }]}>
+              {checked ? <View style={[styles.radioDot, { backgroundColor: colors.accent }]} /> : null}
+            </View>
+            <View style={styles.optionTexts}>
+              <View style={styles.optionTitle}>
+                <Icon color={colors.ink} size={16} aria-hidden />
+                <Text variant="bodyStrong">{VISIBILITY_LABELS[option.value]}</Text>
+              </View>
+              <Text variant="meta">{VISIBILITY_HINTS[option.value]}</Text>
+            </View>
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
+  choice: { gap: space[2] },
+  option: { flexDirection: 'row', alignItems: 'flex-start', gap: space[3], borderWidth: 1.5, borderRadius: radii.field, padding: space[3], minHeight: MIN_TOUCH + 12 },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
+  radioDot: { width: 10, height: 10, borderRadius: 5 },
+  optionTexts: { flex: 1, gap: 2 },
+  optionTitle: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
   row: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[4], paddingVertical: space[3], minHeight: MIN_TOUCH + 20 },
   texts: { flex: 1, gap: 4 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space[2] },
