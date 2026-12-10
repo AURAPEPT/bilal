@@ -15,6 +15,9 @@
 // my_blocked_members.avatar_path, claim_inactive_accounts_to_warn.email et
 // average_monthly_active_members.{first_month,last_month,average_active_members}.
 //
+// moderation_terms (migration 8) n'est lisible que par le service_role ; les colonnes
+// normalized, is_prefix et pattern sont calculées par un trigger (seul term est requis).
+//
 // Attention : reports et moderation_actions ont des colonnes non lisibles par les
 // membres (reports.resolved_by, moderation_actions.moderator_id et legal_hold) —
 // y sélectionner des colonnes explicites, jamais select("*"). Le gel d'une
@@ -556,6 +559,36 @@ export type Database = {
           },
         ]
       }
+      moderation_terms: {
+        Row: {
+          created_at: string
+          id: string
+          is_prefix: boolean
+          normalized: string
+          note: string | null
+          pattern: string
+          term: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          is_prefix?: boolean
+          normalized?: string
+          note?: string | null
+          pattern?: string
+          term: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_prefix?: boolean
+          normalized?: string
+          note?: string | null
+          pattern?: string
+          term?: string
+        }
+        Relationships: []
+      }
       moderators: {
         Row: {
           created_at: string
@@ -1015,6 +1048,14 @@ export type Database = {
           months_counted: number
         }[]
       }
+      begin_media_verification: {
+        Args: { p_bucket: string; p_names: string[]; p_owner: string }
+        Returns: {
+          object_id: string
+          object_name: string
+          object_version: string | null
+        }[]
+      }
       block_user: { Args: { target: string }; Returns: undefined }
       can_read_message_media: {
         Args: { object_name: string }
@@ -1171,9 +1212,14 @@ export type Database = {
         }
       }
       purge_notice_rate_events: { Args: never; Returns: number }
+      purge_verified_media: { Args: never; Returns: number }
       record_member_activity: {
         Args: { p_user_id: string }
         Returns: undefined
+      }
+      register_verified_media: {
+        Args: { p_bucket: string; p_items: Json; p_owner: string }
+        Returns: number
       }
       respond_friend_request: {
         Args: { accept: boolean; request: string }

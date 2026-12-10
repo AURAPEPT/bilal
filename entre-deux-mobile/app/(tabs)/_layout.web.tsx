@@ -10,8 +10,10 @@ import MessagesSquare from 'lucide-react-native/icons/messages-square'
 import SquarePlus from 'lucide-react-native/icons/square-plus'
 import UsersRound from 'lucide-react-native/icons/users-round'
 import type { LucideIcon } from 'lucide-react-native'
+import { useSegments } from 'expo-router'
 import { Tabs } from 'expo-router/js-tabs'
 import type { ColorValue } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useBadges } from '@/lib/badges'
 import { fonts, useTheme } from '@/theme'
 
@@ -24,16 +26,24 @@ function icon(Icon: LucideIcon) {
 export default function TabsLayoutWeb() {
   const { colors } = useTheme()
   const { messages } = useBadges()
+  // Sur le web, les onglets déjà visités restent montés et visibles sous l'onglet actif
+  // (react-native-screens n'y masque rien) : on les retire de l'affichage, donc aussi de
+  // l'arbre d'accessibilité, pour qu'un lecteur d'écran ou un test ne trouve qu'un écran.
+  const focused = useSegments()[1]
+  const insets = useSafeAreaInsets()
   return (
     <Tabs
-      screenOptions={{
+      screenOptions={({ route }) => ({
+        sceneStyle: focused && route.name !== focused ? { display: 'none' } : undefined,
         headerShown: false,
         tabBarActiveTintColor: colors.accentText,
         tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.line },
-        tabBarLabelStyle: { fontFamily: fonts.semibold },
+        // Barre un peu plus haute que celle par défaut (49) : avec la police d'Entre-Deux,
+        // le libellé n'avait que 10 px et le bas des « g » et des « p » était coupé.
+        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.line, height: 58 + insets.bottom },
+        tabBarLabelStyle: { fontFamily: fonts.semibold, fontSize: 11, lineHeight: 14 },
         tabBarBadgeStyle: { backgroundColor: colors.accent, color: colors.accentInk },
-      }}
+      })}
     >
       <Tabs.Screen name="fil" options={{ title: 'Fil', tabBarIcon: icon(House) }} />
       <Tabs.Screen name="taff" options={{ title: 'Taff', tabBarIcon: icon(BriefcaseBusiness) }} />

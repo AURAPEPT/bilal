@@ -10,6 +10,7 @@
  *     qu'une appli compilée avec Xcode 27 se lance sur iOS 27 (voir docs/SETUP.md) ;
  *   - cible de déploiement iOS ;
  *   - droit « Se connecter avec Apple » ;
+ *   - notifications locales seulement (expo-notifications sans push : pas d'aps-environment) ;
  *   - schémas d'URL (entredeux, et Google si l'identifiant iOS est fourni) ;
  *   - textes de permission en français, manifeste de confidentialité, icônes clair/sombre/teinté ;
  *   - absence de ITSAppUsesNonExemptEncryption et de UIDesignRequiresCompatibility.
@@ -71,6 +72,11 @@ try {
       entitlements.includes('com.apple.developer.applesignin'),
       'droit « Se connecter avec Apple »',
       'droit com.apple.developer.applesignin absent',
+    )
+    check(
+      !entitlements.includes('aps-environment') && !plist.includes('<string>remote-notification</string>'),
+      'notifications locales seulement (pas de droit aps-environment ni de mode remote-notification)',
+      'droit aps-environment ou mode remote-notification présent : la v1 n’envoie pas de push',
     )
     check(plist.includes('<string>entredeux</string>'), 'schéma d’URL entredeux', 'schéma d’URL entredeux absent')
     const googleScheme = /com\.googleusercontent\.apps\.[\w-]+/.exec(plist)?.[0]

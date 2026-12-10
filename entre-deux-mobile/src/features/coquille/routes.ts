@@ -13,7 +13,8 @@
  */
 import type { NativeStackNavigationOptions } from 'expo-router'
 
-export type ScreenOwner = 'MOBILE-SOCLE' | 'MOBILE-FIL' | 'MOBILE-SOCIAL'
+/** Agents propriétaires (docs/FONCTIONNALITES.md §6). */
+export type ScreenOwner = 'MOBILE-SOCLE' | 'MOBILE-FIL' | 'MOBILE-TAFF' | 'MOBILE-SOCIAL'
 
 export type MemberRoute = {
   /** Nom de la route Expo Router (chemin du fichier dans app/, sans extension). */
@@ -36,13 +37,14 @@ const form = (title: string): NativeStackNavigationOptions => ({ title, presenta
 
 export const MEMBER_ROUTES: readonly MemberRoute[] = [
   { name: '(tabs)', owner: 'MOBILE-SOCLE', options: { headerShown: false, title: 'Entre-Deux' } },
-  { name: 'mon-espace', owner: 'MOBILE-SOCLE', options: sheet('Mon espace') },
+  { name: 'mon-espace', owner: 'MOBILE-SOCIAL', options: sheet('Mon espace') },
 
   { name: 'post/[id]', owner: 'MOBILE-FIL', options: { title: 'Post' } },
   { name: 'u/[username]', owner: 'MOBILE-FIL', options: { title: 'Profil' } },
-  { name: 'taff/[id]', owner: 'MOBILE-FIL', options: { title: 'Offre' } },
-  { name: 'taff/nouveau', owner: 'MOBILE-FIL', options: form('Publier une offre') },
   { name: 'signaler', owner: 'MOBILE-FIL', options: sheet('Signaler', [0.75, 1]) },
+
+  { name: 'taff/[id]', owner: 'MOBILE-TAFF', options: { title: 'Offre' } },
+  { name: 'taff/nouveau', owner: 'MOBILE-TAFF', options: form('Publier une offre') },
 
   { name: 'messages/[id]', owner: 'MOBILE-SOCIAL', options: { title: 'Conversation' } },
   { name: 'groupes/[slug]', owner: 'MOBILE-SOCIAL', options: { title: 'Groupe' } },

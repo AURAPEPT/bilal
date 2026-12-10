@@ -1,6 +1,8 @@
+// Propriétaire : MOBILE-SOCIAL
 /**
  * « Mon espace » : feuille native ouverte par l'avatar de l'en-tête (profil, amis, paramètres,
- * modération, thème, déconnexion). Propriétaire : MOBILE-SOCLE.
+ * modération, thème, déconnexion). Version de départ posée par le socle (fonctionnelle) ;
+ * MOBILE-SOCIAL la fait évoluer (docs/FONCTIONNALITES.md §6).
  */
 import HeartHandshake from 'lucide-react-native/icons/heart-handshake'
 import LogOut from 'lucide-react-native/icons/log-out'

@@ -3,7 +3,9 @@
  *
  * Garde (src/lib/auth/gate.ts) : chaque espace est un groupe `Stack.Protected`. Quand l'état
  * change (connexion, inscription terminée, déconnexion), Expo Router retire les écrans devenus
- * interdits et revient à l'ancre (`index`), qui redirige vers l'espace autorisé.
+ * interdits et revient au premier écran disponible, `index`, qui redirige vers l'espace autorisé.
+ * Pas d'`initialRouteName` : `index` ne reste pas SOUS les onglets (sinon flèche « retour » et
+ * geste de retour vers un écran vide).
  *   - pas de session → (auth)/connexion
  *   - session sans `onboarded_at` → bienvenue
  *   - sinon → (tabs) et les écrans de MEMBER_ROUTES
@@ -30,9 +32,6 @@ import { MIN_TOUCH, ThemeProvider, colors as palette, radii, space, useAppFonts,
 import { ActionSheetProvider, ToastProvider } from '@/ui'
 
 SplashScreen.preventAutoHideAsync().catch(() => {})
-
-/** Ancre : écran de repli quand un écran protégé disparaît (voir app/index.tsx). */
-export const unstable_settings = { initialRouteName: 'index' }
 
 const SPLASH_TIMEOUT_MS = 10_000
 

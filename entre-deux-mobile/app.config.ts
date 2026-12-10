@@ -107,6 +107,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
     ['expo-video', { supportsBackgroundPlayback: false, supportsPictureInPicture: false }],
+    // Rappels de relance (Mon suivi) : notifications LOCALES programmées sur l'appareil.
+    // Pas de push en v1 : pas d'entitlement `aps-environment` (enableRemoteNotifications: false).
+    // iOS n'exige aucun texte d'autorisation pour les notifications (la fenêtre est celle du
+    // système) : l'appli explique le rappel AVANT de demander (docs/FONCTIONNALITES.md §4.1).
+    ['expo-notifications', { enableRemoteNotifications: false }],
     'expo-font',
     'expo-web-browser',
     [

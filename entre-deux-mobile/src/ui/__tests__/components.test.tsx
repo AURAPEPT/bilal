@@ -56,10 +56,30 @@ describe('IconButton', () => {
 })
 
 describe('SegmentedControl', () => {
-  it('se comporte comme un groupe de boutons radio', async () => {
+  it('sur iOS : contrôle natif avec les libellés et le segment choisi', async () => {
+    await renderWithTheme(
+      <SegmentedControl
+        accessibilityLabel="Rubrique"
+        value="suivi"
+        onChange={() => {}}
+        testID="segments"
+        options={[
+          { value: 'offres', label: 'Offres' },
+          { value: 'suivi', label: 'Mon suivi' },
+          { value: 'outils', label: 'Outils' },
+        ]}
+      />,
+    )
+    const control = screen.getByTestId('segments')
+    expect(control.props.values).toEqual(['Offres', 'Mon suivi', 'Outils'])
+    expect(control.props.selectedIndex).toBe(1)
+  })
+
+  it('repli dessiné (web) : groupe de boutons radio', async () => {
     const onChange = jest.fn()
     await renderWithTheme(
       <SegmentedControl
+        native={false}
         accessibilityLabel="Thème"
         value="auto"
         onChange={onChange}

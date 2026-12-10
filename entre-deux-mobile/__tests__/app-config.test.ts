@@ -60,6 +60,11 @@ describe('app.config.ts', () => {
     expect(google).toEqual(['@react-native-google-signin/google-signin', { iosUrlScheme: 'com.googleusercontent.apps.123-abc' }])
   })
 
+  it('rappels locaux seulement : pas de notifications distantes (push) en v1', () => {
+    const plugin = (load().plugins as Plugin[]).find((p) => Array.isArray(p) && p[0] === 'expo-notifications')
+    expect(plugin).toEqual(['expo-notifications', { enableRemoteNotifications: false }])
+  })
+
   it('écrit les textes d’autorisation en français', () => {
     const picker = (load().plugins as Plugin[]).find((p) => Array.isArray(p) && p[0] === 'expo-image-picker') as [string, Record<string, string>]
     for (const text of Object.values(picker[1])) expect(text).toMatch(/^Entre-Deux /)

@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react-native'
 import CircleAlert from 'lucide-react-native/icons/circle-alert'
 import { forwardRef, useState, type ReactNode } from 'react'
-import { StyleSheet, TextInput, View, type TextInputInstance, type TextInputProps } from 'react-native'
+import { Platform, StyleSheet, TextInput, View, type TextInputInstance, type TextInputProps, type TextStyle } from 'react-native'
 import { MAX_FONT_SCALE, MIN_TOUCH, radii, space, typography, useTheme } from '@/theme'
 import { Text } from './Text'
 
@@ -34,7 +34,9 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function 
   const invalid = Boolean(error)
   const borderColor = invalid ? colors.danger : focused ? colors.ink : colors.lineStrong
   const count = typeof value === 'string' ? value.length : 0
-  const description = [error, hint, required ? 'obligatoire' : null].filter(Boolean).join('. ')
+  // L'aide n'est pas répétée quand l'erreur dit déjà la même chose (ex. format du pseudo).
+  const visibleHint = hint && hint !== error ? hint : undefined
+  const description = [error, visibleHint, required ? 'obligatoire' : null].filter(Boolean).join('. ')
 
   return (
     <View style={styles.field}>
@@ -89,11 +91,11 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function 
         </View>
       ) : null}
       {status ? <View accessibilityLiveRegion="polite">{status}</View> : null}
-      {hint || (showCount && maxLength) ? (
+      {visibleHint || (showCount && maxLength) ? (
         <View style={styles.footer}>
-          {hint ? (
+          {visibleHint ? (
             <Text variant="meta" style={styles.message}>
-              {hint}
+              {visibleHint}
             </Text>
           ) : (
             <View style={styles.message} />
@@ -129,6 +131,11 @@ export const TextArea = forwardRef<TextInputInstance, TextAreaProps>(function Te
   )
 })
 
+// Web : pas d'anneau de focus du navigateur à l'intérieur du champ, la bordure du cadre change
+// déjà de couleur au focus (l'indicateur reste visible). `none` existe en CSS mais pas dans les
+// types de React Native, d'où la conversion.
+const WEB_NO_OUTLINE = { outlineStyle: 'none' } as unknown as TextStyle
+
 const styles = StyleSheet.create({
   field: { gap: space[2] },
   labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[2] },
@@ -142,7 +149,7 @@ const styles = StyleSheet.create({
     gap: space[2],
   },
   multiline: { alignItems: 'flex-start', paddingVertical: space[2] },
-  input: { flex: 1, ...typography.body, paddingVertical: space[2], minHeight: MIN_TOUCH },
+  input: { flex: 1, ...typography.body, paddingVertical: space[2], minHeight: MIN_TOUCH, ...(Platform.OS === 'web' ? WEB_NO_OUTLINE : null) },
   inputMultiline: { minHeight: 112 },
   messageRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space[1] },
   message: { flex: 1 },
