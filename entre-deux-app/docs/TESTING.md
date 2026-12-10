@@ -1,13 +1,14 @@
 # Tests — Entre-Deux
 
-Trois niveaux de vérification, du plus rapide au plus complet :
+Quatre niveaux de vérification, du plus rapide au plus complet :
 
 | Commande | Ce qui tourne | Durée |
 | --- | --- | --- |
-| `npm run test:db` | `scripts/test-db.sh` (BACKEND) : cluster PostgreSQL jetable + imitation minimale de Supabase, migrations, ~990 vérifications SQL (RLS, triggers, RPC) | ~10 s |
+| `npm run test:db` | `scripts/test-db.sh` (BACKEND) : cluster PostgreSQL jetable + imitation minimale de Supabase, migrations, 1 320 vérifications SQL (RLS, triggers, RPC) | ~10 s |
 | `npm run test:api` | `e2e/api/*.spec.ts` : supabase-js contre la **pile locale** (vrai serveur Auth, vrai PostgREST, Storage émulé), sans navigateur ni Next.js | ~3 s |
+| `npm run test:v1` | `e2e/v1/*.spec.ts` : routes `/api/v1` de l'appli iPhone appelées en HTTP (`fetch` + jeton Bearer) sur `next start` (§4 pour le build), et révocation Apple contre un faux serveur local | ~5 s |
 | `npm run test:ui` | `e2e/ui/*.spec.ts` : parcours navigateur, captures et accessibilité, projets `mobile` (390×844) + `desktop` (1440×900) sur `next start` (§4) | ~5 min |
-| `npm run test:e2e` | tous les projets Playwright : `api` + `mobile` + `desktop` | ~5 min |
+| `npm run test:e2e` | tous les projets Playwright : `api` + `v1` + `mobile` + `desktop` | ~5 min |
 
 ## 1. La pile locale « compatible Supabase », sans Docker
 
@@ -71,7 +72,16 @@ npm run stack:reset    # efface base + fichiers + e-mails, redémarre, ré-appli
 * Postgres direct : `psql postgresql://postgres@127.0.0.1:54322/postgres`
   (super-utilisateur : `supabase_admin`).
 * E-mails capturés : `curl 'http://127.0.0.1:54324/messages/latest?to=<adresse>'`
-  (`verifyLinks` contient le lien magique).
+  (`verifyLinks` contient le lien magique, `otp` le code à 6 chiffres). Boîte ouverte à
+  toutes les adresses : l'appli iPhone peut utiliser n'importe quelle adresse
+  `…@entre-deux.test` et lire le code au même endroit (`/messages?to=<adresse>` pour
+  la liste).
+* Modèles d'e-mail en français : `scripts/local-stack/templates/magic_link.html` et
+  `confirmation.html`. Ils contiennent le lien **et** le code (`{{ .Token }}`), comme
+  ceux de `docs/SETUP.md` §5.1 bis. Le puits SMTP les sert en HTTP
+  (`http://127.0.0.1:54324/templates/<nom>.html`) et Auth les télécharge
+  (`GOTRUE_MAILER_TEMPLATES_*`). Auth garde le modèle en cache : après une
+  modification, relancer la pile (`npm run stack:down && npm run stack:up`).
 
 ### Configuration Auth (équivalente à `supabase/config.toml`)
 
@@ -81,7 +91,9 @@ npm run stack:reset    # efface base + fichiers + e-mails, redémarre, ré-appli
 (`enable_confirmations = false`), liens des e-mails en URL complète
 `http://127.0.0.1:54321/auth/v1/verify`, PKCE, rotation des jetons de rafraîchissement
 (réutilisation 10 s), intervalle minimal entre deux e-mails à la même adresse : 1 s,
-limites de débit Auth relevées pour les tests. **Google et Apple sont désactivés**
+limites de débit Auth relevées pour les tests, code à 6 chiffres valable 1 heure
+(`GOTRUE_MAILER_OTP_LENGTH=6`, `GOTRUE_MAILER_OTP_EXP=3600`), objets d'e-mails en
+français. **Google et Apple sont désactivés**
 (impossible sans réseau ni identifiants : à tester sur un projet Supabase de staging).
 
 ## 2. Tests de la base — `npm run test:db`
@@ -100,6 +112,12 @@ serveur Next.js : supabase-js parle à la passerelle comme le fait l'application
 | `rls.spec.ts` | lecture **anonyme refusée** (42501) sur les tables et `feed_page` ; un **non-ami ne lit pas** une publication « amis » (requête directe, `can_view_post`, `feed_page`), une amie oui ; **impossible de modifier/supprimer** la publication d'un autre ; impossible de publier au nom d'un autre |
 | `storage.spec.ts` | **envoi hors de son dossier refusé** (3 buckets, et en anonyme) ; **types MIME interdits refusés** (`text/html` renommé `.png`, `image/svg+xml`) ; taille maximale du bucket ; **URL signée d'un média invisible refusée** (non-ami, anonyme), accordée et téléchargeable pour une amie ; jeton falsifié refusé |
 | `rpc.spec.ts` | `get_or_create_dm` **refusé entre non-amis** (`not_friends`), accepté et idempotent entre amis, conversation invisible pour un tiers ; **limite de débit** : 6e publication en une minute refusée (`rate_limited`) |
+| `mobile-api.spec.ts` | registre des médias vérifiés (migration 8) : fichier **non vérifié refusé** (post, message, avatar ; message humain) ; fichier vérifié accepté, mais pas dans un autre bucket ; **fichier vérifié non remplaçable** (upsert, suppression puis renvoi, URL signée d'envoi obtenue avant la vérification) ; RPC du registre refusées aux membres ; **filtre de termes** (variantes déguisées, commentaire, bio), pas de faux positif, liste illisible pour les membres, service_role non filtré |
+
+Sans serveur Next, ces tests inscrivent les fichiers au registre comme le fait le serveur
+(`registerVerifiedMedia`, `e2e/helpers/media.ts` : mêmes RPC service_role, sans lire le
+contenu). Un fichier rattaché à un post, un message ou un avatar doit **toujours** être
+inscrit d'abord, sinon la base répond `invalid_media`.
 
 ### Aides réutilisables (`e2e/helpers/`)
 
@@ -108,6 +126,7 @@ import { createLoggedInUser, makeFriends, signInWithMagicLink, requestMagicLink 
 import { loginInBrowser, openMagicLink } from '../helpers/browser';
 import { latestEmail, waitForMagicLink } from '../helpers/mail';
 import { anonClient, serviceClient, tinyPng } from '../helpers/supabase';
+import { apiVerifyMedia, callV1, registerVerifiedMedia } from '../helpers/media';
 
 const alice = await createLoggedInUser();            // vrai lien magique PKCE + onboarding
 const bob = await createLoggedInUser({ onboard: false });
@@ -125,6 +144,28 @@ await openMagicLink(page, email, before);
 
 Chaque test crée ses propres utilisateurs (adresses uniques `@entre-deux.test`) : pas
 besoin de remettre la base à zéro entre deux exécutions.
+
+## 3 bis. Routes de l'appli iPhone — `npm run test:v1`
+
+Projet Playwright `v1` (`e2e/v1/`) : pas de navigateur, mais le serveur Next est
+nécessaire (`webServer`, même build qu'au §4). `callV1(route, { token, body })` appelle
+`/api/v1/<route>` sans suivre de redirection.
+
+```bash
+set -a; . ./.env.e2e; set +a; npx next build    # après chaque changement du code
+npm run test:v1
+```
+
+Ne jamais ajouter `--project=api` dans la même commande : cela désactive le `webServer`.
+
+| Spec | Ce qui est prouvé |
+| --- | --- |
+| `api-v1.spec.ts` | règles communes des 3 routes : 401 sans jeton, jeton faux ou `Basic` ; 405 + `Allow: POST` ; 400 (JSON illisible, champ en trop), 415, 413 ; en-têtes `no-store`, `nosniff`, ni cookie ni redirection ; messages sans détail technique. `media/verify` : vraie image vérifiée puis rattachable ; HTML déguisé → 422 et fichier supprimé ; type annoncé faux → 422 ; plusieurs fichiers : tout ou rien ; fichier d'un autre → 403 sans y toucher ; requêtes hors contrat → 400 ; fichier absent → 422 ; compte suspendu → 403 ; limite horaire → 429 sans supprimer le fichier. `activity` : `{}` ou corps vide, idempotent |
+| `account-delete.spec.ts` | mauvais pseudo → 403 ; pseudo vide → 400 ; bon pseudo (majuscules, `@`, espaces tolérés) → compte, profil et fichiers supprimés ; code Apple ignoré pour un compte non Apple ; ancien jeton → 401 |
+| `apple.spec.ts` | secret client ES256 vérifié avec la clé publique (en-tête, charge, signature de 64 octets, durée bornée, clé avec `\n` littéraux ou base64 seul) ; révocation contre un faux `appleid.apple.com` sur 127.0.0.1 : 2e `client_id` essayé si le 1er est refusé, `refresh_token` puis `access_token` révoqué avec le bon `token_type_hint`, aucun appel à `/auth/revoke` si le code appartient à un autre compte Apple, « failed » sur refus ou réseau coupé |
+
+Test serveur isolé de la vérification des fichiers (sans Playwright) :
+`set -a; . ./.env.e2e; set +a; NODE_OPTIONS=--conditions=react-server npx --yes tsx --tsconfig ./tsconfig.json e2e/server/media-verify.mts`.
 
 ## 4. Tests navigateur — `npm run test:ui`
 
@@ -162,7 +203,7 @@ build, sinon les tests jouent l'ancien code.
 
 Captures de `visual.spec.ts` : dossier `QA_SHOTS_DIR` (défaut `test-results/qa`) ; à
 regarder à l'œil (textes coupés, chevauchements, contrastes). Données réalistes créées par
-`seedWorld()` (`e2e/helpers/seed.ts`) ; aides d'interface dans `e2e/helpers/ui.ts`
+`seedWorld()` (`e2e/helpers/seed.ts`, qui vérifie ses photos par `POST /api/v1/media/verify`) ; aides d'interface dans `e2e/helpers/ui.ts`
 (`userPage`, `toast`, `realPng`, `expectNoHorizontalOverflow`, `collectPageErrors`).
 
 Pièges connus :
@@ -199,8 +240,14 @@ Navigateurs : ceux de `/opt/pw-browsers` (`PLAYWRIGHT_BROWSERS_PATH`) ; ne jamai
 * **Storage** : `move`, `copy`, création/modification de buckets par l'API → 501
   (les buckets viennent des migrations). Comme le vrai Storage, l'émulateur valide le
   type MIME **déclaré** (`Content-Type`), pas le contenu : un fichier HTML déclaré
-  `image/png` serait accepté ⇒ l'application doit vérifier les octets magiques
-  côté serveur avant l'envoi.
+  `image/png` serait accepté. Le serveur vérifie donc les octets magiques
+  (`src/lib/media/verify.ts`) et la base exige un fichier vérifié.
+  Le trigger `storage_objects_verified_lock` (fichier vérifié non remplaçable) est
+  prouvé avec l'émulateur, qui écrit dans `storage.objects` comme le vrai service
+  (nouvel `id`/`version` à chaque envoi). Il reste à rejouer `mobile-api.spec.ts`
+  contre le vrai Storage de staging.
+* **Révocation Apple** : testée contre un faux serveur local seulement ; l'échange réel
+  avec `appleid.apple.com` demande un compte Apple Developer et un vrai code.
 * **PostgREST 9.0.1** au lieu de v12/v13 sur Supabase : mêmes politiques et mêmes
   erreurs PostgreSQL, mais certaines fonctions récentes de l'API (ex. embeddings
   « spread » `...table()`, agrégats, `Prefer: max-affected`) n'existent pas en v9.

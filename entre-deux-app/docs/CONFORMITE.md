@@ -59,7 +59,8 @@ code pénal [225-1 à 225-4](https://www.legifrance.gouv.fr/codes/section_lc/LEG
 - Pas de champ « sexe », « âge maximum », « nationalité » ; pas de filtre de recherche sur ces critères.
 - Optionnel : avertissement **non bloquant** à l'auteur si le texte contient « ans maximum », « moins de NN ans »,
   « homme uniquement », « femme uniquement », « frais », « caution », « kit », « Western Union »… (un blocage
-  automatique serait un outil de modération à déclarer dans les CGU, art. 14 DSA).
+  automatique serait un outil de modération à déclarer dans les CGU, art. 14 DSA ; seul le filtre de termes **D6**
+  bloque, et il est déclaré).
 
 ### D3 — Formulaire `/signaler` (art. 16 DSA) et exposé des motifs (art. 17 DSA) (agent MODÉRATION)
 
@@ -139,6 +140,39 @@ Réserve : le DSA vise les services « normalement fournis contre rémunération
 service totalement gratuit et non commercial est discutable (**non vérifié**) — on applique le DSA par prudence.
 L'Arcom est le coordinateur pour les services numériques en France (plainte art. 53 : [arcom.fr/alertez-nous](https://www.arcom.fr/alertez-nous)).
 
+### D6 — Filtre automatique de termes (agents API-MOBILE, MODÉRATION)
+
+Ajouté le 10/12/2026 pour l'appli iPhone. Les App Review Guidelines d'Apple, règle 1.2, demandent aux applis de
+contenus créés par les utilisateurs « A method for filtering objectionable material from being posted to the app »
+([developer.apple.com/app-store/review/guidelines](https://developer.apple.com/app-store/review/guidelines/), lu le
+06/12/2026). Le filtre est en base, donc il s'applique aussi au site.
+
+- **Ce qu'il fait** : refuse à l'envoi (erreur `content_filtered`) un texte de membre qui contient un terme de
+  `public.moderation_terms`. Le texte est d'abord normalisé : minuscules, accents retirés, chiffres-leurres remplacés,
+  séparateurs entre les lettres ignorés. La comparaison se fait par mot entier : un terme n'est jamais reconnu à
+  l'intérieur d'un autre mot, ce qui évite les faux positifs. Champs filtrés : posts, commentaires, messages, offres, profil (pseudo, nom, bio,
+  recherche, ville), groupes (adresse, nom, description), titre de conversation. Détails : `docs/handoff/BACKEND.md`.
+- **Ce qu'il ne fait pas** : il ne retire aucun contenu publié, ne sanctionne aucun compte, ne transmet rien aux
+  modérateurs et n'enregistre pas le texte refusé.
+- **Liste** : 26 termes et expressions sans ambiguïté (injures racistes, antisémites et homophobes, slogans nazis,
+  menaces de mort ou de viol). Elle est tenue par la modération avec la clé `service_role` et n'est pas lisible par
+  les membres. Chaque ajout doit être un terme qui n'a **aucun** usage légitime, sinon il bloquerait aussi des
+  témoignages (« on m'a traité de … »). La modération humaine reste la règle.
+- **DSA art. 14 §1** : les CGU doivent décrire « les politiques, procédures, mesures et outils utilisés à des fins de
+  modération des contenus, y compris la prise de décision fondée sur des algorithmes et le réexamen par un être
+  humain » ([EUR-Lex, CELEX:32022R2065](https://eur-lex.europa.eu/legal-content/FR/TXT/?uri=CELEX:32022R2065)).
+  Fait le 10/12/2026 :
+  - `/cgu`, article « Règles de publication » : paragraphe sur le filtre ;
+  - `/cgu`, « Comment nous modérons » : outils automatiques et recours auprès d'une personne via `site.dsaContact` ;
+  - `/regles`, rubrique « Zéro haine » : le même filtre, expliqué au tutoiement.
+- **Éditeur / COMPTES** : cet ajout est une modification des CGU à annoncer aux membres (art. 14 §2), avec le
+  mécanisme d'information prévu au § 3.
+- **À vérifier par le juriste** :
+  - le refus d'un texte avant publication est-il une « restriction » qui exige un exposé des motifs (art. 17) ?
+    Aujourd'hui, la personne voit seulement « Ton texte contient un terme refusé par nos règles. Reformule-le. »,
+    sans le terme en cause ni les voies de recours ;
+  - la liste de départ (`supabase/migrations/20261206000800_mobile_api.sql`) doit être relue.
+
 ---
 
 ## 1. Tableau des obligations
@@ -158,7 +192,7 @@ Légende de la dernière colonne : **Agent** = ce qu'un agent doit implémenter 
 | Obligation | Source | Réponse du produit / qui fait quoi |
 |---|---|---|
 | Points de contact uniques autorités (langues : français + une langue largement comprise) et utilisateurs (pas uniquement automatisés) | DSA art. 11, 12 | `site.dsaContact` (français, anglais) affiché dans `/mentions-legales` et `/cgu`. **Éditeur** : créer une adresse lue par une personne. |
-| CGU décrivant restrictions, outils et procédures de modération ; informer des modifications importantes | DSA art. 14 §1-2, §4 | `/cgu` (articles Modération, Mesures). **Agent COMPTES/INTÉGRATION** : mécanisme d'information (notification / e-mail) en cas de modification importante. |
+| CGU décrivant restrictions, outils et procédures de modération ; informer des modifications importantes | DSA art. 14 §1-2, §4 | `/cgu` (articles Règles de publication, Modération, Mesures), y compris le filtre automatique de termes (voir **D6**). **Agent COMPTES/INTÉGRATION** : mécanisme d'information (notification / e-mail) en cas de modification importante. |
 | Notification et action, accusé de réception, décision notifiée | DSA art. 16 | Voir **D3**. **Agent MODÉRATION**. |
 | Exposé des motifs | DSA art. 17 | Voir **D3** (modèle). **Agents MODÉRATION, BACKEND**. |
 | Informer les autorités d'une menace pour la vie ou la sécurité | DSA art. 18 | Procédure dans `/admin` (MODÉRATION) ; **Éditeur** : désigner qui appelle le 17 / signale à PHAROS. |
@@ -308,3 +342,5 @@ propositions proportionnées, à valider par le juriste.
   concerné, non analysé en détail.
 - Désignation officielle française du canal de notification de l'art. 18 DSA (PHAROS ou autre) : non vérifié ; à défaut,
   police / gendarmerie.
+- Filtre de termes (**D6**) : le refus avant publication relève-t-il de l'exposé des motifs de l'art. 17 DSA ? Non
+  analysé.

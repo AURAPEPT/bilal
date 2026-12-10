@@ -26,7 +26,7 @@ export const metadata: Metadata = {
     'Ce qui est accepté sur Entre-Deux, ce qui ne l’est pas, et ce qui se passe quand tu signales un contenu.',
 }
 
-const UPDATED = '2026-12-04'
+const UPDATED = '2026-12-10'
 
 const TOC = [
   { id: 'esprit', title: 'L’esprit d’Entre-Deux' },
@@ -80,6 +80,13 @@ export default function ReglesPage() {
           origine, de sa couleur de peau, de sa nationalité, de sa religion, de son sexe, de son orientation
           sexuelle, de son identité de genre, de son handicap, de son état de santé, de son âge ou de son
           apparence. Pas de symboles ni de «&nbsp;blagues&nbsp;» qui font la même chose.
+        </p>
+        <p>
+          Un filtre automatique bloque à l’envoi une courte liste d’injures haineuses et de menaces explicites,
+          même déguisées (chiffres à la place des lettres, points entre les lettres). Si ton texte est bloqué,
+          reformule-le&nbsp;: il n’est pas publié, et ce blocage ne compte pas comme une sanction. Tu penses que
+          c’est une erreur&nbsp;? Écris-nous à l’adresse indiquée dans les{' '}
+          <InternalLink href="/cgu#moderation">conditions d’utilisation</InternalLink>&nbsp;: une personne vérifie.
         </p>
       </LegalSection>
 

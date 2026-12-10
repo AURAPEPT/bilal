@@ -32,7 +32,7 @@ export const metadata: Metadata = {
     'Les règles du jeu d’Entre-Deux : âge minimum, compte, publications, offres d’emploi, modération, signalements et recours.',
 }
 
-const UPDATED = '2026-12-04'
+const UPDATED = '2026-12-10'
 
 const TOC = [
   { id: 'essentiel', title: 'L’essentiel en bref' },
@@ -234,6 +234,15 @@ export default function CguPage() {
           Des limites automatiques encadrent le nombre de publications (posts, commentaires, messages, offres,
           demandes d’ami, signalements, groupes) sur une période donnée, pour freiner le spam.
         </p>
+        <p>
+          Un filtre automatique refuse aussi, au moment de l’envoi, tout texte (publication, commentaire,
+          message, offre, profil, groupe, nom de conversation) qui contient un terme d’une courte liste
+          d’injures haineuses, de slogans de haine et de menaces explicites, y compris quand ce terme est
+          déguisé (chiffres à la place des lettres, points ou espaces entre les lettres). Le texte refusé n’est
+          pas publié et vous pouvez le reformuler&nbsp;; l’équipe de modération n’en reçoit pas de copie et ce
+          refus n’entraîne, à lui seul, aucune mesure contre votre compte. La liste est tenue par l’équipe de
+          modération et n’est pas publiée, pour ne pas faciliter son contournement.
+        </p>
       </LegalSection>
 
       <LegalSection toc={TOC} id="offres">
@@ -321,9 +330,13 @@ export default function CguPage() {
               droits de chacun.
             </li>
             <li>
-              Aucun outil automatisé ne prend de décision de modération. Les seuls outils automatiques sont les
-              limites de débit anti-spam décrites plus haut. Si nous en ajoutons d’autres, ces CGU seront mises
-              à jour.
+              Aucun outil automatisé ne retire un contenu publié ni ne prend de mesure contre un compte. Les
+              seuls outils automatiques agissent au moment de l’envoi&nbsp;: les limites de débit anti-spam et le
+              filtre de termes décrits à l’article «&nbsp;Règles de publication&nbsp;». Si vous pensez qu’un texte
+              a été refusé à tort, écrivez à{' '}
+              <SiteEmail email={site.dsaContact.email} label="adresse du point de contact" />&nbsp;: une personne
+              de l’équipe examine la demande et corrige la liste si besoin. Si nous ajoutons d’autres outils, ces
+              CGU seront mises à jour.
             </li>
             <li>
               Nous ne surveillons pas en continu les contenus publiés, mais nous agissons promptement dès que

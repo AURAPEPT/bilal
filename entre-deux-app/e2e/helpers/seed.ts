@@ -1,8 +1,11 @@
 // Jeu de données réaliste pour la vérification visuelle et l'accessibilité :
 // deux ami·es, des posts (dont un avec photo), un commentaire, une offre, un groupe,
-// une conversation avec photo. Tout passe par l'API sous RLS (comme l'application).
+// une conversation avec photo. Tout passe par l'API sous RLS (comme l'application) ; les
+// photos sont vérifiées par POST /api/v1/media/verify avant d'être rattachées (serveur Next
+// requis : projets mobile / desktop).
 import { randomBytes, randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
+import { apiVerifyMedia } from './media';
 import { createLoggedInUser, makeFriends, type TestUser } from './users';
 import { realPng } from './ui';
 
@@ -22,6 +25,8 @@ async function uploadPng(user: TestUser, bucket: 'post-media' | 'message-media',
     .from(bucket)
     .upload(path, realPng(320, seed), { contentType: 'image/png' });
   expect(error).toBeNull();
+  const verified = await apiVerifyMedia(user, bucket, [path], ['image']);
+  expect(verified.status, JSON.stringify(verified.json)).toBe(200);
   return path;
 }
 
@@ -88,9 +93,10 @@ export async function seedWorld(): Promise<World> {
   await alice.client.from('messages').insert({ conversation_id: conversationId, sender_id: alice.id, body: 'Tu vas au job dating jeudi ?' });
   await bob.client.from('messages').insert({ conversation_id: conversationId, sender_id: bob.id, body: 'Oui ! On y va ensemble ? Je passe te prendre à 9 h.' });
   const msgPath = await uploadPng(bob, 'message-media', 11);
-  await bob.client
+  const { error: e7 } = await bob.client
     .from('messages')
     .insert({ conversation_id: conversationId, sender_id: bob.id, body: 'Voilà le plan', media_path: msgPath, media_kind: 'image' });
+  expect(e7).toBeNull();
 
   return { alice, bob, postId: post!.id, photoPostId, offerId: offer!.id, groupSlug: slug, conversationId: conversationId as string };
 }

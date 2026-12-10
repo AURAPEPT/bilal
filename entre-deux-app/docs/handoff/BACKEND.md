@@ -1,6 +1,6 @@
 # Passation BACKEND (à lire avant d'écrire une requête Supabase)
 
-État : migrations `supabase/migrations/*.sql` (6 fichiers) + `bash scripts/test-db.sh` vert (13 fichiers, 1162 vérifications).
+État : migrations `supabase/migrations/*.sql` (8 fichiers) + `bash scripts/test-db.sh` vert (15 fichiers, 1320 vérifications, au 10/12/2026).
 Types : `src/lib/database.types.ts` (format CLI : `Tables<'x'>`, `TablesInsert`, `TablesUpdate`, `Enums`, `Constants`). **C'est la référence des noms de colonnes** : lisez-le.
 
 ## Écarts par rapport à ARCHITECTURE.md
@@ -16,7 +16,7 @@ Types : `src/lib/database.types.ts` (format CLI : `Tables<'x'>`, `TablesInsert`,
 - `public.moderation_evidence` + bucket `moderation-evidence` : **service_role seulement** (aucune politique). Preuves des contenus terroristes retirés (règl. 2021/784) : `moderation_action_id`, `removal_order_reference` (≤ 300), `content` (jsonb), `storage_paths` (≤ 20, chemin conseillé `{id}/{uuid}.{ext}` dans le bucket), `retain_until` (défaut +6 mois), `legal_hold`.
 
 ## RPC (security definer, `authenticated` uniquement) — erreurs dans `error.message`
-Codes : `not_authenticated`, `not_onboarded`, `account_suspended`, `invalid_target`, `not_found`, `not_friends`, `invalid_members`, `too_many_members`, `invalid_conversation`, `slug_taken`, `already_friends`, `already_requested`, `request_pending`, `forbidden`, `invalid_media`, `invalid_report`, `invalid_suspension`, `invalid_moderator`, `rate_limited`. **Traduisez chaque code en message français humain.**
+Codes : `not_authenticated`, `not_onboarded`, `account_suspended`, `invalid_target`, `not_found`, `not_friends`, `invalid_members`, `too_many_members`, `invalid_conversation`, `slug_taken`, `already_friends`, `already_requested`, `request_pending`, `forbidden`, `invalid_media`, `invalid_report`, `invalid_suspension`, `invalid_moderator`, `rate_limited`, `content_filtered` (filtre de termes, sur tout `insert`/`update` de texte par un membre). **Traduisez chaque code en message français humain** (`humanizeError()` le fait).
 
 | RPC | Retour | Notes |
 |---|---|---|
@@ -50,10 +50,33 @@ Une décision = **INSERT dans `moderation_actions` avec la session du modérateu
 - `@/lib/media/upload` (client) : `validateMedia(file, bucket)` → `{ok:true,kind,type}|{ok:false,error}` ; `prepareImage(file, {maxDimension?, maxBytes?})` (≤2048 px, ré-encodage canvas = EXIF/GPS supprimés, GIF intact) ; `uploadMedia(bucket, file)` → `{ path, kind, width?, height? }` (chemin `{uid}/{uuid}.{ext}`, erreurs en français affichables) ; `MEDIA_LIMITS`.
 - `@/lib/media/signed` (server-only) : `signPaths('post-media'|'message-media', paths)` → `Record<path,url>` (1 h ; chemin refusé = absent).
 - `@/lib/media/avatar` : `avatarUrl(path | null)`.
-- **Suppression de compte (méthode recommandée, remplace la précédente)** : `auth.admin.deleteUser(uid)` d'abord (archive LCEN par trigger + cascade), puis supprimer par l'API Storage les fichiers de `rpc('list_orphan_media', { p_owner: uid, p_older_than: '0 seconds' })` (lignes `{ bucket_id, name }`). Effacer tout `{uid}/` supprimerait aussi l'avatar d'un groupe qu'il a créé (le groupe lui survit) et les médias conservés comme preuves. Un fichier oublié est rattrapé par la tâche quotidienne (orphelins > 24 h).
+- **Suppression de compte** : `deleteAccountForUser({ user, confirmation, supabase, appleAuthorizationCode? })` (`@/lib/account/delete`, server-only), partagé par la Server Action `deleteAccount` et `POST /api/v1/account/delete`. Ne pas réécrire cette suite ailleurs. Méthode qu'elle applique : `auth.admin.deleteUser(uid)` d'abord (archive LCEN par trigger + cascade), puis supprimer par l'API Storage les fichiers de `rpc('list_orphan_media', { p_owner: uid, p_older_than: '0 seconds' })` (lignes `{ bucket_id, name }`). Effacer tout `{uid}/` supprimerait aussi l'avatar d'un groupe qu'il a créé (le groupe lui survit) et les médias conservés comme preuves. Un fichier oublié est rattrapé par la tâche quotidienne (orphelins > 24 h).
 - `@/lib/email/send` (server-only) : `sendEmail({ to, subject, text, replyTo? })` → `{ ok: true } | { ok: false, error }` (ne lève jamais ; codes `not_configured`, `invalid_recipient`, `invalid_message`, `send_failed`), `isEmailConfigured()`. Texte brut, un destinataire, TLS exigé hors local, aucune adresse ni contenu journalisé. Variables `SMTP_HOST/PORT/USER/PASS/FROM`.
 - Activité : `requireProfile()` enregistre, après la réponse (`after()`) et au plus une fois par jour, l'activité du membre (RPC service_role `record_member_activity`) — comptes inactifs + destinataires actifs. Rien à faire côté pages.
 - Tâche quotidienne `GET /api/cron/retention` (Vercel Cron, `Authorization: Bearer ${CRON_SECRET}`, `vercel.json` 03:17 UTC) : `run_retention()`, suppression des comptes inactifs prévenus, prévenances par e-mail, fichiers orphelins. RPC service_role : `run_retention()`, `list_orphan_media(p_older_than, p_owner, p_limit)`, `claim_inactive_accounts_to_warn(p_limit)`, `mark_inactivity_warned(p_user_ids)`, `inactive_accounts_to_delete(p_limit)`.
+
+## Médias vérifiés et filtre de termes (migration `20261206000800_mobile_api.sql`)
+- **Rattacher un fichier** (`post_media.path`, `messages.media_path`, `profiles.avatar_path`, `communities.avatar_path`) : en session membre, seul un fichier inscrit dans `private.verified_media` est accepté (bon bucket, ce membre, même empreinte `id`/`version` que dans `storage.objects`). Sinon `invalid_media`. Le service_role n'est pas contrôlé.
+- **Inscrire** : toujours par `@/lib/media/verify` (`verifyUploadedMedia`, `verifyUploadedMediaList`, `verifyAndRegisterMedia`), jamais à la main. RPC service_role :
+  - `begin_media_verification(p_owner, p_bucket, p_names)` : limite de 120 fichiers par heure et par membre (`rate_limited`), empreintes ;
+  - `register_verified_media(p_owner, p_bucket, p_items)` : `invalid_media` si un fichier a changé.
+- **Fichier inscrit = figé** : trigger `storage_objects_verified_lock`. Aucun rôle ne peut le remplacer (upsert, suppression puis renvoi, URL signée) ni le renommer. Pour changer un avatar, envoyer un NOUVEAU fichier (nouveau nom).
+- **Purge** : `purge_verified_media()` (service_role), appelée par `/api/cron/retention`. Elle efface les entrées non rattachées depuis plus de 24 h ou dont le fichier a disparu.
+- **Filtre de termes** :
+  - triggers AFTER sur `posts.body`, `comments.body`, `messages.body`, `job_offers` (titre, entreprise, ville, salaire, lien, description, contact), `profiles` (pseudo, nom, bio, recherche, ville), `communities` (adresse, nom, description) et `conversations.title` ;
+  - erreur `content_filtered`, avec le champ en cause dans `hint` (`table.colonne`) ;
+  - ne s'applique qu'aux membres (pas au service_role, ni aux écritures faites par un trigger), et seulement si le texte change.
+- **Ajouter un terme** (modération, avec la clé service_role : SQL Editor de Supabase ou `rest/v1/moderation_terms`) :
+  ```sql
+  insert into public.moderation_terms (term, note) values ('expression exacte', 'pourquoi');
+  insert into public.moderation_terms (term, note) values ('racine*', 'préfixe : racine, racines, racinette…');
+  ```
+  - La forme normalisée et le motif sont calculés par la base. Un doublon est refusé.
+  - Un `*` final fait un préfixe. Sinon, le terme est comparé mot à mot et les lettres répétées sont tolérées.
+  - Ajouter seulement des termes qui n'ont aucun usage légitime (ni nom propre, ni mot courant) : un terme trop large bloque aussi les témoignages.
+  - Tester avec `select private.normalize_filter_text('…')` et `select private.contains_filtered_term('…')`.
+  - Retirer un terme : `delete from public.moderation_terms where normalized = private.normalize_filter_text('…');`.
+- Types : `moderation_terms` et les trois RPC sont dans `src/lib/database.types.ts`, ajoutés à la main (pas de génération CLI disponible).
 
 ## CSP
 Statique dans `next.config.ts` (nonce incompatible avec cacheComponents/PPR) : `script-src 'self' 'unsafe-inline'`, images/médias Supabase + `blob:` (+ `data:` images), `connect-src` Supabase https+wss, `frame-ancestors 'none'`, etc. **N'utilisez aucun script, iframe, police ou image d'un autre domaine** sans le signaler.

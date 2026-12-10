@@ -111,6 +111,7 @@ Types TypeScript : `src/lib/database.types.ts` au format `supabase gen types` (�
 Groupe `(public)` : `/` (landing), `/connexion`, `/mentions-legales`, `/cgu`, `/confidentialite`, `/cookies`, `/regles` (règles de la communauté), `/signaler` (signalement d'un contenu illicite, ouvert à tous).
 Modération (connecté) : `/admin` (file des signalements, réservé aux modérateurs, 404 sinon), `/moderation` (décisions me concernant).
 Routes techniques : `/auth/callback` (échange du code OAuth/PKCE ; le paramètre `next` doit être un chemin relatif commençant par `/` et pas `//`), `/auth/deconnexion` (POST).
+API de l'appli iPhone (jeton Bearer, hors proxy, contrat `docs/API_V1.md`) : `POST /api/v1/media/verify`, `POST /api/v1/account/delete`, `POST /api/v1/activity`.
 Groupe `(app)` (connecté + onboarding fait, sinon redirection) avec la coquille `AppShell` :
 `/bienvenue` (onboarding, hors coquille), `/fil`, `/post/[id]`, `/taff`, `/taff/nouveau`, `/u/[username]`, `/amis`,
 `/messages`, `/messages/[id]`, `/groupes`, `/groupes/nouveau`, `/groupes/[slug]`, `/notifications`, `/parametres`.

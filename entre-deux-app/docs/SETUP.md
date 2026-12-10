@@ -63,6 +63,7 @@ cp .env.example .env.local
 | `NEXT_PUBLIC_SITE_URL` | URL du site sans « / » final (`http://localhost:3000` en local) | publique |
 | `SUPABASE_SERVICE_ROLE_KEY` | Project Settings > API Keys : clé *secret* (`sb_secret_…`) ou ancienne clé *service_role* | **secrète, serveur uniquement** |
 | `CRON_SECRET` | à générer (`openssl rand -hex 32`, lettres et chiffres, ≥ 16 caractères) ; Vercel l'envoie à la tâche planifiée (§ 6) | **secrète, serveur uniquement** |
+| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_CLIENT_IDS` | facultatives, pour l'appli iPhone : révocation des jetons « Se connecter avec Apple » à la suppression d'un compte (§ 5.3). Team ID, Key ID et contenu du fichier `.p8` d'une clé « Sign in with Apple » ; `APPLE_CLIENT_IDS` = bundle ID de l'appli, puis Services ID du site s'il existe, séparés par des virgules. `npm run check:launch` signale une configuration incomplète | **secrètes, serveur uniquement** |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | prestataire d'e-mails transactionnels (SMTP). `SMTP_PORT` : 587 (STARTTLS exigé) ou 465 (TLS) ; `SMTP_FROM` : `Entre-Deux <no-reply@ton-domaine>` sur un domaine authentifié (SPF/DKIM) | **secrètes, serveur uniquement** |
 
 Règles :
@@ -86,15 +87,43 @@ Dans **Authentication > URL Configuration** :
 
 L'application échange le code reçu sur `/auth/callback` (flux PKCE). Le paramètre `next` y est limité aux chemins internes (commençant par `/`, jamais `//`).
 
-### 5.1 bis Lien de connexion par e-mail
+### 5.1 bis E-mail de connexion : lien (site) et code (appli)
 
-Dans **Authentication > Email Templates > Magic Link**, remplace le lien du gabarit par :
+Le même e-mail sert au site et à l'appli iPhone :
+- le site utilise le **lien**, vérifié côté serveur. Il marche aussi s'il est ouvert sur un autre appareil que celui de la demande. Sans ce lien `token_hash`, il ne marche que dans le navigateur qui l'a demandé (l'écran de connexion le dit) ;
+- l'appli utilise le **code** à 6 chiffres (`{{ .Token }}`), saisi dans l'appli puis vérifié par `verifyOtp({ email, token, type: 'email' })`. Un lien ouvert sur l'iPhone mènerait au site, pas à l'appli.
 
+Supabase demande d'ajouter `{{ .Token }}` aux modèles **Magic Link** et **Confirm signup**. Il précise : « If either template still contains a link, users can still sign in by clicking it » ([Passwordless email logins](https://supabase.com/docs/guides/auth/auth-email-passwordless), lu le 06/12/2026). Le même code est valable 1 heure par défaut, et une adresse ne peut redemander un e-mail qu'une fois par 60 secondes (même page).
+
+Dans **Authentication > Email Templates**, remplace les deux modèles. Garde les liens tels quels : `type=email` accepte le jeton d'inscription comme celui de connexion (code source de Supabase Auth, `internal/api/verify.go`, branche `EmailOTPVerification`).
+
+**Magic Link**. Objet : `Ton code de connexion Entre-Deux`
+
+```html
+<h2>Ton code de connexion Entre-Deux</h2>
+<p>Bonjour,</p>
+<p>Pour te connecter à Entre-Deux depuis l’appli, saisis ce code :</p>
+<p style="font-size:28px;font-weight:bold;letter-spacing:6px;font-family:monospace">{{ .Token }}</p>
+<p>Sur le site, tu peux aussi cliquer sur ce lien :</p>
+<p><a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email">Me connecter à Entre-Deux</a></p>
+<p>Le code et le lien sont valables 1 heure et ne servent qu’une fois.<br>
+Si tu n’as rien demandé, ignore cet e-mail : personne ne peut se connecter sans ce code.</p>
 ```
-{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email
+
+**Confirm signup** (envoyé à la première connexion si la confirmation des adresses est activée). Objet : `Confirme ton adresse e-mail Entre-Deux`
+
+```html
+<h2>Bienvenue sur Entre-Deux</h2>
+<p>Bonjour,</p>
+<p>Pour confirmer ton adresse e-mail depuis l’appli, saisis ce code :</p>
+<p style="font-size:28px;font-weight:bold;letter-spacing:6px;font-family:monospace">{{ .Token }}</p>
+<p>Sur le site, tu peux aussi cliquer sur ce lien :</p>
+<p><a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email">Confirmer mon adresse</a></p>
+<p>Le code et le lien sont valables 1 heure et ne servent qu’une fois.<br>
+Si tu n’as rien demandé, ignore cet e-mail.</p>
 ```
 
-Le lien est alors vérifié côté serveur et fonctionne aussi s'il est ouvert sur un autre appareil que celui de la demande. Sans ce changement, il ne fonctionne que dans le navigateur qui l'a demandé (l'écran de connexion le dit). Configure aussi un **SMTP personnalisé** (Authentication > SMTP Settings) : le service d'e-mail intégré de Supabase est limité et réservé aux essais.
+« 1 heure » suppose la durée par défaut. Si tu changes la durée de validité des codes (réglages du fournisseur Email ; emplacement exact à vérifier dans le tableau de bord), corrige le texte. Garde une longueur de code de 6 chiffres : l'appli attend 6 chiffres. La pile locale utilise ces mêmes textes (`scripts/local-stack/templates/`), avec le lien de vérification d'Auth au lieu de `/auth/callback`. Configure aussi un **SMTP personnalisé** (Authentication > SMTP Settings) : le service d'e-mail intégré de Supabase est limité et réservé aux essais.
 
 ### 5.2 Google
 
@@ -116,6 +145,11 @@ Suis la documentation officielle : https://supabase.com/docs/guides/auth/social-
 - La page Supabase décrit, pour le web : l'App ID avec la capacité « Sign in with Apple », le **Services ID** (qui sert d'identifiant client), la déclaration du domaine et de l'URL de retour (le callback Supabase), la clé de signature `.p8`, et la génération du secret client.
 - Le secret client généré à partir de la clé `.p8` **expire** (6 mois au plus selon Apple) : note sa date d'expiration et renouvelle-le avant, sinon la connexion Apple cessera de fonctionner.
 - Apple peut ne transmettre le nom de la personne qu'à la toute première connexion, et peut masquer l'adresse e-mail (relais privé) : l'onboarding fait de toute façon choisir le pseudo et le nom affiché.
+- **Appli iPhone, suppression de compte** : Apple demande, si l'appli propose « Se connecter avec Apple », d'« use the Sign in with Apple REST API to revoke user tokens when deleting an account » ([actualité Apple du 24 mai 2022](https://developer.apple.com/news/?id=12m75xbj)). `POST /api/v1/account/delete` le fait quand l'appli transmet un code d'autorisation Apple récent, si les quatre variables `APPLE_*` (§ 4) sont posées sur Vercel :
+  - `APPLE_PRIVATE_KEY` : le contenu du `.p8`. Une clé « Sign in with Apple » du même Team ID convient ; ce peut être celle du secret client Supabase ;
+  - `APPLE_CLIENT_IDS` : le bundle ID de l'appli en premier, car le code d'une connexion native est émis pour lui.
+
+  Sans ces variables, le compte est quand même supprimé et le serveur journalise « révocation ignorée ». Ce cas n'est pas testé contre le vrai serveur d'Apple : fais l'essai une fois avec un compte de test avant la soumission.
 
 ### 5.4 Lien magique (e-mail)
 

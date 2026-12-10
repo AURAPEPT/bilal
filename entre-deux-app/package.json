@@ -16,6 +16,7 @@
     "test:api": "playwright test --project=api",
     "test:e2e": "playwright test",
     "test:ui": "playwright test --project=mobile --project=desktop",
+    "test:v1": "playwright test --project=v1",
     "test:a11y": "playwright test --project=mobile --project=desktop e2e/ui/a11y.spec.ts",
     "check:launch": "node scripts/check-launch.mjs"
   },

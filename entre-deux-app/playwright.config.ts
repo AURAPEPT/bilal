@@ -2,7 +2,8 @@
 //
 //   npm run stack:up      # PostgreSQL + Auth + PostgREST + Storage + passerelle, écrit .env.e2e
 //   npm run test:api      # e2e/api : sécurité de l'API, sans navigateur ni serveur Next
-//   npm run test:e2e      # tous les projets ; mobile/desktop lancent `next start`
+//   npm run test:v1       # e2e/v1 : routes /api/v1 de l'appli iPhone, sur `next start`
+//   npm run test:e2e      # tous les projets ; mobile/desktop/v1 lancent `next start`
 //                         # sur un build EXISTANT fait avec .env.e2e (pas de `next build` ici)
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -66,6 +67,11 @@ export default defineConfig({
       // Sécurité de l'API (RLS, Storage, RPC, Auth) : supabase-js contre la passerelle.
       name: 'api',
       testDir: './e2e/api',
+    },
+    {
+      // Routes /api/v1 (docs/API_V1.md) appelées en HTTP comme l'appli iPhone : serveur Next requis.
+      name: 'v1',
+      testDir: './e2e/v1',
     },
     {
       name: 'mobile',

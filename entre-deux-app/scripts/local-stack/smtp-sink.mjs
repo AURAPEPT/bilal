@@ -7,21 +7,27 @@
 //   GET    /messages?to=<adresse>          liste (plus récent d'abord)
 //   GET    /messages/latest?to=<adresse>   dernier e-mail reçu par l'adresse (404 sinon)
 //   DELETE /messages[?to=<adresse>]        vide la boîte (ou celle d'une adresse)
+//   GET    /templates/<nom>.html           gabarits d'e-mail français de Supabase Auth
+//                                          (scripts/local-stack/templates, lus par GoTrue :
+//                                          GOTRUE_MAILER_TEMPLATES_*, voir up.sh)
 //
-// Chaque message : { id, from, to[], subject, date, text, html, links[], verifyLinks[] }
+// Chaque message : { id, from, to[], subject, date, text, html, links[], verifyLinks[], otp }
 // `verifyLinks` = liens …/auth/v1/verify?… (lien magique, confirmation, etc.).
+// `otp` = code de connexion à 6 chiffres de l'e-mail (gabarits ci-dessus), ou null.
 // Les messages bruts sont aussi écrits dans MAIL_DIR (débogage).
 // =============================================================================
 import net from 'node:net';
 import http from 'node:http';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const SMTP_PORT = Number(process.env.SMTP_PORT || 54325);
 const HTTP_PORT = Number(process.env.MAIL_HTTP_PORT || 54324);
 const HOST = process.env.MAIL_HOST || '127.0.0.1';
 const MAIL_DIR = process.env.MAIL_DIR || '';
 const MAX_MESSAGES = 2000;
+const TEMPLATES_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'templates');
 
 const messages = [];
 let counter = 0;
@@ -113,6 +119,12 @@ function extractLinks(html, text) {
   return [...links];
 }
 
+// Code à usage unique ({{ .Token }}) : nombre isolé de 6 à 10 chiffres, hors liens.
+function extractOtp(html, text) {
+  const plain = `${text}\n${decodeEntities(html.replace(/<[^>]*>/g, ' '))}`.replace(/https?:\/\/[^\s"'<>]+/g, ' ');
+  return /(?:^|[^\d])(\d{6,10})(?![\d])/.exec(plain)?.[1] ?? null;
+}
+
 function parseMessage(raw, envelope) {
   const { headers } = splitEntity(raw);
   const parts = { html: [], text: [] };
@@ -130,6 +142,7 @@ function parseMessage(raw, envelope) {
     html,
     links,
     verifyLinks: links.filter((l) => /\/auth\/v1\/verify\?/.test(l) || /\/verify\?token=/.test(l)),
+    otp: extractOtp(html, text),
   };
 }
 
@@ -213,6 +226,18 @@ const api = http.createServer((req, res) => {
   const to = url.searchParams.get('to')?.toLowerCase();
   const filtered = to ? messages.filter((m) => m.to.includes(to)) : messages;
   if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, count: messages.length });
+  const template = /^\/templates\/([a-z_]+)\.html$/.exec(url.pathname);
+  if (req.method === 'GET' && template) {
+    readFile(path.join(TEMPLATES_DIR, `${template[1]}.html`), 'utf8').then(
+      (body) => {
+        const data = Buffer.from(body);
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': data.length });
+        res.end(data);
+      },
+      () => send(res, 404, { message: 'gabarit inconnu' }),
+    );
+    return undefined;
+  }
   if (req.method === 'GET' && url.pathname === '/messages') return send(res, 200, filtered);
   if (req.method === 'GET' && url.pathname === '/messages/latest') {
     return filtered.length ? send(res, 200, filtered[0]) : send(res, 404, { message: 'aucun e-mail' });

@@ -1,7 +1,8 @@
 # Sécurité — Entre-Deux
 
-État au 5 décembre 2026, après l'audit de la phase 3. Ce document décrit le modèle de sécurité, les
-constats de l'audit et leur suite, puis ce que l'éditeur doit faire avant la mise en ligne.
+État au 10 décembre 2026 : audit de la phase 3, puis ajout de l'API `/api/v1` de l'appli iPhone
+(migration `20261206000800_mobile_api.sql`). Ce document décrit le modèle de sécurité, les constats de
+l'audit et leur suite, puis ce que l'éditeur doit faire avant la mise en ligne.
 
 ## 1. Modèle de sécurité
 
@@ -17,14 +18,38 @@ attestation d'âge) ne sont lisibles que par le membre lui-même, via `my_profil
 `security definer` fixent `search_path = ''`. La clé `service_role` n'est lue que côté serveur
 (`src/lib/supabase/admin.ts`) et n'est utilisée que dans :
 `api/cron/retention`, `actions/admin.ts` (modération, après contrôle du rôle), `actions/notices.ts`
-(formulaire public), `actions/settings.ts` (suppression du compte), `media/cleanup.ts`, `media/verify.ts`,
-`moderation/queries.ts`, `moderation/storage.ts` et `supabase/activity.ts`.
+(formulaire public), `account/delete.ts` (suppression du compte, site et appli), `media/cleanup.ts`,
+`media/verify.ts` (site et `POST /api/v1/media/verify`), `moderation/queries.ts`, `moderation/storage.ts`
+et `supabase/activity.ts` (site et `POST /api/v1/activity`).
 
 **Fichiers.** Chaque membre n'écrit que dans son dossier `{uid}/`, sous un nom `uuid.ext`. Les buckets
 limitent les types et la taille. Avant d'enregistrer un post, un message ou un avatar, le serveur lit
-les premiers octets du fichier pour vérifier son type réel. Les médias des posts et des messages sont
-privés (URL signées). Un fichier figé comme preuve de modération n'est pas supprimable par son
-propriétaire.
+les premiers octets du fichier pour vérifier son type réel (`src/lib/media/verify.ts`, appelé par les
+Server Actions et par `POST /api/v1/media/verify`). Le fichier est alors inscrit dans un registre
+(`private.verified_media`), et la base n'accepte qu'un fichier inscrit (voir B2). Les médias des posts
+et des messages sont privés (URL signées). Un fichier figé comme preuve de modération n'est pas
+supprimable par son propriétaire.
+
+**Fichier vérifié = fichier figé.** Un trigger sur `storage.objects`
+(`storage_objects_verified_lock`) refuse, pour tous les rôles :
+- un nouvel envoi sous le nom d'un fichier inscrit (upsert, suppression puis renvoi, URL signée
+  d'envoi obtenue avant la vérification) ;
+- tout changement de version, d'identifiant ou de nom de ce fichier.
+
+Ce trigger est nécessaire parce que Storage « skips policy checks for … uploads through a signed URL »
+([documentation Supabase, Storage access control](https://supabase.com/docs/guides/storage/security/access-control)) :
+une politique RLS ne suffirait pas. Supabase autorise les triggers sur `storage.objects` (« Create RLS
+policies and database triggers on the following tables: … storage.objects »,
+changelog [« Restricting Access on Auth, Storage, and Realtime Schemas on April 21, 2025 »](https://supabase.com/changelog/34270-restricting-access-on-auth-storage-and-realtime-schemas-on-april-21-2025)).
+À vérifier sur le projet hébergé : la pile locale reproduit l'API Storage, pas le service de Supabase.
+
+Le registre garde aussi l'empreinte du fichier (`id` et `version` de `storage.objects`), lue **avant**
+la lecture de son contenu :
+- l'inscription est refusée si le fichier a été remplacé pendant la vérification ;
+- le rattachement est refusé si l'empreinte ne correspond plus.
+
+Les entrées inutiles (fichier jamais rattaché après 24 h, ou disparu) sont purgées chaque jour par
+`purge_verified_media()`.
 
 **Formulaires et actions.** Toutes les entrées passent par zod. Next.js compare l'en-tête `Origin` des
 Server Actions à l'hôte de la requête pour bloquer les requêtes intersites (documentation Next :
@@ -33,7 +58,10 @@ déconnexion (`POST /auth/deconnexion`) a son propre contrôle d'origine. Les re
 n'acceptent qu'un chemin interne.
 
 **Abus.** Des limites de débit en base couvrent les posts, commentaires, messages, demandes d'ami,
-offres, groupes, signalements et « j'aime ». Le formulaire public `/signaler` combine :
+offres, groupes, signalements, « j'aime » et la vérification de fichiers (120 par heure et par membre).
+Un filtre de termes refuse à l'envoi les textes de membres qui contiennent une injure haineuse ou une
+menace explicite de `public.moderation_terms`, même déguisée (`content_filtered`, voir
+`docs/CONFORMITE.md` D6). Le serveur (service_role) n'est pas filtré. Le formulaire public `/signaler` combine :
 - un champ « pot de miel » ;
 - un jeton signé à usage unique ;
 - un délai minimal de remplissage ;
@@ -44,6 +72,20 @@ jamais liée à la notice, effacée sous 48 h.
 
 **Temps réel.** Seules `messages` et `notifications` sont publiées. Supabase n'applique pas la RLS aux
 événements `DELETE` (ils ne transmettent que la clé primaire), d'où l'exclusion de `conversation_members`.
+
+**API de l'appli iPhone** (`/api/v1/*`, contrat `docs/API_V1.md`) :
+- authentification par `Authorization: Bearer`, vérifiée par `auth.getUser(token)` ;
+- client Supabase lié au jeton (RLS du membre), sans cookie ;
+- routes exclues du proxy : ni redirection ni cookie ;
+- corps JSON de 16 Kio au plus, schéma zod strict, sans CORS ;
+- erreurs sans détail technique, réponses `no-store`.
+
+La suppression de compte (`account/delete.ts`) est partagée avec la Server Action et exige le pseudo.
+Si le compte est lié à Apple, le serveur peut révoquer ses jetons « Se connecter avec Apple » avec une
+clé `.p8` (variables `APPLE_*`, serveur uniquement). Le secret client est un JWT ES256 signé avec
+`node:crypto`. La révocation se fait au mieux : elle ne bloque jamais la suppression, et le journal ne
+contient aucun identifiant. Apple demande d'« use the Sign in with Apple REST API to revoke user tokens
+when deleting an account » ([actualité du 24 mai 2022](https://developer.apple.com/news/?id=12m75xbj)).
 
 **En-têtes HTTP** (`next.config.ts`) : CSP, HSTS 2 ans, `X-Content-Type-Options: nosniff`,
 `frame-ancestors 'none'` et `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`.
@@ -58,7 +100,7 @@ jamais liée à la notice, effacée sous 48 h.
 | M3 | L'avatar d'un groupe pouvait pointer vers le fichier d'un autre membre, qui survivait alors à la suppression de son compte. | Moyenne | **Corrigé** : trigger `communities_avatar_guard`. |
 | M4 | Les `DELETE` Realtime de `conversation_members` échappaient à la RLS : on pouvait voir les départs de conversations dont on n'est pas membre. | Moyenne | **Corrigé** : table retirée de la publication, ajout à un groupe signalé par la notification `conversation_added`. |
 | B1 | Date de suspension, acceptation des CGU et attestation d'âge des autres membres lisibles par l'API. | Basse | **Corrigé** : droits de lecture par colonne et `my_profile()`. |
-| B2 | Un membre qui appelle l'API directement peut rattacher un fichier de son dossier à son post sans la vérification du type réel faite par l'application. | Basse | **Accepté** : le bucket limite déjà les types et la taille, et le fichier est servi depuis le domaine Supabase avec son type déclaré (`nosniff`). |
+| B2 | Un membre qui appelle l'API directement peut rattacher un fichier de son dossier à son post sans la vérification du type réel faite par l'application. | Basse | **Corrigé** le 10/12/2026 (migration `20261206000800`). Un trigger exige un fichier inscrit au registre des médias vérifiés, du bon bucket, à ce membre, avec la même empreinte. Il couvre `post_media`, `messages.media_path`, `profiles.avatar_path` et `communities.avatar_path`. Un fichier inscrit ne peut plus être remplacé : trigger sur `storage.objects`, URL signées comprises. |
 | B3 | Cookies de session sans l'attribut `Secure`. | Basse | **Corrigé**. |
 | B4 | Connexion forcée : un lien `token_hash` envoyé par un tiers connecte la victime au compte de ce tiers. | Basse | **Accepté** pour l'instant. Piste : une page intermédiaire avec un bouton « Se connecter » (POST), qui éviterait aussi que les antivirus de messagerie consomment le lien. |
 | B5 | Le message d'erreur d'une demande d'ami vers un compte bloqué différait des autres. | Basse | **Corrigé** : message neutre. |
@@ -68,20 +110,25 @@ jamais liée à la notice, effacée sous 48 h.
 
 ## 3. Tests
 
-- Base de données : `bash scripts/test-db.sh`, 14 scénarios et 1 208 vérifications, dont
-  `98_security.sql` pour les correctifs ci-dessus.
-- API (RLS, Auth, Storage) : `npm run test:api`, sur la pile locale (`docs/TESTING.md`).
+- Base de données : `bash scripts/test-db.sh`, 15 scénarios et 1 320 vérifications, dont
+  `98_security.sql` pour les correctifs ci-dessus et `99_mobile_api.sql` (registre, fichiers figés,
+  limite, filtre de termes).
+- API (RLS, Auth, Storage) : `npm run test:api`, sur la pile locale (`docs/TESTING.md`), dont
+  `mobile-api.spec.ts` (écrasement d'un fichier vérifié, y compris par URL signée ; filtre).
+- Routes `/api/v1` et révocation Apple (contre un faux serveur Apple local) : `npm run test:v1`.
 - Navigateur (parcours, accessibilité) : `docs/TESTING.md`.
 
-Non testable en local : la connexion Google et Apple, Realtime (pas d'émulateur dans la pile locale),
-les en-têtes posés par Vercel.
+Non testable en local : la connexion Google et Apple, la révocation auprès du vrai serveur Apple,
+Realtime (pas d'émulateur dans la pile locale), les en-têtes posés par Vercel, le trigger sur
+`storage.objects` face au vrai service Storage de Supabase.
 
 ## 4. Avant la mise en ligne (éditeur)
 
-1. **Secrets.** `SUPABASE_SERVICE_ROLE_KEY` et `CRON_SECRET` (16 caractères ou plus) uniquement dans
-   les variables d'environnement Vercel, jamais avec le préfixe `NEXT_PUBLIC_`. Changer la clé
+1. **Secrets.** `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET` (16 caractères ou plus) et, pour l'appli,
+   `APPLE_PRIVATE_KEY` uniquement dans les variables d'environnement Vercel, jamais avec le préfixe
+   `NEXT_PUBLIC_`. Changer la clé
    `service_role` invalide les formulaires `/signaler` déjà ouverts : c'est sans conséquence.
-2. **Pare-feu.** Ajouter une limitation de débit par IP sur `/signaler`, `/connexion` et `/auth/*`
+2. **Pare-feu.** Ajouter une limitation de débit par IP sur `/signaler`, `/connexion`, `/auth/*` et `/api/v1/*`
    (Vercel Firewall ou équivalent ; vérifier ce que comprend l'offre choisie). Les limites en base
    protègent les données, pas la capacité du serveur.
 3. **Supabase Auth.** URL du site et liste blanche des redirections réduite à

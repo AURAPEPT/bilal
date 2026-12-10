@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { APP_ERROR_MESSAGES, GENERIC_ERROR_MESSAGE, errorCode } from '@/lib/errors'
+import { GENERIC_ERROR_MESSAGE, errorCode } from '@/lib/errors'
 import { createAdminClient } from '@/lib/supabase/admin'
 
 /**
@@ -152,6 +152,8 @@ const MESSAGES = {
   invalidContent: 'Ce fichier n’est pas une image ou une vidéo valide.',
   changed: 'Ce fichier a changé pendant la vérification. Renvoie-le.',
   unavailable: 'L’envoi de fichiers est momentanément indisponible. Réessaie plus tard.',
+  // Limite horaire (120 fichiers) : « dans une minute » serait faux.
+  rateLimited: 'Tu as envoyé beaucoup de fichiers d’un coup. Réessaie un peu plus tard.',
 } as const
 
 function failure(code: VerifyErrorCode, error: string): VerifyFailure {
@@ -198,7 +200,7 @@ export async function verifyAndRegisterMedia(
   const begin = await admin.rpc('begin_media_verification', { p_owner: userId, p_bucket: bucket, p_names: paths })
   if (begin.error) {
     const code = errorCode(begin.error)
-    if (code === 'rate_limited') return failure('rate_limited', APP_ERROR_MESSAGES.rate_limited)
+    if (code === 'rate_limited') return failure('rate_limited', MESSAGES.rateLimited)
     if (code === 'invalid_media') {
       await removeAll()
       return failure('invalid_media', MESSAGES.invalidPath)

@@ -105,6 +105,14 @@ AUTH_ENV=(
   "GOTRUE_MAILER_URLPATHS_CONFIRMATION=$VERIFY_URL"
   "GOTRUE_MAILER_URLPATHS_RECOVERY=$VERIFY_URL"
   "GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE=$VERIFY_URL"
+  # Gabarits français avec le code à 6 chiffres ({{ .Token }}) ET le lien : connexion par code
+  # de l'appli iPhone (signInWithOtp + verifyOtp) et par lien du site. Servis par le puits SMTP
+  # (scripts/local-stack/templates), lus par GoTrue au premier envoi (repli : gabarit anglais
+  # par défaut, sans code, si le puits ne répond pas).
+  "GOTRUE_MAILER_TEMPLATES_MAGIC_LINK=http://127.0.0.1:$MAIL_HTTP_PORT/templates/magic_link.html"
+  "GOTRUE_MAILER_TEMPLATES_CONFIRMATION=http://127.0.0.1:$MAIL_HTTP_PORT/templates/confirmation.html"
+  "GOTRUE_MAILER_SUBJECTS_MAGIC_LINK=Ton code de connexion Entre-Deux"
+  "GOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirme ton adresse e-mail Entre-Deux"
   "GOTRUE_SMTP_HOST=127.0.0.1"
   "GOTRUE_SMTP_PORT=$SMTP_PORT"
   "GOTRUE_SMTP_USER="
@@ -168,6 +176,11 @@ psql_as postgres -c "notify pgrst, 'reload schema'" >/dev/null
 # -----------------------------------------------------------------------------
 # 5. Services
 # -----------------------------------------------------------------------------
+# Puits SMTP d'abord : il sert aussi les gabarits d'e-mail lus par Auth.
+if ! is_running smtp; then
+  start_service smtp env SMTP_PORT="$SMTP_PORT" MAIL_HTTP_PORT="$MAIL_HTTP_PORT" MAIL_DIR="$MAIL_DIR" \
+    "$NODE_BIN" "$LOCAL_STACK_DIR/smtp-sink.mjs"
+fi
 if ! is_running auth; then
   start_service auth env "${AUTH_ENV[@]}" "$AUTH_BIN" serve
 fi
@@ -192,10 +205,6 @@ if ! is_running postgrest; then
   start_service postgrest "$POSTGREST_BIN" "$STACK_STATE/postgrest.conf"
 fi
 
-if ! is_running smtp; then
-  start_service smtp env SMTP_PORT="$SMTP_PORT" MAIL_HTTP_PORT="$MAIL_HTTP_PORT" MAIL_DIR="$MAIL_DIR" \
-    "$NODE_BIN" "$LOCAL_STACK_DIR/smtp-sink.mjs"
-fi
 if ! is_running storage; then
   start_service storage env STORAGE_PORT="$STORAGE_PORT" JWT_SECRET="$JWT_SECRET" STORAGE_DIR="$STORAGE_DIR" \
     PG_HOST=127.0.0.1 PG_PORT="$PG_PORT" PG_USER=supabase_storage_admin PG_DATABASE=postgres \

@@ -63,6 +63,7 @@ if (!check.ok) return { ok: false, error: check.error } // les fichiers invalide
 // check.media[i] = { kind: 'image' | 'video', mime } → utiliser ce kind (pas celui envoyé par le client)
 ```
 Buckets : `'avatars'` (image), `'post-media'` (image/vidéo), `'message-media'` (image). Testé contre la pile locale (`e2e/server/media-verify.mts`).
+Depuis la migration `20261206000800_mobile_api.sql`, cette vérification **inscrit** aussi le fichier au registre des médias vérifiés : sans elle, la base refuse le rattachement (`invalid_media`). Un fichier vérifié ne peut plus être remplacé : pour changer une photo, envoyer un nouveau fichier. L'appli iPhone passe par `POST /api/v1/media/verify` (`docs/API_V1.md`). Échecs possibles : `check.code` = `invalid_media` (fichiers supprimés), `rate_limited` (120 par heure, fichiers gardés), `server_error`, `unavailable`.
 
 ## Décisions juridiques (coordinateur) — OBLIGATOIRE
 Lire `docs/CONFORMITE.md` §0 (D1 à D5) et la ligne de son agent au §3 avant d'écrire un formulaire. Résumé :

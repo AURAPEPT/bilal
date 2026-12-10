@@ -125,11 +125,11 @@ copies ; journal des décisions en ajout seul. À compléter par l'éditeur : ge
 
 | Rubrique | Contenu |
 |---|---|
-| Finalité | Limiter le spam et les abus, sécuriser le service. |
+| Finalité | Limiter le spam et les abus, sécuriser le service : vérifier le type réel des fichiers envoyés, refuser à l'envoi les textes contenant un terme de la liste de filtrage (injures haineuses, menaces explicites). |
 | Base légale | Intérêt légitime — art. 6.1.f. |
-| Données | `private.rate_limit_events` (utilisateur, action, date) ; journaux techniques Vercel et Supabase (IP, date, requête, navigateur). |
+| Données | `private.rate_limit_events` (utilisateur, action, date) ; `private.verified_media` (fichier vérifié : bucket, chemin, propriétaire, type réel, empreinte, date) ; journaux techniques Vercel et Supabase (IP, date, requête, navigateur). Le filtre de termes lit le texte au moment de l'envoi sans rien enregistrer : un texte refusé n'est pas stocké en base. La liste `public.moderation_terms` ne contient aucune donnée personnelle. |
 | Destinataires | Éditeur (administrateurs) ; sous-traitants. |
-| Durée | Journal anti-abus : ~25 h (purge automatique) et à la suppression du compte ; journaux des prestataires : durée du prestataire (Vercel : 1 h Hobby / 1 jour Pro ; Supabase : À_COMPLÉTER) — au plus 1 an. |
+| Durée | Journal anti-abus : ~25 h (purge automatique) et à la suppression du compte ; registre des fichiers vérifiés : tant que le fichier est utilisé (post, message, avatar), sinon 24 h (purge quotidienne), et à la suppression du compte ; journaux des prestataires : durée du prestataire (Vercel : 1 h Hobby / 1 jour Pro ; Supabase : À_COMPLÉTER) — au plus 1 an. |
 
 ## T10 — E-mails de service
 

@@ -5,7 +5,13 @@ import { verifyUploadedMedia, sniffMedia } from '@/lib/media/verify'
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
 const service = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } })
-const uid = crypto.randomUUID()
+// Vrai compte : le registre des médias vérifiés (migration 8) référence auth.users.
+const { data: created, error: createError } = await service.auth.admin.createUser({
+  email: `media-verify.${crypto.randomUUID().slice(0, 8)}@entre-deux.test`,
+  email_confirm: true,
+})
+if (createError || !created.user) throw new Error('createUser ' + createError?.message)
+const uid = created.user.id
 const png = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'))
 const html = new TextEncoder().encode('<html><script>alert(1)</script></html>')
 const mp4 = Uint8Array.from([0,0,0,0x18, ...Buffer.from('ftypisom'), 0,0,2,0, ...Buffer.from('isomiso2')])
@@ -36,3 +42,7 @@ check('chemin hors de son dossier refusé', !(await verifyUploadedMedia('post-me
 check('chemin avec ../ refusé', !(await verifyUploadedMedia('post-media', `${uid}/../x.png`, uid)).ok)
 check('HEIC non accepté', sniffMedia(heic) === null)
 check('avatar GIF refusé (bucket avatars)', !(await (async () => { const p = `${uid}/${crypto.randomUUID()}.gif`; await service.storage.from('avatars').upload(p, Buffer.from('GIF89a\x01\x00\x01\x00'), { contentType: 'image/png' }).catch(()=>{}); return verifyUploadedMedia('avatars', p, uid, 'image') })()).ok)
+// Inscrite au registre : le fichier vérifié n'est plus remplaçable, même par le service_role.
+const overwrite = await service.storage.from('post-media').upload(p1, html, { contentType: 'image/png', upsert: true })
+check('image vérifiée inscrite au registre (écrasement refusé)', overwrite.error !== null)
+await service.auth.admin.deleteUser(uid)

@@ -2,6 +2,7 @@
 // signées soumises à la visibilité du post (politiques de storage.objects).
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { registerVerifiedMedia } from '../helpers/media';
 import { anonClient, tinyPng } from '../helpers/supabase';
 import { createLoggedInUser, makeFriends, type TestUser } from '../helpers/users';
 
@@ -19,6 +20,8 @@ test.beforeAll(async () => {
   privatePath = `${alice.id}/${randomUUID()}.png`;
   const up = await alice.client.storage.from('post-media').upload(privatePath, tinyPng(), { contentType: 'image/png' });
   expect(up.error).toBeNull();
+  // Fichier vérifié par le serveur avant d'être rattaché (registre, migration 8).
+  await registerVerifiedMedia(alice.id, 'post-media', [privatePath]);
   const { data: post, error } = await alice.client
     .from('posts')
     .insert({ body: 'Photo pour mes amis', category: 'sortie', visibility: 'friends' })
