@@ -24,6 +24,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { ConfigErrorScreen } from '@/features/coquille/StatusScreens'
 import { MEMBER_ROUTES } from '@/features/coquille/routes'
 import { useNativeHeaderOptions } from '@/features/coquille/TabStack'
+import { ReminderTapHandler } from '@/features/suivi/reminderTaps'
 import { AuthProvider, useAuth } from '@/lib/auth'
 import { BadgesProvider } from '@/lib/badges'
 import { envResult } from '@/lib/env'
@@ -100,7 +101,7 @@ function SplashGate({ ready, children }: { ready: boolean; children: ReactNode }
 }
 
 function RootNavigator({ ready }: { ready: boolean }) {
-  const { gate } = useAuth()
+  const { gate, user } = useAuth()
   const headerOptions = useNativeHeaderOptions()
 
   return (
@@ -120,6 +121,8 @@ function RootNavigator({ ready }: { ready: boolean }) {
         </Stack.Protected>
         <Stack.Screen name="+not-found" options={{ title: 'Page introuvable' }} />
       </Stack>
+      {/* Rappels de relance de Mon suivi : notifications locales, iPhone seulement. */}
+      {Platform.OS !== 'web' && gate === 'app' ? <ReminderTapHandler userId={user?.id ?? null} /> : null}
     </SplashGate>
   )
 }
