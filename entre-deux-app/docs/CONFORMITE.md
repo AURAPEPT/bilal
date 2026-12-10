@@ -173,6 +173,28 @@ contenus créés par les utilisateurs « A method for filtering objectionable ma
     sans le terme en cause ni les voies de recours ;
   - la liste de départ (`supabase/migrations/20261206000800_mobile_api.sql`) doit être relue.
 
+### D7 — Données gardées sur le téléphone par l'appli iPhone (coordinateur)
+
+Ajouté le 10/12/2026. L'appli (`../entre-deux-mobile`, `docs/FONCTIONNALITES.md` §4 et §5) garde sur l'appareil
+seulement, sans jamais les envoyer au serveur :
+- « Mon suivi » (candidatures, notes, dates de relance) ;
+- les favoris d'offres ;
+- la liste de contrôle d'entretien ;
+- le thème choisi.
+
+Les rappels de relance sont des notifications locales programmées par le téléphone : aucun jeton push, aucun serveur.
+
+- **Fait** : `/confidentialite`, nouvelle rubrique « L'application iPhone » (mise à jour du 10/12/2026). Le même jour,
+  la rubrique « Ce que nous ne faisons pas » a été corrigée pour mentionner le filtre de termes (D6).
+- **À vérifier par le juriste** : l'éditeur n'a aucun accès à ces données. Reste à confirmer qu'elles sortent bien
+  du registre des traitements et de l'export art. 15 / 20. Notre lecture : elles en sortent, parce que l'éditeur ne
+  les traite pas. Ce n'est pas vérifié.
+- **Article 82 de la loi Informatique et Libertés** (lecture ou écriture d'informations sur le terminal) :
+  - stocker ces données sert uniquement une fonction demandée par la personne ;
+  - l'exemption de consentement de l'art. 82 couvre en principe ce cas (« strictement nécessaire à la fourniture
+    d'un service de communication en ligne à la demande expresse de l'utilisateur ») ;
+  - à confirmer par le juriste.
+
 ---
 
 ## 1. Tableau des obligations

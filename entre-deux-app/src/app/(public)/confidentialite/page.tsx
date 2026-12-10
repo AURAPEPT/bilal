@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     'Quelles données Entre-Deux utilise, pourquoi, combien de temps, qui y a accès et comment exercer vos droits.',
 }
 
-const UPDATED = '2026-12-04'
+const UPDATED = '2026-12-10'
 
 const TOC = [
   { id: 'essentiel', title: 'L’essentiel' },
@@ -43,6 +43,7 @@ const TOC = [
   { id: 'securite', title: 'Sécurité' },
   { id: 'droits', title: 'Vos droits' },
   { id: 'mineurs', title: 'Si vous avez entre 15 et 18 ans' },
+  { id: 'appli', title: 'L’application iPhone' },
   { id: 'emails', title: 'Les e-mails que nous envoyons' },
   { id: 'modifications', title: 'Modifications de cette politique' },
 ] as const satisfies readonly TocEntry[]
@@ -53,7 +54,7 @@ const PROCESSING_ROWS: readonly (readonly ReactNode[])[] = [
   [
     'Créer votre compte et vous connecter',
     <>
-      Adresse e-mail, identifiant technique, mode de connexion (Google, Apple ou lien par e-mail) et, selon
+      Adresse e-mail, identifiant technique, mode de connexion (Google, Apple, lien ou code par e-mail) et, selon
       le fournisseur, nom et photo qu’il transmet&nbsp;; dates de création et de dernière connexion&nbsp;; dates
       d’acceptation des CGU et d’attestation d’âge.
     </>,
@@ -232,7 +233,9 @@ export default function ConfidentialitePage() {
             <li>Pas de publicité ni de traceurs publicitaires ou de mesure d’audience.</li>
             <li>
               Pas de décision entièrement automatisée produisant des effets juridiques à votre égard (article 22
-              du RGPD)&nbsp;: seules des limites anti-spam s’appliquent automatiquement.
+              du RGPD)&nbsp;: seules des limites anti-spam et un filtre de termes interdits s’appliquent
+              automatiquement (un texte qui contient un terme de la liste est refusé avant publication, et vous
+              pouvez le reformuler).
             </li>
             <li>Pas de vente ni de location de données, pas d’utilisation de vos contenus pour entraîner une IA.</li>
           </Bullets>
@@ -323,7 +326,7 @@ export default function ConfidentialitePage() {
       <LegalSection toc={TOC} id="securite">
         <Bullets>
           <li>Connexion chiffrée (HTTPS) sur tout le site.</li>
-          <li>Pas de mot de passe à retenir ni à stocker&nbsp;: connexion par Google, Apple ou lien envoyé par e-mail.</li>
+          <li>Pas de mot de passe à retenir ni à stocker&nbsp;: connexion par Google, Apple, ou lien ou code envoyé par e-mail.</li>
           <li>
             Règles d’accès appliquées par la base de données pour chaque ligne&nbsp;: un membre ne peut lire que ce
             qu’il a le droit de voir.
@@ -391,6 +394,34 @@ export default function ConfidentialitePage() {
           <li>
             un problème, un message qui vous met mal à l’aise&nbsp;? Bloquez, signalez, et parlez-en à un adulte
             de confiance ou au <strong>3018</strong> (gratuit, anonyme).
+          </li>
+        </Bullets>
+      </LegalSection>
+
+      <LegalSection toc={TOC} id="appli">
+        <p>
+          L’application iPhone utilise le même compte et les mêmes données que le site&nbsp;: tout ce qui est
+          décrit plus haut s’y applique. Elle ajoute des fonctions dont les données restent{' '}
+          <strong>uniquement sur votre téléphone</strong>&nbsp;:
+        </p>
+        <Bullets>
+          <li>
+            «&nbsp;Mon suivi&nbsp;» (vos candidatures, notes et dates de relance), vos offres favorites, la liste de
+            contrôle d’entretien et votre choix de thème. Ces données ne nous sont jamais envoyées&nbsp;: nous n’y
+            avons pas accès et elles ne figurent donc pas dans l’export de vos données. Elles sont effacées si
+            vous supprimez l’application, ou depuis Paramètres &gt; Compte.
+          </li>
+          <li>
+            Les rappels de relance sont des notifications programmées par votre téléphone lui-même, sans passer
+            par nos serveurs. L’autorisation vous est demandée au premier rappel&nbsp;; vous pouvez la refuser.
+          </li>
+          <li>
+            Votre session de connexion est conservée chiffrée sur le téléphone (clé gardée dans le trousseau
+            d’iOS).
+          </li>
+          <li>
+            L’application n’accède à vos photos, à l’appareil photo ou au micro que lorsque vous choisissez
+            d’ajouter une photo ou une vidéo.
           </li>
         </Bullets>
       </LegalSection>
