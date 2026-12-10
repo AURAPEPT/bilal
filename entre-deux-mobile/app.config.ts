@@ -60,7 +60,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       CFBundleLocalizations: ['fr'],
     },
     // API « à raison déclarée » utilisées par les dépendances (relevé dans leurs
-    // PrivacyInfo.xcprivacy, contrôlé par src/__tests__/privacy-manifest.test.ts).
+    // PrivacyInfo.xcprivacy, contrôlé par __tests__/privacy-manifest.test.ts).
     // Les données collectées se déclarent dans App Store Connect (voir docs/SETUP.md).
     privacyManifests: {
       NSPrivacyAccessedAPITypes: [

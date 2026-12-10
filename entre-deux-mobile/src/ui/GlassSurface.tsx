@@ -1,4 +1,4 @@
-import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect'
+import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect'
 import type { ReactNode } from 'react'
 import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { useIncreaseContrast, useReduceTransparency, useTheme } from '@/theme'
@@ -17,11 +17,15 @@ export type GlassSurfaceProps = {
   testID?: string
 }
 
-/** Vrai si le verre Liquid Glass peut être dessiné (iOS 26+, pas le web ni les iOS plus anciens). */
+/**
+ * Vrai si le verre Liquid Glass peut être dessiné (iOS 26+, pas le web ni les iOS plus anciens).
+ * `isGlassEffectAPIAvailable()` en plus : certaines bêtas d'iOS 26 n'ont pas l'API et
+ * `GlassView` y planterait (doc du module, expo/expo#40911).
+ */
 export function canUseLiquidGlass(): boolean {
   if (Platform.OS !== 'ios') return false
   try {
-    return isLiquidGlassAvailable()
+    return isLiquidGlassAvailable() && isGlassEffectAPIAvailable()
   } catch {
     return false
   }
