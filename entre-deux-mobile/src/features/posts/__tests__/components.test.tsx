@@ -50,7 +50,7 @@ const POST: PostView = {
   community: null,
 }
 
-async function renderWithProviders(ui: ReactElement, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+async function renderWithProviders(ui: ReactElement, client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } } })) {
   const result = await render(
     <QueryClientProvider client={client}>
       <ThemeProvider>
@@ -85,7 +85,7 @@ describe('PostCard', () => {
   })
 
   it('« j’aime » optimiste avec retour haptique, enregistré pour la bonne personne', async () => {
-    const client = new QueryClient()
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity }, mutations: { gcTime: Infinity } } })
     client.setQueryData(postKeys.detail('p1'), POST)
     await renderWithProviders(<CachedCard id="p1" />, client)
     await fireEvent.press(screen.getByTestId('post-like-p1'))
@@ -97,7 +97,7 @@ describe('PostCard', () => {
 
   it('échec réseau : le « j’aime » est annulé et un message s’affiche', async () => {
     mockSetLike.mockRejectedValueOnce(new TypeError('Network request failed'))
-    const client = new QueryClient()
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity }, mutations: { gcTime: Infinity } } })
     client.setQueryData(postKeys.detail('p1'), POST)
     await renderWithProviders(<CachedCard id="p1" />, client)
     await fireEvent.press(screen.getByTestId('post-like-p1'))

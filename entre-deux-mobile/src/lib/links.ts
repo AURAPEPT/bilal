@@ -21,16 +21,25 @@ export function siteUrl(page: SitePage): string | null {
   return envResult.ok ? `${envResult.env.siteUrl}${SITE_PAGES[page]}` : null
 }
 
-/** Ouvre une adresse externe dans le navigateur intégré. Refuse tout ce qui n'est pas https:// (sauf localhost en développement). */
-export async function openExternal(url: string): Promise<void> {
+/** Adresse acceptée (https://, ou http://localhost en développement), sinon null. */
+export function allowedExternalUrl(url: string): string | null {
   let parsed: URL
   try {
     parsed = new URL(url)
   } catch {
-    return
+    return null
   }
   const local = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'
-  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && local)) return
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && local)) return null
+  return url
+}
+
+/**
+ * Ouvre une adresse choisie par l'éditeur (pages du site, liens officiels des Outils) dans le
+ * navigateur intégré. Refuse tout ce qui n'est pas https:// (sauf localhost en développement).
+ */
+export async function openExternal(url: string): Promise<void> {
+  if (!allowedExternalUrl(url)) return
   if (Platform.OS === 'web') {
     await Linking.openURL(url)
     return
@@ -39,6 +48,17 @@ export async function openExternal(url: string): Promise<void> {
     presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
     dismissButtonStyle: 'close',
   })
+}
+
+/**
+ * Ouvre une adresse écrite par un membre (lien dans un post, lien d'une offre, lien noté dans Mon
+ * suivi) dans Safari, hors de l'appli : on quitte clairement Entre-Deux, et l'appli n'offre pas
+ * de navigation web libre (questionnaire d'âge d'Apple, « Unrestricted Web Access »,
+ * docs/APP_STORE.md § 4). Mêmes règles d'adresse que `openExternal`.
+ */
+export async function openInSafari(url: string): Promise<void> {
+  if (!allowedExternalUrl(url)) return
+  await Linking.openURL(url).catch(() => undefined)
 }
 
 export async function openSitePage(page: SitePage): Promise<void> {

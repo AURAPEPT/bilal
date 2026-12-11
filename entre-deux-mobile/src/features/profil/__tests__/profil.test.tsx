@@ -49,7 +49,7 @@ function profile(extra: Partial<ProfileView> = {}): ProfileView {
 }
 
 async function renderWithProviders(ui: ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } } })
   const result = await render(
     <QueryClientProvider client={client}>
       <ThemeProvider>

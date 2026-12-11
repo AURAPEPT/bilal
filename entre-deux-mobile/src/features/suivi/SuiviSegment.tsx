@@ -9,7 +9,7 @@ import Lock from 'lucide-react-native/icons/lock'
 import Plus from 'lucide-react-native/icons/plus'
 import { useMemo, useState, type ReactElement } from 'react'
 import { AccessibilityInfo, StyleSheet, View } from 'react-native'
-import { openExternal } from '@/lib/links'
+import { openInSafari } from '@/lib/links'
 import { useNow } from '@/features/posts/useNow'
 import { hapticSelection } from '@/features/taff/haptics'
 import { space, useTheme } from '@/theme'
@@ -99,7 +99,7 @@ export function SuiviSegment({ header }: { header: ReactElement }) {
       ...(app.offerId
         ? [{ label: 'Voir l’offre', onPress: () => router.push({ pathname: '/taff/[id]', params: { id: app.offerId ?? '' } }) }]
         : app.url
-          ? [{ label: 'Ouvrir le lien de l’offre', onPress: () => void openExternal(app.url ?? '') }]
+          ? [{ label: 'Ouvrir le lien de l’offre', onPress: () => void openInSafari(app.url ?? '') }]
           : []),
       { label: 'Supprimer', destructive: true, onPress: () => void removeApplication(app) },
     ]

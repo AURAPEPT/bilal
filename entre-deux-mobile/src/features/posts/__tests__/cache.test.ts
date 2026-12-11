@@ -75,7 +75,7 @@ describe('fonctions pures du cache', () => {
 
 describe('cache partagé (QueryClient)', () => {
   it('un « j’aime » se voit dans le fil, le profil et le détail', () => {
-    const client = new QueryClient()
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity }, mutations: { gcTime: Infinity } } })
     client.setQueryData(postKeys.list({ kind: 'feed' }), pages([post('p1')]))
     client.setQueryData(postKeys.list({ kind: 'author', authorId: 'a1' }), pages([post('p1')]))
     client.setQueryData(postKeys.detail('p1'), post('p1'))
@@ -86,7 +86,7 @@ describe('cache partagé (QueryClient)', () => {
   })
 
   it('suppression et blocage retirent les posts partout', () => {
-    const client = new QueryClient()
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity }, mutations: { gcTime: Infinity } } })
     client.setQueryData(postKeys.list({ kind: 'feed' }), pages([post('p1', 'a1'), post('p2', 'a2')]))
     client.setQueryData(postKeys.detail('p1'), post('p1'))
     removePostEverywhere(client, 'p1')
@@ -96,7 +96,7 @@ describe('cache partagé (QueryClient)', () => {
   })
 
   it('findCachedPost trouve un post déjà affiché dans une liste', () => {
-    const client = new QueryClient()
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity }, mutations: { gcTime: Infinity } } })
     client.setQueryData(postKeys.list({ kind: 'feed', category: 'tip' }), pages([post('p9')]))
     expect(findCachedPost(client, 'p9')?.id).toBe('p9')
     expect(findCachedPost(client, 'absent')).toBeUndefined()

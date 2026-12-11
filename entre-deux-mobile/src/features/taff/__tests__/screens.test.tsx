@@ -54,7 +54,7 @@ const OFFER: OfferView = {
   author: null,
 }
 
-async function renderWithProviders(ui: ReactElement, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+async function renderWithProviders(ui: ReactElement, client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } } })) {
   const result = await render(
     <QueryClientProvider client={client}>
       <ThemeProvider>
@@ -91,7 +91,7 @@ describe('OfferCard', () => {
   })
 
   it('« Je suis intéressé·e » : affichage immédiat, retour haptique, envoi au serveur', async () => {
-    const client = new QueryClient()
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity }, mutations: { gcTime: Infinity } } })
     client.setQueryData(offerKeys.detail(OFFER.id), OFFER)
     await renderWithProviders(<CachedCard />, client)
     const button = screen.getByTestId(`offer-interest-${OFFER.id}`)
@@ -106,7 +106,7 @@ describe('OfferCard', () => {
 
   it('refus du serveur : retour à l’état précédent', async () => {
     mockSetInterest.mockRejectedValue({ code: '42501', message: 'permission denied' })
-    const client = new QueryClient()
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity }, mutations: { gcTime: Infinity } } })
     client.setQueryData(offerKeys.detail(OFFER.id), OFFER)
     await renderWithProviders(<CachedCard />, client)
     await fireEvent.press(screen.getByTestId(`offer-interest-${OFFER.id}`))

@@ -25,7 +25,7 @@ import { useSuivi } from '@/features/suivi/useSuivi'
 import { formatShortDate } from '@/features/posts/format'
 import { MemberText } from '@/features/posts/MemberText'
 import { useNow } from '@/features/posts/useNow'
-import { openExternal } from '@/lib/links'
+import { openInSafari } from '@/lib/links'
 import { humanizeError } from '@/shared/errors'
 import { offerEmployerLabel, offerExpiryText } from '@/shared/offers/rules'
 import type { OfferView } from '@/shared/offers/types'
@@ -209,7 +209,7 @@ function OfferDetailContent({ offer, onDeleted }: { offer: OfferView; onDeleted:
 
         {offer.url && offer.url_domain ? (
           <Pressable
-            onPress={() => void openExternal(offer.url ?? '')}
+            onPress={() => void openInSafari(offer.url ?? '')}
             accessibilityRole="link"
             accessibilityLabel={`Voir sur ${offer.url_domain}`}
             accessibilityHint="Site externe, ouvert dans le navigateur intégré"

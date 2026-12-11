@@ -113,22 +113,22 @@ Réponses proposées pour Entre-Deux :
 | Advertising | Non | Pas de publicité dans l'appli |
 | Parental Controls | Non | Aucun réglage parental |
 | Age Assurance | Non | Une simple case « j'ai l'âge minimum » est une déclaration, pas une vérification |
-| Unrestricted Web Access | **Décision de l'éditeur** (voir plus bas) | |
+| Unrestricted Web Access | Non (Décision de l'éditeur, voir plus bas) | Les liens des membres s'ouvrent dans Safari, hors de l'appli |
 | Contenus (violence, sexualité, jeux d'argent, etc.) | Non / Aucun | L'appli n'en propose pas ; le contenu des membres est couvert par « User-Generated Content » |
 
 **Résultat attendu.** D'après la page d'aide d'Apple (lue en partie seulement), « Social Media »
 correspond au niveau **13+**, et « Unrestricted Web Access » au niveau **16+**. C'est App Store
 Connect qui calcule le niveau final : vérifie-le à l'écran.
 
-**Accès web.** Les liens `https://` publiés par les membres s'ouvrent dans le navigateur intégré
-(SFSafariViewController, `src/lib/links.ts`), sans barre d'adresse. Selon la page d'aide, « Unrestricted Web
-Access » vise « Users can navigate to any webpage within the app or freely browse the web » et
-inclurait les navigateurs intégrés (passage que je n'ai pas pu relire mot pour mot). Deux options :
-
-- répondre **Oui** : l'appli passe en 16+, plus strict que l'âge minimum des CGU (15 ans) ;
-- ouvrir les liens des membres dans **Safari, hors de l'appli** (`Linking.openURL` au lieu de
-  `openExternal` dans `src/features/posts/MemberText.tsx`), puis répondre Non. Petit changement de
-  code : à faire avant la soumission si tu choisis cette option.
+**Accès web.** Depuis le 11 décembre 2026, tout lien écrit par un membre (lien dans un post, lien
+d'une offre, lien noté dans Mon suivi) s'ouvre dans **Safari, hors de l'appli** (`openInSafari`,
+`src/lib/links.ts`). Le navigateur intégré (SFSafariViewController, sans barre d'adresse) ne sert
+plus qu'aux adresses choisies par l'éditeur : pages du site (CGU, confidentialité…) et liens
+officiels des Outils (France Travail, 1jeune1solution, service-public.fr…). Selon la page d'aide,
+« Unrestricted Web Access » vise « Users can navigate to any webpage within the app or freely
+browse the web ». Réponse proposée : **Non**, puisque l'appli n'ouvre en interne que des pages
+choisies. Zone grise à trancher par l'éditeur : depuis une page officielle, on peut suivre ses
+liens. Répondre Oui ferait passer l'appli en 16+.
 
 **Âge minimum des CGU : 15 ans.** Aucun niveau d'Apple ne vaut 15 ans. Le niveau affiché sur
 l'App Store ne remplace pas la règle des CGU : les deux s'appliquent.

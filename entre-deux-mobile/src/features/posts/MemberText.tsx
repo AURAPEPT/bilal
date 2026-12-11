@@ -1,10 +1,10 @@
 /**
  * Texte écrit par un membre : texte brut (aucun HTML ni Markdown), retours à la ligne gardés,
- * seules les adresses https:// deviennent des liens, ouverts dans le navigateur intégré
- * (`openExternal`). Comme RichText du site.
+ * seules les adresses https:// deviennent des liens, ouverts dans Safari, hors de l'appli
+ * (`openInSafari`). Comme RichText du site.
  * Propriétaire : MOBILE-FIL.
  */
-import { openExternal } from '@/lib/links'
+import { openInSafari } from '@/lib/links'
 import { Text, type TextProps } from '@/ui'
 import { shortLinkLabel, splitLinks } from './linkify'
 
@@ -22,8 +22,8 @@ export function MemberText({ text, style, ...rest }: MemberTextProps) {
             key={index}
             tone="accent"
             accessibilityRole="link"
-            accessibilityHint="Ouvre le lien dans le navigateur"
-            onPress={() => void openExternal(part.href)}
+            accessibilityHint="Ouvre le lien dans Safari"
+            onPress={() => void openInSafari(part.href)}
             style={{ textDecorationLine: 'underline' }}
           >
             {shortLinkLabel(part.label)}
