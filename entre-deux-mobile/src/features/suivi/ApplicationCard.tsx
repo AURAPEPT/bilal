@@ -1,16 +1,17 @@
 /**
  * Carte d'une candidature : entreprise, poste, statut, contrat, dates d'envoi et de relance,
- * rappel programmé. Toucher : modifier. Appui long ou « … » : menu.
+ * entretien (date, heure, lieu), rappel programmé. Toucher : modifier. Appui long ou « … » : menu.
  */
 import Bell from 'lucide-react-native/icons/bell'
 import BellOff from 'lucide-react-native/icons/bell-off'
+import CalendarClock from 'lucide-react-native/icons/calendar-clock'
 import Ellipsis from 'lucide-react-native/icons/ellipsis'
 import Send from 'lucide-react-native/icons/send'
 import { memo } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { radii, space, useTheme } from '@/theme'
 import { Badge, Card, ContractBadge, IconButton, Text } from '@/ui'
-import { formatDay, formatDayRelative, type LocalDate } from './dates'
+import { formatDay, formatDayRelative, formatTime, type LocalDate } from './dates'
 import { STATUS_LABELS, STATUS_TONES, isFollowUpDue, type Application } from './store'
 
 export type ApplicationCardProps = {
@@ -30,12 +31,22 @@ export function followUpText(app: Pick<Application, 'followUpOn' | 'status' | 'r
   return app.reminderId ? `${base} · rappel à 10 h` : base
 }
 
+/** Ligne d'entretien : « Entretien demain à 14 h 30 · En visio · rappel la veille ». */
+export function interviewLine(app: Pick<Application, 'status' | 'interview'>, now: Date): string | null {
+  if (app.status !== 'entretien' || !app.interview) return null
+  const time = app.interview.time ? ` à ${formatTime(app.interview.time)}` : ''
+  return [`Entretien ${formatDayRelative(app.interview.on, now)}${time}`, app.interview.place || null, app.interview.reminderId ? 'rappel la veille' : null]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 function ApplicationCardBase({ application: app, today, now, onOpen, onMenu, onChangeStatus }: ApplicationCardProps) {
   const { colors } = useTheme()
   const due = isFollowUpDue(app, today)
   const followUp = followUpText(app, today, now)
+  const interview = interviewLine(app, now)
   const FollowIcon = app.reminderId ? Bell : BellOff
-  const label = [app.company, app.title, STATUS_LABELS[app.status], followUp].filter(Boolean).join(', ')
+  const label = [app.company, app.title, STATUS_LABELS[app.status], followUp, interview].filter(Boolean).join(', ')
 
   return (
     <Card padded={false} testID={`application-${app.id}`}>
@@ -72,6 +83,14 @@ function ApplicationCardBase({ application: app, today, now, onOpen, onMenu, onC
             </Text>
           </View>
         ) : null}
+        {interview ? (
+          <View style={styles.line}>
+            <CalendarClock color={colors.muted} size={14} aria-hidden />
+            <Text variant="meta" tone="ink" style={styles.flex}>
+              {interview}
+            </Text>
+          </View>
+        ) : null}
       </Pressable>
       <View style={[styles.footer, { borderTopColor: colors.line }]}>
         <Pressable
@@ -98,6 +117,7 @@ const styles = StyleSheet.create({
   main: { padding: space[4], gap: space[1] },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2], marginBottom: space[1] },
   line: { flexDirection: 'row', alignItems: 'center', gap: space[2], marginTop: space[1] },
+  flex: { flex: 1 },
   due: { alignSelf: 'flex-start', borderRadius: radii.pill, paddingHorizontal: space[2], paddingVertical: 2 },
   footer: {
     flexDirection: 'row',

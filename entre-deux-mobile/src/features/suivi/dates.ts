@@ -10,7 +10,11 @@
 /** Jour du calendrier au format AAAA-MM-JJ. */
 export type LocalDate = string
 
+/** Heure locale au format HH:MM (24 h). */
+export type LocalTime = string
+
 const LOCAL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
+const LOCAL_TIME = /^([01]\d|2[0-3]):([0-5]\d)$/
 
 /** Relance proposée par défaut : 7 jours après l'envoi (docs/FONCTIONNALITES.md §4.1). */
 export const DEFAULT_FOLLOW_UP_DAYS = 7
@@ -97,4 +101,60 @@ export function formatDayRelative(value: LocalDate, now: Date = new Date()): str
   if (diff === 1) return 'demain'
   if (diff === -1) return 'hier'
   return formatDay(value, now)
+}
+
+/* ---------- Heures (entretiens) ---------- */
+
+/** Vrai si la chaîne est une heure valide « HH:MM » (00:00 → 23:59). */
+export function isLocalTime(value: unknown): value is LocalTime {
+  return typeof value === 'string' && LOCAL_TIME.test(value)
+}
+
+function timeToMinutes(value: LocalTime): number {
+  const match = LOCAL_TIME.exec(value)
+  if (!match) throw new Error('Heure invalide')
+  return Number(match[1]) * 60 + Number(match[2])
+}
+
+/** Heure décalée de `minutes`, bornée à la journée (00:00 → 23:45). */
+export function stepTime(value: LocalTime, minutes: number): LocalTime {
+  const total = Math.min(23 * 60 + 45, Math.max(0, timeToMinutes(value) + minutes))
+  return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`
+}
+
+/** « 14 h 30 », « 9 h » (usage français). */
+export function formatTime(value: LocalTime): string {
+  const total = timeToMinutes(value)
+  const hours = Math.floor(total / 60)
+  const minutes = total % 60
+  return minutes === 0 ? `${hours} h` : `${hours} h ${pad(minutes)}`
+}
+
+/** Moment local (Date) d'un jour à une heure donnée. */
+export function atLocalTime(day: LocalDate, time: LocalTime): Date {
+  const date = parseLocalDate(day)
+  const total = timeToMinutes(time)
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), Math.floor(total / 60), total % 60, 0, 0)
+}
+
+/* ---------- Mois (récap) ---------- */
+
+/** Premier et dernier jour du mois de `now`, décalé de `offset` mois (-1 : le mois dernier). */
+export function monthBounds(now: Date, offset = 0): { start: LocalDate; end: LocalDate } {
+  const first = new Date(now.getFullYear(), now.getMonth() + offset, 1)
+  const last = new Date(first.getFullYear(), first.getMonth() + 1, 0)
+  return { start: toLocalDate(first), end: toLocalDate(last) }
+}
+
+const monthYear = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' })
+
+/** « décembre 2026 ». */
+export function formatMonth(value: LocalDate): string {
+  return monthYear.format(parseLocalDate(value))
+}
+
+/** « 07/12/2026 » (JJ/MM/AAAA, lu comme une date par Excel en français). Écrit à la main : même résultat partout. */
+export function formatNumericDay(value: LocalDate): string {
+  const date = parseLocalDate(value)
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`
 }

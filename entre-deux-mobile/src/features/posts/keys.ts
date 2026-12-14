@@ -32,4 +32,6 @@ export const postKeys = {
   list: (scope: PostScope) => queryKeys.feed.list(scopeFilters(scope)),
   detail: (postId: string) => queryKeys.posts.detail(postId),
   comments: (postId: string) => queryKeys.posts.comments(postId),
+  /** Qui vient à une sortie (migration 9). */
+  participants: (postId: string) => [...queryKeys.posts.all, 'participants', postId] as const,
 } as const

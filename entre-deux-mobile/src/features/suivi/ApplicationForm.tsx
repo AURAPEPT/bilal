@@ -1,13 +1,12 @@
 /**
  * Formulaire d'une candidature (Mon suivi) : création, modification, pré-remplissage depuis une
- * offre (« Je postule, je le suis »). Tout reste sur le téléphone.
+ * offre (« Je postule, je le suis »). Statut « Entretien » : date, heure, lieu et rappel la
+ * veille (InterviewFields), et « Prépare ton entretien ». Tout reste sur le téléphone.
  *
  * Pas de sélecteur de date installé : les dates se règlent jour par jour (−/+, « Aujourd’hui »,
  * « +7 j »), et VoiceOver les règle avec un balayage vertical (rôle « adjustable »).
  */
 import { useRouter } from 'expo-router'
-import Minus from 'lucide-react-native/icons/minus'
-import Plus from 'lucide-react-native/icons/plus'
 import Trash2 from 'lucide-react-native/icons/trash-2'
 import { useState } from 'react'
 import { Platform, StyleSheet, View } from 'react-native'
@@ -15,10 +14,12 @@ import { CONTRACT_LABELS } from '@/shared/labels'
 import { Constants } from '@/shared/database.types'
 import type { ContractType } from '@/shared/labels'
 import { radii, space, useTheme } from '@/theme'
-import { Button, Card, Chip, IconButton, Screen, Switch, Text, TextArea, TextField, confirm, useToast } from '@/ui'
+import { Button, Card, Chip, Screen, Switch, Text, TextArea, TextField, confirm, useToast } from '@/ui'
 import { hapticSelection } from '@/features/taff/haptics'
 import { CelebrationContent } from './Celebration'
-import { DEFAULT_FOLLOW_UP_DAYS, addDays, formatDayRelative, toLocalDate, type LocalDate } from './dates'
+import { DEFAULT_FOLLOW_UP_DAYS, addDays, toLocalDate, type LocalDate } from './dates'
+import { InterviewFields } from './InterviewFields'
+import { DayStepper } from './Steppers'
 import {
   APPLICATION_STATUSES,
   FOLLOW_UP_STATUSES,
@@ -31,6 +32,13 @@ import {
   type ApplicationStatus,
 } from './store'
 import { reminderMessage, useSuivi } from './useSuivi'
+
+export { DayStepper } from './Steppers'
+
+/** Message après l'enregistrement : le rappel, puis l'objectif de la semaine s'il vient d'être atteint. */
+export function savedMessage(reminder: string, goalMet: boolean): string {
+  return goalMet ? `${reminder} Objectif de la semaine atteint, bravo !` : reminder
+}
 
 const CONTRACTS = Constants.public.Enums.contract_type
 
@@ -61,6 +69,9 @@ export function initialApplicationInput(existing: Application | undefined, prefi
       remind: existing.remind,
       notes: existing.notes,
       offerId: existing.offerId,
+      interview: existing.interview
+        ? { on: existing.interview.on, time: existing.interview.time, place: existing.interview.place, remind: existing.interview.remind }
+        : null,
     }
   }
   const fromOffer = Boolean(prefill.offerId)
@@ -76,6 +87,7 @@ export function initialApplicationInput(existing: Application | undefined, prefi
     remind: true,
     notes: '',
     offerId: prefill.offerId ?? null,
+    interview: null,
   }
 }
 
@@ -130,7 +142,7 @@ export function ApplicationForm({ existing, prefill }: Props) {
         setHiredTitle(result.application.title)
         return
       }
-      toast.show({ message: reminderMessage(result.outcome, result.application), tone: 'success' })
+      toast.show({ message: savedMessage(reminderMessage(result.outcome, result.application), result.goalMet), tone: 'success' })
       close()
     } catch {
       toast.show({ message: 'Impossible d’enregistrer sur ce téléphone. Réessaie dans un instant.', tone: 'danger' })
@@ -164,6 +176,7 @@ export function ApplicationForm({ existing, prefill }: Props) {
 
   const followUp = FOLLOW_UP_STATUSES.includes(input.status)
   const sent = input.status !== 'a_envoyer'
+  const prepare = () => router.push(existing ? { pathname: '/taff/preparer', params: { id: existing.id } } : '/taff/preparer')
 
   return (
     <Screen title={existing ? 'Modifier la candidature' : 'Nouvelle candidature'} largeTitle={false} testID="application-form">
@@ -252,6 +265,19 @@ export function ApplicationForm({ existing, prefill }: Props) {
         </Card>
       ) : null}
 
+      {input.status === 'entretien' ? (
+        <InterviewFields
+          value={input.interview ?? null}
+          today={today}
+          onChange={(interview) => {
+            set('interview', interview)
+            if (errors.place) setErrors((current) => ({ ...current, place: undefined }))
+          }}
+          onPrepare={prepare}
+          error={errors.place}
+        />
+      ) : null}
+
       <TextField
         label="Lien de l’annonce"
         value={input.url}
@@ -294,72 +320,9 @@ export function ApplicationForm({ existing, prefill }: Props) {
   )
 }
 
-type StepperProps = {
-  label: string
-  value: LocalDate
-  today: LocalDate
-  onChange: (value: LocalDate) => void
-  min?: LocalDate
-  max?: LocalDate
-  /** Raccourci « +N j » (à partir de la date d'envoi ou d'aujourd'hui). */
-  quickDays?: number
-  error?: string
-  testID?: string
-}
-
-/** Réglage d'une date jour par jour. */
-export function DayStepper({ label, value, today, onChange, min, max, quickDays, error, testID }: StepperProps) {
-  const { colors } = useTheme()
-  const clamp = (next: LocalDate) => (min && next < min ? min : max && next > max ? max : next)
-  const step = (days: number) => {
-    const next = clamp(addDays(value, days))
-    if (next !== value) {
-      hapticSelection()
-      onChange(next)
-    }
-  }
-  const text = formatDayRelative(value)
-  const canDecrease = !min || value > min
-  const canIncrease = !max || value < max
-
-  return (
-    <View style={styles.group} testID={testID}>
-      <Text variant="bodyStrong">{label}</Text>
-      <View style={[styles.stepper, { borderColor: error ? colors.danger : colors.line, backgroundColor: colors.surface }]}>
-        <IconButton icon={Minus} accessibilityLabel={`${label} : un jour plus tôt`} onPress={() => step(-1)} disabled={!canDecrease} testID={testID ? `${testID}-minus` : undefined} />
-        <View
-          style={styles.stepperValue}
-          accessible
-          accessibilityRole="adjustable"
-          accessibilityLabel={label}
-          accessibilityValue={{ text }}
-          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-          onAccessibilityAction={(event) => step(event.nativeEvent.actionName === 'increment' ? 1 : -1)}
-        >
-          <Text variant="bodyStrong" align="center" testID={testID ? `${testID}-value` : undefined}>
-            {text}
-          </Text>
-        </View>
-        <IconButton icon={Plus} accessibilityLabel={`${label} : un jour plus tard`} onPress={() => step(1)} disabled={!canIncrease} testID={testID ? `${testID}-plus` : undefined} />
-      </View>
-      <View style={styles.chips}>
-        {value !== clamp(today) ? <Chip label="Aujourd’hui" onPress={() => onChange(clamp(today))} /> : null}
-        {quickDays ? <Chip label={`+${quickDays} j`} onPress={() => onChange(clamp(addDays(min ?? today, quickDays)))} /> : null}
-      </View>
-      {error ? (
-        <Text variant="meta" tone="danger" accessibilityLiveRegion="polite">
-          {error}
-        </Text>
-      ) : null}
-    </View>
-  )
-}
-
 const styles = StyleSheet.create({
   group: { gap: space[2] },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
-  stepper: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: radii.field, paddingHorizontal: space[1] },
-  stepperValue: { flex: 1, minHeight: 44, justifyContent: 'center' },
   remindRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], marginTop: space[3] },
   flex: { flex: 1 },
   privacy: { borderRadius: radii.field, padding: space[3] },

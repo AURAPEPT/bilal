@@ -42,10 +42,13 @@ export const MEMBER_ROUTES: readonly MemberRoute[] = [
   { name: 'post/[id]', owner: 'MOBILE-FIL', options: { title: 'Post' } },
   { name: 'u/[username]', owner: 'MOBILE-FIL', options: { title: 'Profil' } },
   { name: 'signaler', owner: 'MOBILE-FIL', options: sheet('Signaler', [0.75, 1]) },
+  // « Qui peut m'aider ? » (Coups de pouce, v1.1 : COMMU).
+  { name: 'entraide', owner: 'MOBILE-FIL', options: { title: 'Qui peut m’aider ?' } },
 
   { name: 'taff/[id]', owner: 'MOBILE-TAFF', options: { title: 'Offre' } },
   { name: 'taff/nouveau', owner: 'MOBILE-TAFF', options: form('Publier une offre') },
   { name: 'taff/candidature', owner: 'MOBILE-TAFF', options: form('Candidature') },
+  { name: 'taff/preparer', owner: 'MOBILE-TAFF', options: sheet('Prépare ton entretien', [0.75, 1]) },
 
   { name: 'messages/[id]', owner: 'MOBILE-SOCIAL', options: { title: 'Conversation' } },
   { name: 'messages/nouveau', owner: 'MOBILE-SOCIAL', options: form('Nouveau message') },

@@ -1,7 +1,7 @@
 /**
- * Mises à jour du cache TanStack Query pour les posts : « j'aime » optimiste, suppression d'un
- * post, blocage d'un auteur, compteur de commentaires. Les listes (fil, groupe, profil) sont
- * des `InfiniteData<PostPage>` sous `queryKeys.feed.all` ; le détail est sous
+ * Mises à jour du cache TanStack Query pour les posts : « j'aime » et « Je viens » optimistes,
+ * suppression d'un post, blocage d'un auteur, compteur de commentaires. Les listes (fil, groupe,
+ * profil) sont des `InfiniteData<PostPage>` sous `queryKeys.feed.all` ; le détail est sous
  * `queryKeys.posts.detail(id)`.
  * Propriétaire : MOBILE-FIL.
  */
@@ -63,6 +63,16 @@ export function flattenPages(data: PostPages | undefined): PostView[] {
 export function likePatch(post: Pick<PostView, 'like_count'>, liked: boolean, wasLiked: boolean): Pick<PostView, 'liked_by_me' | 'like_count'> {
   const delta = liked === wasLiked ? 0 : liked ? 1 : -1
   return { liked_by_me: liked, like_count: Math.max(0, post.like_count + delta) }
+}
+
+/** Nouvel état d'une sortie après « Je viens » (ou son retrait). */
+export function participationPatch(
+  post: Pick<PostView, 'participant_count'>,
+  participating: boolean,
+  wasParticipating: boolean,
+): Pick<PostView, 'is_participating' | 'participant_count'> {
+  const delta = participating === wasParticipating ? 0 : participating ? 1 : -1
+  return { is_participating: participating, participant_count: Math.max(0, post.participant_count + delta) }
 }
 
 /* ---------- Sur le QueryClient ---------- */

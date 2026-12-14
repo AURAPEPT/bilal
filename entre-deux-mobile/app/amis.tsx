@@ -3,6 +3,7 @@
  * Amis : mes ami·es (envoyer un message, retirer), demandes reçues (accepter, refuser) et
  * envoyées (annuler), comme la page /amis du site. Paramètre facultatif `onglet`
  * (`amis` | `recues` | `envoyees`).
+ * v1.1 (CROISSANCE) : « Inviter des potes » dans l'état vide de la liste d'amis.
  */
 import { useQueryClient } from '@tanstack/react-query'
 import * as Haptics from 'expo-haptics'
@@ -14,6 +15,7 @@ import UsersRound from 'lucide-react-native/icons/users-round'
 import { useCallback, useMemo, useState } from 'react'
 import { FlatList, Pressable, RefreshControl, StyleSheet, View, type ListRenderItem } from 'react-native'
 import { cancelFriendRequest, removeFriend, respondFriendRequest, useFriendRequests, useFriends } from '@/features/amis/api'
+import { InviteFriendsButton } from '@/features/croissance/InviteFriendsButton'
 import { formatRelative } from '@/features/messages/format'
 import { useStartConversation } from '@/features/messages/startConversation'
 import { useNow } from '@/features/messages/useNow'
@@ -227,12 +229,15 @@ export default function FriendsScreen() {
   ) : active.isError ? (
     <EmptyState title="Cette liste n’a pas pu s’afficher" message={humanizeError(active.error)} action={{ label: 'Réessayer', onPress: () => void active.refetch() }} />
   ) : tab === 'amis' ? (
-    <EmptyState
-      icon={UsersRound}
-      title="Pas encore d’amis ici"
-      message="Ajoute des gens depuis leur profil : sur un post, touche leur nom."
-      action={{ label: 'Voir le fil', variant: 'secondary', onPress: () => router.push('/fil') }}
-    />
+    <View style={styles.emptyWithInvite}>
+      <EmptyState
+        icon={UsersRound}
+        title="Pas encore d’amis ici"
+        message="Ajoute des gens depuis leur profil : sur un post, touche leur nom. Ou fais venir tes potes."
+        action={{ label: 'Voir le fil', variant: 'secondary', onPress: () => router.push('/fil') }}
+      />
+      <InviteFriendsButton variant="ghost" />
+    </View>
   ) : tab === 'recues' ? (
     <EmptyState icon={Inbox} title="Aucune demande en attente" message="Les demandes d’ami que tu reçois s’affichent ici." />
   ) : (
@@ -270,6 +275,7 @@ export default function FriendsScreen() {
 
 const styles = StyleSheet.create({
   header: { padding: space[4] },
+  emptyWithInvite: { alignItems: 'center', paddingBottom: space[6] },
   row: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingLeft: space[4], paddingRight: space[2], paddingVertical: space[3] },
   flex: { flex: 1 },
   requestRow: { paddingHorizontal: space[4], paddingVertical: space[3], gap: space[3] },

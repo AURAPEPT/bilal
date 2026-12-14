@@ -5,9 +5,13 @@ import { getSessionUser } from '@/lib/auth'
 import { avatarUrl } from '@/lib/media/avatar'
 import { createClient } from '@/lib/supabase/server'
 import {
+  HELPER_SEARCH_LIMIT,
   MEMBER_SEARCH_LIMIT,
   USERNAME_PATTERN,
+  sortHelpTopics,
   type BlockedMember,
+  type HelpTopic,
+  type HelperResult,
   type FriendRequestView,
   type FriendshipDetails,
   type FriendshipState,
@@ -76,7 +80,7 @@ export const getProfileByUsername = cache(async (username: string): Promise<Prof
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, username, display_name, avatar_path, bio, job_search, city, status, created_at, onboarded_at')
+    .select('id, username, display_name, avatar_path, bio, job_search, city, status, help_topics, created_at, onboarded_at')
     .eq('username', normalized)
     .maybeSingle()
   if (error) throw new Error(`Lecture du profil impossible : ${error.message}`)
@@ -86,6 +90,7 @@ export const getProfileByUsername = cache(async (username: string): Promise<Prof
     ...toProfileSummary(data),
     bio: data.bio,
     status: data.status,
+    help_topics: sortHelpTopics(data.help_topics),
     joined_at: data.onboarded_at ?? data.created_at,
     is_me: data.id === user.id,
   }
@@ -280,6 +285,34 @@ export async function searchMembers(rawQuery: unknown): Promise<MemberSearchResu
     const relation = relations.get(row.id)
     return { ...toProfileSummary(row), state: relation?.state ?? 'none', friendshipId: relation?.friendshipId ?? null }
   })
+}
+
+/**
+ * « Qui peut m'aider ? » : membres qui proposent un coup de pouce sur `topic` (index GIN sur
+ * profiles.help_topics), éventuellement dans une ville (début du nom, casse ignorée), hors
+ * soi-même, les profils mis à jour récemment d'abord. Les membres bloqués (dans un sens ou
+ * dans l'autre) et les comptes non inscrits sont masqués par la RLS.
+ */
+export async function searchHelpers(topic: HelpTopic, rawCity?: unknown): Promise<HelperResult[]> {
+  const user = await getSessionUser()
+  if (!user) return []
+  const city = normalizeSearchQuery(rawCity)
+
+  const supabase = await createClient()
+  let query = supabase
+    .from('profiles')
+    .select(`${PROFILE_SUMMARY_COLUMNS}, help_topics`)
+    .contains('help_topics', [topic])
+    .not('onboarded_at', 'is', null)
+    .neq('id', user.id)
+  if (city) query = query.ilike('city', `${escapeLike(city)}%`)
+  const { data, error } = await query
+    .order('updated_at', { ascending: false })
+    .order('id', { ascending: true })
+    .limit(HELPER_SEARCH_LIMIT)
+  if (error) throw new Error(`Recherche impossible : ${error.message}`)
+
+  return (data ?? []).map((row) => ({ ...toProfileSummary(row), help_topics: sortHelpTopics(row.help_topics) }))
 }
 
 /** Membres bloqués par la personne connectée (identifiant et date seulement, cf. BlockedMember). */

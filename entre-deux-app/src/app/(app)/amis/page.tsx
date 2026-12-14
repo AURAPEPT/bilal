@@ -1,7 +1,8 @@
 import type { Metadata } from 'next'
 import Form from 'next/form'
+import Link from 'next/link'
 import { Suspense } from 'react'
-import { Inbox, Search, Send, UserSearch, Users } from 'lucide-react'
+import { HandHeart, Inbox, Search, Send, UserSearch, Users } from 'lucide-react'
 import { Page, PageHeader } from '@/components/shell'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -16,6 +17,7 @@ import {
   SentRequestActions,
 } from '@/components/friends/friend-actions'
 import { MemberRow } from '@/components/friends/member-row'
+import { HELPERS_HREF } from '@/components/profile/help-topics'
 import { requireProfile } from '@/lib/auth'
 import { listFriendRequests, listFriends, normalizeSearchQuery, searchMembers } from '@/lib/profiles/queries'
 
@@ -227,6 +229,15 @@ function FindTab({ query, results }: { query: string; results: Awaited<ReturnTyp
           Chercher
         </Button>
       </Form>
+
+      {/* « Coups de pouce » (COMMU, v1.1) : recherche par sujet d'aide. */}
+      <Link
+        href={HELPERS_HREF}
+        className="mt-3 flex min-h-11 items-center gap-2 rounded-2xl bg-surface-2 px-4 py-2 text-[0.9375rem] font-semibold text-ink hover:bg-surface-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      >
+        <HandHeart aria-hidden="true" className="size-5 shrink-0 text-accent-text" />
+        Qui peut m’aider ? CV, entretien, démarches…
+      </Link>
 
       <div aria-live="polite" className="mt-2">
         {results === null ? (

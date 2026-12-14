@@ -1,6 +1,6 @@
 /**
  * En-tête d'un profil : avatar squircle, nom, pseudo, situation, bio, « cherche dans… », ville,
- * date d'arrivée. Comme ProfileHeader du site (src/app/(app)/u/[username]/page.tsx).
+ * date d'arrivée, « Coups de pouce » (v1.1). Comme ProfileHeader du site (src/app/(app)/u/[username]/page.tsx).
  * Propriétaire : MOBILE-FIL.
  */
 import type { LucideIcon } from 'lucide-react-native'
@@ -13,6 +13,7 @@ import { PROFILE_STATUS_LABELS, type ProfileView } from '@/shared/profiles/types
 import { space, useTheme } from '@/theme'
 import { Avatar, Badge, Text } from '@/ui'
 import { formatMonthYear } from '../posts/format'
+import { HelpTopics } from './HelpTopics'
 
 function Fact({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: string }) {
   const { colors } = useTheme()
@@ -64,6 +65,8 @@ export function ProfileHeader({ profile, actions }: { profile: ProfileView; acti
           </Fact>
         ) : null}
       </View>
+
+      <HelpTopics topics={profile.help_topics} isMe={profile.is_me} />
 
       {actions ? <View style={styles.actions}>{actions}</View> : null}
     </View>

@@ -44,6 +44,10 @@ export type PostView = {
   like_count: number
   comment_count: number
   liked_by_me: boolean
+  /** Sorties (catégorie « sortie ») : nombre de personnes qui ont dit « Je viens » (migration 9). */
+  participant_count: number
+  /** La personne connectée a dit « Je viens » à cette sortie. */
+  is_participating: boolean
   is_mine: boolean
   /** Communauté (nom et slug) si le post est publié dans un groupe, sinon null. */
   community?: PostCommunity
@@ -77,6 +81,41 @@ export type CommentView = {
 export type CommentCursor = { after: string; afterId: string }
 
 export type CommentPage = { comments: CommentView[]; nextCursor: CommentCursor | null }
+
+/** Personne qui a dit « Je viens » à une sortie (liste de la page du post). */
+export type PostParticipant = {
+  id: string
+  username: string
+  display_name: string
+  avatar_url: string | null
+  /** Date de la participation. */
+  joined_at: string
+}
+
+/** Nombre maximal de participants listés sur la page d'une sortie (le compteur, lui, est exact). */
+export const PARTICIPANTS_LIST_MAX = 50
+
+/** On peut dire « Je viens » : sortie dont on n'est pas l'auteur (même règle que la base). */
+export function canJoinOuting(post: Pick<PostView, 'category' | 'is_mine'>): boolean {
+  return post.category === 'sortie' && !post.is_mine
+}
+
+/** « Personne pour l’instant », « 1 participant », « 4 participants ». */
+export function participantCountLabel(count: number): string {
+  const n = Math.max(0, Math.trunc(count))
+  if (n === 0) return 'Personne pour l’instant'
+  return `${n} ${n > 1 ? 'participants' : 'participant'}`
+}
+
+/**
+ * Nom accessible du bouton « Je viens » : « Je viens à cette sortie, 4 participants » ou,
+ * une fois inscrit, « J’y vais, 4 participants » (le bouton est alors enfoncé).
+ */
+export function participationButtonLabel(participating: boolean, count: number): string {
+  const n = Math.max(0, Math.trunc(count))
+  const people = `${n} ${n > 1 ? 'participants' : 'participant'}`
+  return participating ? `J’y vais, ${people}` : `Je viens à cette sortie, ${people}`
+}
 
 /** Taille de page par défaut et maximale. */
 export const POSTS_PAGE_SIZE = 20

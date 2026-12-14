@@ -10,7 +10,7 @@
 import { z } from 'zod'
 import { LIMITS, MIN_SIGNUP_AGE } from '../config/policy'
 import { Constants } from '../database.types'
-import { USERNAME_PATTERN } from './types'
+import { HELP_TOPICS, HELP_TOPICS_MAX, USERNAME_PATTERN, sortHelpTopics } from './types'
 
 export const USERNAME_HINT = '3 à 20 caractères : lettres minuscules, chiffres ou _.'
 
@@ -54,6 +54,12 @@ const avatarPathSchema = z
 
 const statusSchema = z.enum(Constants.public.Enums.profile_status, { error: 'Choisis ta situation.' })
 
+/** « Coups de pouce » : sujets de la liste fermée, 5 au plus, sans doublon (ordre de HELP_TOPICS). */
+export const helpTopicsSchema = z
+  .array(z.enum(HELP_TOPICS, { error: 'Choisis des sujets dans la liste.' }))
+  .transform((values) => sortHelpTopics(values))
+  .refine((values) => values.length <= HELP_TOPICS_MAX, { error: `${HELP_TOPICS_MAX} sujets maximum.` })
+
 const profileShape = {
   username: usernameSchema,
   display_name: displayNameSchema,
@@ -73,10 +79,11 @@ export const onboardingSchema = z.object({
   }),
 })
 
-/** Paramètres (/parametres) : mêmes champs + bio. */
+/** Paramètres (/parametres) : mêmes champs + bio + « Coups de pouce ». */
 export const profileSettingsSchema = z.object({
   ...profileShape,
   bio: optionalText(LIMITS.bio, true),
+  help_topics: helpTopicsSchema,
 })
 
 /** Valeurs renvoyées au formulaire pour le réafficher après une erreur. */
@@ -88,6 +95,8 @@ export type ProfileFormValues = {
   city: string
   status: string
   bio: string
+  /** Sujets cochés (« Coups de pouce »), tels qu'envoyés. */
+  help_topics: string[]
 }
 
 /** Lit les champs texte d'un FormData (absents → chaîne vide). */
@@ -104,6 +113,11 @@ export function readProfileValues(formData: FormData): ProfileFormValues {
     city: text('city'),
     status: text('status'),
     bio: text('bio'),
+    help_topics: formData
+      .getAll('help_topics')
+      .filter((value): value is string => typeof value === 'string')
+      .slice(0, 20)
+      .map((value) => value.slice(0, 40)),
   }
 }
 

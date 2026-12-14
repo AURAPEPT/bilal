@@ -16,8 +16,8 @@ function routeFiles(dir: string): string[] {
 
 const files = routeFiles(APP_DIR)
 
-/** Écrans hors espace membre, ou protégés par leur groupe. */
-const OUTSIDE = new Set(['_layout', 'index', '+not-found', 'bienvenue'])
+/** Écrans hors espace membre, ou protégés par leur groupe. `+native-intent` : pas un écran (liens entrants, CROISSANCE). */
+const OUTSIDE = new Set(['_layout', 'index', '+not-found', 'bienvenue', '+native-intent'])
 
 describe('routes de l’espace membre', () => {
   it('chaque écran de la pile racine est déclaré dans MEMBER_ROUTES (donc protégé)', () => {

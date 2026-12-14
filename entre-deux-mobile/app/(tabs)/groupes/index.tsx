@@ -3,6 +3,7 @@
  * Groupes : « Mes groupes » (membre ou demande envoyée) et « Découvrir » (groupes publics les plus
  * suivis, recherche par nom), comme /groupes du site. Bouton « Créer un groupe ».
  * Garde <TabHeaderActions /> (cloche + Mon espace) et le défilement en premier enfant.
+ * v1.1 (CROISSANCE) : « Inviter des potes » dans les états vides (aucun groupe, rien à découvrir).
  */
 import { Stack, useRouter } from 'expo-router'
 import Compass from 'lucide-react-native/icons/compass'
@@ -12,6 +13,7 @@ import UsersRound from 'lucide-react-native/icons/users-round'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Platform, RefreshControl, StyleSheet, View } from 'react-native'
 import { TabHeaderActions } from '@/features/coquille/TabHeaderActions'
+import { InviteFriendsButton } from '@/features/croissance/InviteFriendsButton'
 import type { Community } from '@/features/groupes/api'
 import { useDiscoverCommunities, useMyCommunities } from '@/features/groupes/hooks'
 import { GroupRow } from '@/features/groupes/ui'
@@ -125,11 +127,14 @@ export default function GroupesTab() {
   else if (myGroups.length > 0) mineContent = <GroupList items={myGroups} onOpen={open} />
   else if (!query)
     mineContent = (
-      <EmptyState
-        icon={UsersRound}
-        title="Tu n’as rejoint aucun groupe"
-        message="Les groupes réunissent des gens qui cherchent la même chose que toi."
-      />
+      <View style={styles.emptyWithInvite}>
+        <EmptyState
+          icon={UsersRound}
+          title="Tu n’as rejoint aucun groupe"
+          message="Les groupes réunissent des gens qui cherchent la même chose que toi. Tu peux aussi y faire venir tes potes."
+        />
+        <InviteFriendsButton variant="secondary" testID="invite-friends-mine" />
+      </View>
     )
 
   let discoverContent: ReactNode
@@ -155,12 +160,15 @@ export default function GroupesTab() {
     )
   else
     discoverContent = (
-      <EmptyState
-        icon={Compass}
-        title="Rien de nouveau à découvrir"
-        message="Lance un groupe sur ce qui t’occupe en ce moment : ça prend une minute."
-        action={{ label: 'Créer un groupe', icon: Plus, onPress: create }}
-      />
+      <View style={styles.emptyWithInvite}>
+        <EmptyState
+          icon={Compass}
+          title="Rien de nouveau à découvrir"
+          message="Lance un groupe sur ce qui t’occupe en ce moment : ça prend une minute."
+          action={{ label: 'Créer un groupe', icon: Plus, onPress: create }}
+        />
+        <InviteFriendsButton variant="ghost" testID="invite-friends-discover" />
+      </View>
     )
 
   const status =
@@ -220,4 +228,5 @@ const styles = StyleSheet.create({
   skeleton: { gap: space[4] },
   skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   skeletonTexts: { flex: 1, gap: space[2] },
+  emptyWithInvite: { alignItems: 'center', paddingBottom: space[4] },
 })

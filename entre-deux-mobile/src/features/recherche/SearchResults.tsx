@@ -1,16 +1,19 @@
 /**
  * Résultats de la recherche du Fil, en trois sections : membres, groupes publics, posts.
  * Chaque section a sa requête (et son état) : une section en erreur n'empêche pas les autres.
+ * Sans saisie : accès à « Qui peut m'aider ? » par sujet (Coups de pouce, v1.1 : COMMU).
  * Propriétaire : MOBILE-FIL.
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
+import HandHeart from 'lucide-react-native/icons/hand-heart'
 import SearchX from 'lucide-react-native/icons/search-x'
 import UsersRound from 'lucide-react-native/icons/users-round'
 import { ActivityIndicator, Pressable, SectionList, StyleSheet, View } from 'react-native'
 import { useAuth } from '@/lib/auth'
+import { HELP_TOPICS, HELP_TOPIC_LABELS } from '@/shared/profiles/types'
 import { MIN_TOUCH, radii, space, useTheme } from '@/theme'
-import { Avatar, CategoryBadge, EmptyState, Text } from '@/ui'
+import { Avatar, CategoryBadge, Chip, EmptyState, Text } from '@/ui'
 import { describeError } from '../posts/errors'
 import { plural } from '../posts/format'
 import { RelativeTime } from '../posts/RelativeTime'
@@ -137,6 +140,34 @@ function PostRow({ post, query }: { post: PostResult; query: string }) {
   )
 }
 
+/** « Qui peut m'aider ? » : un sujet ouvre la recherche par sujet d'aide (/entraide). */
+function HelpersShortcut() {
+  const router = useRouter()
+  const { colors } = useTheme()
+  return (
+    <View style={[styles.helpers, { backgroundColor: colors.surface2 }]} testID="search-helpers">
+      <View style={styles.helpersTitle}>
+        <HandHeart color={colors.accentText} size={20} aria-hidden />
+        <Text variant="bodyStrong" accessibilityRole="header">
+          Qui peut m’aider ?
+        </Text>
+      </View>
+      <Text variant="meta">Des membres proposent un coup de pouce. Choisis un sujet.</Text>
+      <View style={styles.helpersChips}>
+        {HELP_TOPICS.map((topic) => (
+          <Chip
+            key={topic}
+            label={HELP_TOPIC_LABELS[topic]}
+            accessibilityHint="Montre les membres qui peuvent t’aider sur ce sujet"
+            onPress={() => router.push({ pathname: '/entraide', params: { sujet: topic } })}
+            testID={`search-helpers-${topic}`}
+          />
+        ))}
+      </View>
+    </View>
+  )
+}
+
 export type SearchResultsProps = {
   /** Saisie (déjà retardée par l'écran). */
   query: string
@@ -155,10 +186,14 @@ export function SearchResults({ query: raw }: SearchResultsProps) {
         contentInsetAdjustmentBehavior="automatic"
         keyboardDismissMode="on-drag"
         style={[styles.fill, { backgroundColor: colors.bg }]}
+        keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
-          <Text tone="muted" align="center" style={styles.hint} testID="search-hint">
-            Tape au moins {MIN_SEARCH_LENGTH} caractères pour chercher des posts, des membres ou des groupes.
-          </Text>
+          <View>
+            <Text tone="muted" align="center" style={styles.hint} testID="search-hint">
+              Tape au moins {MIN_SEARCH_LENGTH} caractères pour chercher des posts, des membres ou des groupes.
+            </Text>
+            <HelpersShortcut />
+          </View>
         }
       />
     )
@@ -247,4 +282,7 @@ const styles = StyleSheet.create({
   groupIcon: { width: 44, height: 44, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   status: { paddingHorizontal: space[3], paddingVertical: space[2] },
   loading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space[2], paddingVertical: space[3] },
+  helpers: { marginHorizontal: space[4], padding: space[4], gap: space[2], borderRadius: radii.card },
+  helpersTitle: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  helpersChips: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2], marginTop: space[1] },
 })

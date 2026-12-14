@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { Suspense, type ReactNode } from 'react'
 import { Briefcase, CalendarDays, MapPin, PenLine, Settings } from 'lucide-react'
 import { PostList } from '@/components/post/post-list'
+import { HelpTopicsSection } from '@/components/profile/help-topics'
 import { ProfileActions } from '@/components/profile/profile-actions'
 import { COMPOSE_HREF, Page } from '@/components/shell'
 import { Avatar } from '@/components/ui/avatar'
@@ -161,6 +162,8 @@ function ProfileHeader({ profile, children }: { profile: ProfileView; children: 
           <span>Membre depuis {joinedFormat.format(new Date(profile.joined_at))}</span>
         </li>
       </ul>
+
+      <HelpTopicsSection topics={profile.help_topics} isMe={profile.is_me} />
 
       <div className="mt-5">{children}</div>
     </section>

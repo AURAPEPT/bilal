@@ -9,6 +9,7 @@ import { LIMITS } from '@/config/policy'
 import { cn } from '@/lib/cn'
 import { PROFILE_STATUS_OPTIONS } from '@/lib/profiles/types'
 import { AvatarField } from './avatar-field'
+import { HelpTopicsField } from './help-topics-field'
 import { UsernameField } from './username-field'
 
 export type ProfileFieldsDefaults = {
@@ -19,6 +20,8 @@ export type ProfileFieldsDefaults = {
   city: string
   status: string
   bio?: string
+  /** « Coups de pouce » (paramètres seulement). */
+  help_topics?: readonly string[]
 }
 
 export type ProfileFieldsProps = {
@@ -30,6 +33,8 @@ export type ProfileFieldsProps = {
   seed?: string
   /** Affiche la bio (paramètres). */
   withBio?: boolean
+  /** Affiche « Je peux aider pour… » (paramètres). */
+  withHelpTopics?: boolean
   onAvatarBusyChange?: (busy: boolean) => void
   /** Change quand le serveur a refusé (et supprimé) la photo : le champ repart de `defaults`. */
   avatarKey?: string
@@ -42,6 +47,7 @@ export function ProfileFields({
   currentUsername = null,
   seed,
   withBio = false,
+  withHelpTopics = false,
   onAvatarBusyChange,
   avatarKey = 'avatar',
 }: ProfileFieldsProps) {
@@ -109,6 +115,8 @@ export function ProfileFields({
       </Field>
 
       <StatusField defaultValue={defaults.status} error={errors.status} />
+
+      {withHelpTopics ? <HelpTopicsField defaultValue={defaults.help_topics ?? []} error={errors.help_topics} /> : null}
     </div>
   )
 }

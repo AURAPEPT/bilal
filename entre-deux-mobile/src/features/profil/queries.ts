@@ -12,7 +12,7 @@ import { avatarUrl } from '@/lib/avatar'
 import { queryKeys } from '@/lib/query'
 import { supabase } from '@/lib/supabase'
 import type { FriendshipDetails, ProfileView } from '@/shared/profiles/types'
-import { USERNAME_PATTERN } from '@/shared/profiles/types'
+import { USERNAME_PATTERN, sortHelpTopics } from '@/shared/profiles/types'
 import { UserFacingError } from '../posts/errors'
 
 export const profileKeys = {
@@ -31,7 +31,7 @@ export function handleFrom(raw: string): string {
   return value.trim().replace(/^@/, '').toLowerCase()
 }
 
-const PROFILE_COLUMNS = 'id, username, display_name, avatar_path, bio, job_search, city, status, created_at, onboarded_at'
+const PROFILE_COLUMNS = 'id, username, display_name, avatar_path, bio, job_search, city, status, help_topics, created_at, onboarded_at'
 
 /** Profil visible d'un membre, ou null (inexistant, inscription non finie, blocage). */
 export async function fetchProfileByUsername(rawUsername: string, viewerId: string): Promise<ProfileView | null> {
@@ -49,6 +49,7 @@ export async function fetchProfileByUsername(rawUsername: string, viewerId: stri
     city: data.city,
     bio: data.bio,
     status: data.status,
+    help_topics: sortHelpTopics(data.help_topics),
     joined_at: data.onboarded_at ?? data.created_at,
     is_me: data.id === viewerId,
   }

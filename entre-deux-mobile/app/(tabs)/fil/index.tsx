@@ -5,11 +5,15 @@
  * recherche NATIVE de l'en-tête (`Stack.SearchBar` d'Expo Router 58, `headerSearchBarOptions`).
  * Garde <TabHeaderActions /> (cloche + Mon espace) ; le premier élément défilant est la liste
  * (grand titre qui se réduit).
+ * v1.1 (CROISSANCE) : carte « Premiers pas » en tête de liste (src/features/croissance) et
+ * enregistrement de la première ouverture (règles de la demande d'avis, review.ts).
  */
 import { Stack, useRouter } from 'expo-router'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { TabHeaderActions } from '@/features/coquille/TabHeaderActions'
+import { FirstStepsCard } from '@/features/croissance/FirstStepsCard'
+import { recordFirstOpen } from '@/features/croissance/review'
 import { CategoryFilter } from '@/features/fil/CategoryFilter'
 import { FeedEmpty } from '@/features/fil/FeedEmpty'
 import { pickTipOfTheDay } from '@/features/fil/tipOfTheDay'
@@ -39,9 +43,15 @@ export default function FilTab() {
   const now = useNow()
   const tipId = useMemo(() => pickTipOfTheDay(flattenPages(pages.data), now), [pages.data, now])
 
+  // Première ouverture enregistrée sur l'appareil (aucune demande d'avis avant 3 jours).
+  useEffect(() => {
+    void recordFirstOpen()
+  }, [])
+
   const header = (
     <View style={styles.header}>
       {isSuspended && profile?.suspended_until ? <SuspensionNotice until={profile.suspended_until} /> : null}
+      <FirstStepsCard />
       <CategoryFilter
         value={category}
         onChange={setCategory}

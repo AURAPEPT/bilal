@@ -124,6 +124,7 @@ async function ProfileSection() {
           job_search: profile.job_search ?? '',
           city: profile.city ?? '',
           status: profile.status,
+          help_topics: profile.help_topics,
         }}
       />
     </Card>

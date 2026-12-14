@@ -1,6 +1,7 @@
 /**
- * Carte d'un post : avatar, nom, @pseudo, date relative, catégorie, texte, médias, « j'aime »
- * optimiste, commentaires, partage, menu natif (bouton « ⋯ » ou appui long).
+ * Carte d'un post : avatar, nom, @pseudo, date relative, catégorie, texte, médias, « Je viens »
+ * pour une sortie (v1.1), « j'aime » optimiste, commentaires, partage, menu natif (bouton « ⋯ »
+ * ou appui long).
  * Comme PostCard du site (src/components/post/post-card.tsx).
  * Propriétaire : MOBILE-FIL.
  */
@@ -17,6 +18,7 @@ import { MIN_TOUCH, radii, space, useReduceMotion, useTheme } from '@/theme'
 import { Avatar, Badge, Card, CategoryBadge, IconButton, Text } from '@/ui'
 import { plural } from './format'
 import { MemberText } from './MemberText'
+import { OutingBar } from './OutingBar'
 import { PostMedia } from './PostMedia'
 import { RelativeTime } from './RelativeTime'
 import { usePostActions, type PostActionCallbacks } from './usePostActions'
@@ -153,6 +155,8 @@ function PostCardBase({ post, detail = false, showCommunity = false, onDeleted, 
           <PostMedia media={post.media} authorName={name} />
         </View>
       ) : null}
+
+      {post.category === 'sortie' ? <OutingBar post={post} /> : null}
 
       <View style={styles.footer}>
         <Pressable

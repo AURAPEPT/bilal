@@ -42,6 +42,8 @@ function app(overrides: Partial<Application> = {}): Application {
     offerId: null,
     createdAt: '2026-12-07T09:00:00.000Z',
     updatedAt: '2026-12-07T09:00:00.000Z',
+    interview: null,
+    history: [],
     ...overrides,
   }
 }
@@ -67,20 +69,53 @@ beforeEach(async () => {
 
 describe('parseSuivi', () => {
   it('garde un suivi valide tel quel', () => {
-    const data: SuiviData = { version: 1, weeklyGoal: 5, applications: [app()] }
+    const data: SuiviData = {
+      version: 2,
+      weeklyGoal: 5,
+      goalMetWeek: '2026-12-07',
+      applications: [
+        app({
+          status: 'entretien',
+          interview: { on: '2026-12-15', time: '14:30', place: 'En visio', remind: true, reminderId: 'r-1' },
+          history: [
+            { status: 'envoyee', on: '2026-12-07' },
+            { status: 'entretien', on: '2026-12-10' },
+          ],
+        }),
+      ],
+    }
     expect(parseSuivi(JSON.parse(JSON.stringify(data)))).toEqual(data)
   })
 
   it('données corrompues, format ou version inconnus → suivi vide, sans erreur', () => {
     expect(parseSuivi(null)).toEqual(EMPTY_SUIVI)
     expect(parseSuivi('n’importe quoi')).toEqual(EMPTY_SUIVI)
-    expect(parseSuivi({ version: 2, weeklyGoal: 3, applications: [app()] })).toEqual(EMPTY_SUIVI)
+    expect(parseSuivi({ version: 3, weeklyGoal: 3, applications: [app()] })).toEqual(EMPTY_SUIVI)
     expect(parseSuivi({ version: 1, applications: 'pas une liste' })).toEqual(EMPTY_SUIVI)
+  })
+
+  it('entretien ou historique invalide : vidé, la candidature reste', () => {
+    const parsed = parseSuivi({
+      version: 2,
+      weeklyGoal: 3,
+      goalMetWeek: 'pas une date',
+      applications: [
+        { ...app({ id: 'i1' }), interview: { on: '2026-12-15', time: '25:00', place: 'Paris', remind: true, reminderId: null } },
+        { ...app({ id: 'i2' }), interview: { on: '2026-12-15', time: null, place: 'x'.repeat(101), remind: true, reminderId: null } },
+        { ...app({ id: 'h1' }), history: [{ status: 'envoyee', on: '2026-12-07' }, { status: 'inconnu', on: '2026-12-08' }, 'n’importe quoi'] },
+        { ...app({ id: 'h2' }), history: 'pas une liste' },
+      ],
+    })
+    expect(parsed.goalMetWeek).toBeNull()
+    expect(parsed.applications.map((item) => item.id)).toEqual(['i1', 'i2', 'h1', 'h2'])
+    expect(parsed.applications.map((item) => item.interview)).toEqual([null, null, null, null])
+    expect(parsed.applications[2]?.history).toEqual([{ status: 'envoyee', on: '2026-12-07' }])
+    expect(parsed.applications[3]?.history).toEqual([])
   })
 
   it('ignore les candidatures invalides ou en double, objectif invalide → objectif par défaut', () => {
     const parsed = parseSuivi({
-      version: 1,
+      version: 2,
       weeklyGoal: 999,
       applications: [
         app(),

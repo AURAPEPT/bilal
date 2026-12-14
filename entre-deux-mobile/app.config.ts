@@ -33,6 +33,38 @@ export function googleIosUrlScheme(iosClientId: string): string | null {
 
 const googleUrlScheme = googleIosUrlScheme(GOOGLE_IOS_CLIENT_ID)
 
+/**
+ * Liens universels (CROISSANCE) : droit « Associated Domains » `applinks:<hôte>` pour le site,
+ * seulement si EXPO_PUBLIC_SITE_URL est en https sur un vrai nom de domaine (jamais localhost,
+ * une adresse IP ou un nom local). Sinon : aucun droit, l'appli garde le schéma entredeux://.
+ * Format : « Entries must follow the format applinks:<fully qualified domain>[:port number] »
+ * (https://docs.expo.dev/versions/latest/config/app/, `ios.associatedDomains`, SDK 58, lu le
+ * 11/12/2026) ; Apple : « Don’t include path and query components or a trailing slash »
+ * (https://developer.apple.com/documentation/xcode/supporting-associated-domains).
+ * Le site sert le fichier correspondant : entre-deux-app/src/app/.well-known/.
+ */
+export function associatedDomainsFor(siteUrl: string | undefined): string[] | undefined {
+  let url: URL
+  try {
+    url = new URL(siteUrl?.trim() ?? '')
+  } catch {
+    return undefined
+  }
+  const host = url.hostname.toLowerCase()
+  const local =
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    /^\d{1,3}(\.\d{1,3}){3}$/.test(host) ||
+    host.includes(':') ||
+    host.startsWith('[') ||
+    !host.includes('.')
+  if (url.protocol !== 'https:' || local) return undefined
+  return [`applinks:${url.host.toLowerCase()}`]
+}
+
+const ASSOCIATED_DOMAINS = associatedDomainsFor(process.env.EXPO_PUBLIC_SITE_URL)
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'Entre-Deux',
@@ -46,6 +78,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     bundleIdentifier: BUNDLE_ID,
     supportsTablet: false,
     usesAppleSignIn: true,
+    ...(ASSOCIATED_DOMAINS ? { associatedDomains: ASSOCIATED_DOMAINS } : {}),
     // Variantes PNG (iOS 18+ pour sombre et teintée). Un dossier `.icon` fait avec Icon
     // Composer peut les remplacer plus tard (voir docs/SETUP.md, « Icône »).
     icon: {

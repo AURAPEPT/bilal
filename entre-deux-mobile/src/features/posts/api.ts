@@ -5,8 +5,9 @@
  *
  * - Fil principal : RPC `feed_page` (curseur (created_at, id), posts de groupes exclus, catégorie
  *   filtrée en base), comme le site. Groupe et profil : requête directe sur `posts`.
- * - Pas de N+1 : auteur, médias et groupe embarqués ; « j'aime » de la personne lus en une
- *   requête ; médias privés signés par lot (1 h), comme le site.
+ * - Pas de N+1 : auteur, médias et groupe embarqués ; « j'aime » et participations aux sorties
+ *   (« Je viens », migration 9) de la personne lus en une requête chacun ; médias privés signés
+ *   par lot (1 h), comme le site.
  * - Les erreurs Supabase sont relancées telles quelles : `humanizeError()` les traduit à l'écran.
  * Propriétaire : MOBILE-FIL.
  */
@@ -15,6 +16,7 @@ import { supabase } from '@/lib/supabase'
 import type { Enums } from '@/shared/database.types'
 import {
   COMMENTS_PAGE_SIZE,
+  PARTICIPANTS_LIST_MAX,
   POSTS_PAGE_MAX,
   POSTS_PAGE_SIZE,
   type CommentCursor,
@@ -24,6 +26,7 @@ import {
   type PostCursor,
   type PostMediaView,
   type PostPage,
+  type PostParticipant,
   type PostView,
 } from '@/shared/posts/types'
 import { UserFacingError } from './errors'
@@ -40,7 +43,7 @@ export const SIGNED_URL_TTL_SECONDS = 60 * 60
 
 /** Colonnes lues pour un post (mêmes que POST_SELECT du site). */
 export const POST_SELECT = `
-  id, body, category, visibility, community_id, created_at, edited_at, like_count, comment_count, author_id,
+  id, body, category, visibility, community_id, created_at, edited_at, like_count, comment_count, participant_count, author_id,
   author:profiles!posts_author_id_fkey ( id, username, display_name, avatar_path ),
   post_media ( id, path, kind, width, height, position ),
   community:communities!posts_community_id_fkey ( id, slug, name )
@@ -62,6 +65,7 @@ export type PostRow = {
   edited_at: string | null
   like_count: number
   comment_count: number
+  participant_count: number
   author_id: string
   author: ProfileRow | ProfileRow[] | null
   post_media: {
@@ -98,7 +102,16 @@ export function toAuthor(row: ProfileRow | ProfileRow[] | null | undefined): Pos
 }
 
 /** Ligne `posts` → PostView. Un média sans URL signée (refusé, supprimé) est ignoré. */
-export function toPostView(row: PostRow, context: { liked: ReadonlySet<string>; urls: Readonly<Record<string, string>>; viewerId: string }): PostView {
+export function toPostView(
+  row: PostRow,
+  context: {
+    liked: ReadonlySet<string>
+    urls: Readonly<Record<string, string>>
+    viewerId: string
+    /** Sorties auxquelles la personne a dit « Je viens » (vide par défaut). */
+    participating?: ReadonlySet<string>
+  },
+): PostView {
   const media: PostMediaView[] = [...(row.post_media ?? [])]
     .sort((a, b) => a.position - b.position)
     .flatMap((m) => {
@@ -119,6 +132,8 @@ export function toPostView(row: PostRow, context: { liked: ReadonlySet<string>; 
     like_count: row.like_count,
     comment_count: row.comment_count,
     liked_by_me: context.liked.has(row.id),
+    participant_count: row.participant_count,
+    is_participating: context.participating?.has(row.id) ?? false,
     is_mine: row.author_id === context.viewerId,
     community: community ? { id: community.id, slug: community.slug, name: community.name } : null,
   }
@@ -176,14 +191,19 @@ export async function signPostMedia(paths: readonly string[]): Promise<Record<st
 async function hydratePosts(rows: PostRow[], viewerId: string): Promise<PostView[]> {
   if (rows.length === 0) return []
   const ids = rows.map((row) => row.id)
+  const outingIds = rows.filter((row) => row.category === 'sortie').map((row) => row.id)
   const paths = rows.flatMap((row) => (row.post_media ?? []).map((media) => media.path))
-  const [likes, urls] = await Promise.all([
+  const [likes, participations, urls] = await Promise.all([
     supabase.from('post_likes').select('post_id').eq('user_id', viewerId).in('post_id', ids),
+    outingIds.length > 0
+      ? supabase.from('post_participants').select('post_id').eq('user_id', viewerId).in('post_id', outingIds)
+      : Promise.resolve({ data: [] as { post_id: string }[], error: null }),
     signPostMedia(paths),
   ])
-  // Lecture des « j'aime » impossible : on affiche quand même les posts (cœurs vides), comme le site.
+  // Lecture impossible : on affiche quand même les posts (cœurs vides, « Je viens » non coché), comme le site.
   const liked = new Set((likes.data ?? []).map((like) => like.post_id))
-  return rows.map((row) => toPostView(row, { liked, urls, viewerId }))
+  const participating = new Set((participations.data ?? []).map((row) => row.post_id))
+  return rows.map((row) => toPostView(row, { liked, urls, viewerId, participating }))
 }
 
 /** Une page de posts visibles, du plus récent au plus ancien. */
@@ -272,6 +292,50 @@ export async function setPostLike(postId: string, userId: string, liked: boolean
   }
   const { error } = await supabase.from('post_likes').delete().eq('post_id', postId).eq('user_id', userId)
   if (error) throw error
+}
+
+/**
+ * Dit « Je viens » (true) ou « Je ne viens plus » (false) à une sortie. Idempotent, comme
+ * `setParticipation` du site (src/lib/actions/participants.ts). La RLS refuse sa propre sortie,
+ * une sortie invisible et un compte suspendu ; la base limite le rythme (`rate_limited`).
+ */
+export async function setParticipation(postId: string, userId: string, participating: boolean): Promise<void> {
+  if (participating) {
+    const { error } = await supabase
+      .from('post_participants')
+      .upsert({ post_id: postId, user_id: userId }, { onConflict: 'post_id,user_id', ignoreDuplicates: true })
+    if (error && error.code !== '23505') throw error
+    return
+  }
+  const { error } = await supabase.from('post_participants').delete().eq('post_id', postId).eq('user_id', userId)
+  if (error) throw error
+}
+
+export type ParticipantRow = { created_at: string; user: ProfileRow | ProfileRow[] | null }
+
+/** Lignes `post_participants` → PostParticipant (profils masqués par la RLS ignorés). */
+export function toParticipants(rows: readonly ParticipantRow[]): PostParticipant[] {
+  return rows.flatMap((row) => {
+    const person = toAuthor(row.user)
+    return person ? [{ ...person, joined_at: row.created_at }] : []
+  })
+}
+
+/**
+ * Personnes qui viennent à une sortie, dans l'ordre d'arrivée (PARTICIPANTS_LIST_MAX au plus),
+ * comme `getParticipants` du site. La RLS masque les membres bloqués dans un sens ou l'autre.
+ */
+export async function fetchParticipants(postId: string): Promise<PostParticipant[]> {
+  if (!isUuid(postId)) return []
+  const { data, error } = await supabase
+    .from('post_participants')
+    .select(`created_at, user:profiles!post_participants_user_id_fkey ( ${AUTHOR_SELECT} )`)
+    .eq('post_id', postId)
+    .order('created_at', { ascending: true })
+    .order('user_id', { ascending: true })
+    .limit(PARTICIPANTS_LIST_MAX)
+  if (error) throw error
+  return toParticipants((data ?? []) as unknown as ParticipantRow[])
 }
 
 /** Message quand la suppression ne touche aucune ligne (déjà supprimé, ou pas le sien). */

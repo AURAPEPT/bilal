@@ -9,7 +9,7 @@ import { updateProfile, type ProfileFormState } from '@/lib/actions/profile'
 
 const INITIAL_STATE: ProfileFormState = { status: 'idle' }
 
-/** Modifier son profil (/parametres) : mêmes champs que l'onboarding + bio. */
+/** Modifier son profil (/parametres) : mêmes champs que l'onboarding + bio + « Coups de pouce ». */
 export function ProfileSettingsForm({ defaults, seed }: { defaults: ProfileFieldsDefaults; seed: string }) {
   const [state, formAction, pending] = useActionState(updateProfile, INITIAL_STATE)
   const [avatarBusy, setAvatarBusy] = useState(false)
@@ -48,6 +48,7 @@ export function ProfileSettingsForm({ defaults, seed }: { defaults: ProfileField
         currentUsername={defaults.username}
         seed={seed}
         withBio
+        withHelpTopics
         onAvatarBusyChange={setAvatarBusy}
         avatarKey={state.status === 'error' && fieldErrors.avatar_path ? `refus-${state.at}` : 'avatar'}
       />

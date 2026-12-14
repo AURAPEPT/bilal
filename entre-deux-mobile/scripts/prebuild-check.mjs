@@ -12,6 +12,9 @@
  *   - droit « Se connecter avec Apple » ;
  *   - notifications locales seulement (expo-notifications sans push : pas d'aps-environment) ;
  *   - schémas d'URL (entredeux, et Google si l'identifiant iOS est fourni) ;
+ *   - liens universels : droit `com.apple.developer.associated-domains` avec `applinks:<hôte>`
+ *     seulement si EXPO_PUBLIC_SITE_URL est en https sur un vrai domaine, absent sinon
+ *     (même règle que `associatedDomainsFor` dans app.config.ts) ;
  *   - textes de permission en français, manifeste de confidentialité, icônes clair/sombre/teinté ;
  *   - absence de ITSAppUsesNonExemptEncryption et de UIDesignRequiresCompatibility.
  *
@@ -28,6 +31,43 @@ const packageJsonPath = join(root, 'package.json')
 
 const failures = []
 const notes = []
+
+/**
+ * EXPO_PUBLIC_SITE_URL telle que `expo prebuild` la voit : environnement du système, sinon
+ * fichiers .env du projet (chargés par Expo CLI, sans écraser le système). @expo/env est la
+ * bibliothèque qu'Expo CLI utilise pour cela ; à défaut, on garde l'environnement du système.
+ */
+async function projectSiteUrl() {
+  if (process.env.EXPO_PUBLIC_SITE_URL !== undefined) return process.env.EXPO_PUBLIC_SITE_URL
+  try {
+    const { parseProjectEnv } = await import('@expo/env')
+    return parseProjectEnv(root, { silent: true }).env.EXPO_PUBLIC_SITE_URL
+  } catch {
+    return undefined
+  }
+}
+
+/** Copie de `associatedDomainsFor` (app.config.ts) : l'hôte attendu, ou null (aucun droit). */
+function expectedAppLinksHost(siteUrl) {
+  let url
+  try {
+    url = new URL(siteUrl?.trim() ?? '')
+  } catch {
+    return null
+  }
+  const host = url.hostname.toLowerCase()
+  const local =
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    /^\d{1,3}(\.\d{1,3}){3}$/.test(host) ||
+    host.includes(':') ||
+    host.startsWith('[') ||
+    !host.includes('.')
+  return url.protocol === 'https:' && !local ? url.host.toLowerCase() : null
+}
+
+const appLinksHost = expectedAppLinksHost(await projectSiteUrl())
 
 function check(condition, ok, ko) {
   if (condition) notes.push(`OK  ${ok}`)
@@ -79,6 +119,21 @@ try {
       'droit aps-environment ou mode remote-notification présent : la v1 n’envoie pas de push',
     )
     check(plist.includes('<string>entredeux</string>'), 'schéma d’URL entredeux', 'schéma d’URL entredeux absent')
+    if (appLinksHost) {
+      const domains = /<key>com\.apple\.developer\.associated-domains<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(entitlements)?.[1] ?? ''
+      const values = [...domains.matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1])
+      check(
+        values.length === 1 && values[0] === `applinks:${appLinksHost}`,
+        `liens universels : droit associated-domains = applinks:${appLinksHost}`,
+        `droit associated-domains attendu « applinks:${appLinksHost} », trouvé : ${JSON.stringify(values)}`,
+      )
+    } else {
+      check(
+        !entitlements.includes('com.apple.developer.associated-domains'),
+        'pas de droit associated-domains (EXPO_PUBLIC_SITE_URL absente, en http ou locale : schéma entredeux:// seulement)',
+        'droit associated-domains présent alors que EXPO_PUBLIC_SITE_URL n’est pas une adresse https publique',
+      )
+    }
     const googleScheme = /com\.googleusercontent\.apps\.[\w-]+/.exec(plist)?.[0]
     notes.push(
       googleScheme

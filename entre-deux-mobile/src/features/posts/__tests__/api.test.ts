@@ -32,6 +32,7 @@ function row(extra: Partial<PostRow> = {}): PostRow {
     edited_at: null,
     like_count: 2,
     comment_count: 1,
+    participant_count: 0,
     author_id: AUTHOR_ID,
     author: { id: AUTHOR_ID, username: 'lina', display_name: 'Lina', avatar_path: AVATAR },
     post_media: [

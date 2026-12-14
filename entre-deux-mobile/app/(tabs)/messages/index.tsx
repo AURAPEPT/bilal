@@ -4,6 +4,7 @@
  * Temps réel (nouveaux messages, ajout à un groupe), retour au premier plan, tirer pour
  * rafraîchir. Bouton « Nouveau » : nouveau message ou nouveau groupe de discussion.
  * Garde <TabHeaderActions /> (cloche + Mon espace) et la liste en premier enfant défilant.
+ * v1.1 (CROISSANCE) : « Inviter des potes » dans les états vides (sans ami, sans message).
  */
 import { Stack, useRouter } from 'expo-router'
 import MessageCircle from 'lucide-react-native/icons/message-circle'
@@ -13,6 +14,7 @@ import { useCallback, useMemo, useState, type ReactElement } from 'react'
 import { ActivityIndicator, FlatList, Platform, RefreshControl, StyleSheet, View, type ListRenderItem } from 'react-native'
 import { useFriends } from '@/features/amis/api'
 import { TabHeaderActions } from '@/features/coquille/TabHeaderActions'
+import { InviteFriendsButton } from '@/features/croissance/InviteFriendsButton'
 import { filterConversations, flattenInbox, type InboxData } from '@/features/messages/inbox'
 import { HeaderActions } from '@/features/messages/ui/HeaderActions'
 import { ConversationRow } from '@/features/messages/ui/ConversationRow'
@@ -135,21 +137,27 @@ export default function MessagesTab() {
     empty = <EmptyState icon={Search} title={`Aucun résultat pour « ${query.trim()} »`} message="Vérifie l’orthographe ou essaie un mot plus large." />
   else if ((friends.data?.length ?? 0) === 0 && friends.isSuccess)
     empty = (
-      <EmptyState
-        icon={MessageCircle}
-        title="Ajoute des amis pour discuter"
-        message="Les messages se font entre ami·es : trouve des gens de ta ville ou de ton secteur, puis écris-leur."
-        action={{ label: 'Trouver des gens', onPress: () => router.push('/amis') }}
-      />
+      <View style={styles.emptyWithInvite}>
+        <EmptyState
+          icon={MessageCircle}
+          title="Ajoute des amis pour discuter"
+          message="Les messages se font entre ami·es : trouve des gens de ta ville ou de ton secteur, puis écris-leur."
+          action={{ label: 'Trouver des gens', onPress: () => router.push('/amis') }}
+        />
+        <InviteFriendsButton variant="ghost" />
+      </View>
     )
   else
     empty = (
-      <EmptyState
-        icon={MessageCircle}
-        title="Pas encore de message"
-        message="Écris à un·e ami·e pour lancer la discussion."
-        action={{ label: 'Nouveau message', icon: SquarePen, onPress: openCompose }}
-      />
+      <View style={styles.emptyWithInvite}>
+        <EmptyState
+          icon={MessageCircle}
+          title="Pas encore de message"
+          message="Écris à un·e ami·e pour lancer la discussion."
+          action={{ label: 'Nouveau message', icon: SquarePen, onPress: openCompose }}
+        />
+        <InviteFriendsButton variant="ghost" />
+      </View>
     )
 
   return (
@@ -197,4 +205,5 @@ const styles = StyleSheet.create({
   skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   skeletonTexts: { flex: 1, gap: space[2] },
   footer: { paddingVertical: space[6], alignItems: 'center', gap: space[2] },
+  emptyWithInvite: { alignItems: 'center', paddingBottom: space[6] },
 })

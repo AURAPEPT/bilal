@@ -8,6 +8,7 @@ import { createClient, type SupabaseServerClient } from '@/lib/supabase/server'
 import {
   COMMENTS_PAGE_MAX,
   COMMENTS_PAGE_SIZE,
+  PARTICIPANTS_LIST_MAX,
   POSTS_PAGE_MAX,
   POSTS_PAGE_SIZE,
   type CommentPage,
@@ -15,6 +16,7 @@ import {
   type PostAuthor,
   type PostCursor,
   type PostMediaView,
+  type PostParticipant,
   type PostView,
 } from './types'
 
@@ -26,7 +28,8 @@ import {
  * - Lisent les cookies : à appeler sous <Suspense> (cacheComponents) ou dans une Server
  *   Action, jamais dans un scope 'use cache' (données propres à l'utilisateur).
  * - Pas de N+1 : auteurs, médias et communautés sont embarqués dans la requête ; les likes
- *   de l'utilisateur sont lus en une requête groupée ; les médias sont signés par lot.
+ *   et les participations (« Je viens ») de l'utilisateur sont lus en une requête groupée
+ *   chacun ; les médias sont signés par lot.
  */
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -41,7 +44,7 @@ function isIsoDate(value: unknown): value is string {
 
 /** Colonnes lues pour un post (auteur, médias et communauté embarqués). */
 const POST_SELECT = `
-  id, body, category, visibility, community_id, created_at, edited_at, like_count, comment_count, author_id,
+  id, body, category, visibility, community_id, created_at, edited_at, like_count, comment_count, participant_count, author_id,
   author:profiles!posts_author_id_fkey ( id, username, display_name, avatar_path ),
   post_media ( id, path, kind, width, height, position ),
   community:communities!posts_community_id_fkey ( id, slug, name )
@@ -59,6 +62,7 @@ type PostRow = {
   edited_at: string | null
   like_count: number
   comment_count: number
+  participant_count: number
   author_id: string
   author: ProfileRow | ProfileRow[] | null
   post_media: Array<{
@@ -97,16 +101,24 @@ async function hydratePosts(
   if (rows.length === 0) return []
 
   const ids = rows.map((r) => r.id)
+  const outingIds = rows.filter((r) => r.category === 'sortie').map((r) => r.id)
   const paths = rows.flatMap((r) => (r.post_media ?? []).map((m) => m.path))
 
-  const [likesResult, urls] = await Promise.all([
+  const [likesResult, participationsResult, urls] = await Promise.all([
     supabase.from('post_likes').select('post_id').eq('user_id', viewerId).in('post_id', ids),
+    outingIds.length > 0
+      ? supabase.from('post_participants').select('post_id').eq('user_id', viewerId).in('post_id', outingIds)
+      : Promise.resolve({ data: [] as { post_id: string }[], error: null }),
     signPaths('post-media', paths),
   ])
   if (likesResult.error) {
     console.error('[entre-deux] Lecture des likes impossible :', likesResult.error.message)
   }
+  if (participationsResult.error) {
+    console.error('[entre-deux] Lecture des participations impossible :', participationsResult.error.message)
+  }
   const liked = new Set((likesResult.data ?? []).map((l) => l.post_id))
+  const participating = new Set((participationsResult.data ?? []).map((p) => p.post_id))
 
   return rows.map((row) => {
     const media: PostMediaView[] = [...(row.post_media ?? [])]
@@ -129,6 +141,8 @@ async function hydratePosts(
       like_count: row.like_count,
       comment_count: row.comment_count,
       liked_by_me: liked.has(row.id),
+      participant_count: row.participant_count,
+      is_participating: participating.has(row.id),
       is_mine: row.author_id === viewerId,
       community: community ? { id: community.id, slug: community.slug, name: community.name } : null,
     }
@@ -241,6 +255,34 @@ export async function getPost(id: string): Promise<PostView | null> {
   if (!data) return null
   const [post] = await hydratePosts(supabase, [data as unknown as PostRow], user.id)
   return post ?? null
+}
+
+type ParticipantRow = { created_at: string; user: ProfileRow | ProfileRow[] | null }
+
+/**
+ * Personnes qui viennent à une sortie, dans l'ordre d'arrivée (PARTICIPANTS_LIST_MAX au plus).
+ * La RLS ne renvoie rien si le post est invisible, et masque les membres bloqués (dans un
+ * sens ou dans l'autre) : leur profil n'est pas lisible non plus.
+ */
+export async function getParticipants(postId: string): Promise<PostParticipant[]> {
+  if (!isUuid(postId)) return []
+  const user = await getSessionUser()
+  if (!user) return []
+
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('post_participants')
+    .select('created_at, user:profiles!post_participants_user_id_fkey ( id, username, display_name, avatar_path )')
+    .eq('post_id', postId)
+    .order('created_at', { ascending: true })
+    .order('user_id', { ascending: true })
+    .limit(PARTICIPANTS_LIST_MAX)
+  if (error) throw new Error(`Lecture des participants impossible : ${error.message}`)
+
+  return ((data ?? []) as unknown as ParticipantRow[]).flatMap((row) => {
+    const person = toAuthor(row.user)
+    return person ? [{ ...person, joined_at: row.created_at }] : []
+  })
 }
 
 type CommentRow = {

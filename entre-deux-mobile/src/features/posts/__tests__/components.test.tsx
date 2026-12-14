@@ -46,6 +46,8 @@ const POST: PostView = {
   like_count: 2,
   comment_count: 1,
   liked_by_me: false,
+  participant_count: 0,
+  is_participating: false,
   is_mine: false,
   community: null,
 }

@@ -42,6 +42,7 @@ function profile(extra: Partial<ProfileView> = {}): ProfileView {
     city: 'Lyon',
     bio: 'Je cherche une alternance.',
     status: 'en_recherche',
+    help_topics: [],
     joined_at: '2026-02-14T10:00:00Z',
     is_me: false,
     ...extra,

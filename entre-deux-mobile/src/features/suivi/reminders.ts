@@ -1,7 +1,11 @@
 /**
- * Rappels de relance : notifications LOCALES programmées sur le téléphone (expo-notifications),
+ * Rappels de Mon suivi : notifications LOCALES programmées sur le téléphone (expo-notifications),
  * sans serveur ni jeton push (docs/ARCHITECTURE.md §2, app.config.ts : enableRemoteNotifications
  * à false).
+ * - Relance : le jour prévu à 10 h (statuts « Envoyée » et « Relancée ») ;
+ * - Entretien : la veille à 18 h (statut « Entretien »), seulement si ce moment est à venir.
+ * Les deux portent les mêmes données (`source`, `applicationId`, `userId`) : toucher l'un ou
+ * l'autre ouvre la candidature (reminderTaps.tsx).
  *
  * - L'autorisation est demandée au PREMIER rappel programmé, jamais au lancement, après une
  *   explication (`explain`) : l'appli dit pourquoi avant que la fenêtre d'iOS s'affiche.
@@ -17,11 +21,14 @@
 import * as Notifications from 'expo-notifications'
 import { IosAuthorizationStatus } from 'expo-notifications'
 import { Platform } from 'react-native'
-import { parseLocalDate, type LocalDate } from './dates'
+import { formatTime, parseLocalDate, type LocalDate, type LocalTime } from './dates'
 import { FOLLOW_UP_STATUSES, type ApplicationStatus } from './statuses'
 
 /** Heure du rappel, le jour de la relance (heure locale). */
 export const REMINDER_HOUR = 10
+
+/** Heure du rappel d'entretien, la veille (heure locale). */
+export const INTERVIEW_REMINDER_HOUR = 18
 
 /** Marque des notifications du suivi (pour les retrouver et les annuler). */
 export const REMINDER_SOURCE = 'entre-deux-suivi'
@@ -132,15 +139,13 @@ export type SyncReminderOptions = {
   explain?: () => Promise<boolean>
 }
 
-/**
- * Met le rappel d'une candidature en accord avec ses données : annule l'ancien, puis programme
- * le nouveau s'il le faut. Renvoie le nouvel identifiant (ou null) à enregistrer.
- */
-export async function syncReminder(app: ReminderTarget, options: SyncReminderOptions): Promise<{ reminderId: string | null; outcome: ReminderOutcome }> {
-  if (app.reminderId) await cancelReminder(app.reminderId)
-  const at = reminderDate(app, options.now ?? new Date())
-  if (!at) return { reminderId: null, outcome: 'none' }
-
+/** Programme une notification locale après la demande d'autorisation (si besoin). */
+async function schedule(
+  at: Date,
+  content: { title: string; body: string },
+  applicationId: string,
+  options: SyncReminderOptions,
+): Promise<{ reminderId: string | null; outcome: ReminderOutcome }> {
   let permission = await reminderPermission()
   if (permission === 'unavailable') return { reminderId: null, outcome: 'unavailable' }
   if (permission === 'undetermined') {
@@ -153,9 +158,9 @@ export async function syncReminder(app: ReminderTarget, options: SyncReminderOpt
   try {
     const reminderId = await Notifications.scheduleNotificationAsync({
       content: {
-        ...reminderContent(app),
+        ...content,
         sound: true,
-        data: { source: REMINDER_SOURCE, applicationId: app.id, userId: options.userId },
+        data: { source: REMINDER_SOURCE, applicationId, userId: options.userId },
       },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at },
     })
@@ -163,4 +168,59 @@ export async function syncReminder(app: ReminderTarget, options: SyncReminderOpt
   } catch {
     return { reminderId: null, outcome: 'unavailable' }
   }
+}
+
+/**
+ * Met le rappel de RELANCE d'une candidature en accord avec ses données : annule l'ancien, puis
+ * programme le nouveau s'il le faut. Renvoie le nouvel identifiant (ou null) à enregistrer.
+ */
+export async function syncReminder(app: ReminderTarget, options: SyncReminderOptions): Promise<{ reminderId: string | null; outcome: ReminderOutcome }> {
+  if (app.reminderId) await cancelReminder(app.reminderId)
+  const at = reminderDate(app, options.now ?? new Date())
+  if (!at) return { reminderId: null, outcome: 'none' }
+  return schedule(at, reminderContent(app), app.id, options)
+}
+
+/* ---------- Entretien : rappel la veille à 18 h ---------- */
+
+type InterviewReminderTarget = {
+  id: string
+  company: string
+  title: string
+  status: ApplicationStatus
+  interview: { on: LocalDate; time: LocalTime | null; remind: boolean; reminderId: string | null } | null
+}
+
+/**
+ * Moment du rappel d'entretien (la veille à 18 h, heure locale), ou null : pas d'entretien noté,
+ * rappel désactivé, statut autre que « Entretien », ou moment déjà passé.
+ */
+export function interviewReminderDate(app: Pick<InterviewReminderTarget, 'status' | 'interview'>, now: Date): Date | null {
+  if (app.status !== 'entretien' || !app.interview?.remind) return null
+  const day = parseLocalDate(app.interview.on)
+  const at = new Date(day.getFullYear(), day.getMonth(), day.getDate() - 1, INTERVIEW_REMINDER_HOUR, 0, 0, 0)
+  return at.getTime() > now.getTime() + 60_000 ? at : null
+}
+
+export function interviewReminderContent(app: Pick<InterviewReminderTarget, 'company' | 'title' | 'interview'>): { title: string; body: string } {
+  const time = app.interview?.time ? ` à ${formatTime(app.interview.time)}` : ''
+  return {
+    title: 'Entretien demain',
+    body: `Demain${time} chez ${app.company} (${app.title}). Prends un moment ce soir pour relire tes notes, puis repose-toi. Tu vas gérer.`,
+  }
+}
+
+/**
+ * Met le rappel d'ENTRETIEN en accord avec la candidature : annule l'ancien (`interview.reminderId`),
+ * puis programme le nouveau s'il le faut. Renvoie le nouvel identifiant (ou null) à enregistrer
+ * dans `interview.reminderId`.
+ */
+export async function syncInterviewReminder(
+  app: InterviewReminderTarget,
+  options: SyncReminderOptions,
+): Promise<{ reminderId: string | null; outcome: ReminderOutcome }> {
+  if (app.interview?.reminderId) await cancelReminder(app.interview.reminderId)
+  const at = interviewReminderDate(app, options.now ?? new Date())
+  if (!at) return { reminderId: null, outcome: 'none' }
+  return schedule(at, interviewReminderContent(app), app.id, options)
 }

@@ -1,7 +1,11 @@
 /**
  * Segment « Outils » de l'onglet Taff (docs/FONCTIONNALITES.md §4.2) : fiches pratiques (CV,
  * lettre, entretien, relance), liste de contrôle avant un entretien (gardée sur le téléphone),
- * démarches et aides (liens officiels datés, ouverts dans le navigateur intégré).
+ * « Entraîne-toi » (questions d'entretien), démarches et aides (liens officiels datés, ouverts
+ * dans le navigateur intégré), « Besoin de parler ? » (lignes d'écoute vérifiées).
+ *
+ * `SheetCard` et `InterviewChecklist` servent aussi à l'écran « Prépare ton entretien »
+ * (app/taff/preparer.tsx).
  */
 import ChevronDown from 'lucide-react-native/icons/chevron-down'
 import ChevronUp from 'lucide-react-native/icons/chevron-up'
@@ -15,12 +19,14 @@ import { useState, type ReactElement } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { formatShortDate } from '@/features/posts/format'
 import { hapticSelection } from '@/features/taff/haptics'
+import { SupportCard } from '@/features/soutien/SupportCard'
 import { parseLocalDate } from '@/features/suivi/dates'
 import { openExternal } from '@/lib/links'
 import { MIN_TOUCH, space, useTheme } from '@/theme'
 import { Button, Card, Checkbox, Divider, Screen, Text } from '@/ui'
 import { useChecklist } from './checklist'
 import { INTERVIEW_CHECKLIST, OFFICIAL_LINKS_NOTICE, OFFICIAL_LINK_GROUPS, TOOL_SHEETS, type OfficialLink, type ToolSheet, type ToolSheetId } from './content'
+import { Practice } from './Practice'
 
 const SHEET_ICONS: Record<ToolSheetId, LucideIcon> = {
   cv: FileText,
@@ -35,9 +41,9 @@ export function verifiedLabel(verifiedAt: string): string {
   return `Vérifié le ${formatShortDate(date, 0)}`
 }
 
-function SheetCard({ sheet }: { sheet: ToolSheet }) {
+export function SheetCard({ sheet, initiallyOpen = false }: { sheet: ToolSheet; initiallyOpen?: boolean }) {
   const { colors } = useTheme()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(initiallyOpen)
   const Icon = SHEET_ICONS[sheet.id]
   const Chevron = open ? ChevronUp : ChevronDown
   return (
@@ -82,7 +88,7 @@ function SheetCard({ sheet }: { sheet: ToolSheet }) {
   )
 }
 
-function Checklist() {
+export function InterviewChecklist() {
   const checklist = useChecklist()
   const done = checklist.checked.length
   const total = INTERVIEW_CHECKLIST.length
@@ -154,7 +160,9 @@ export function OutilsSegment({ header }: { header: ReactElement }) {
         ))}
       </View>
 
-      <Checklist />
+      <InterviewChecklist />
+
+      <Practice />
 
       <View style={styles.group}>
         <Text variant="heading">Démarches et aides</Text>
@@ -173,6 +181,8 @@ export function OutilsSegment({ header }: { header: ReactElement }) {
         ))}
         <Text variant="meta">{OFFICIAL_LINKS_NOTICE}</Text>
       </View>
+
+      <SupportCard />
     </Screen>
   )
 }

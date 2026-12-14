@@ -7,7 +7,8 @@
  *   router.navigate({ pathname: '/poster', params: { category: 'tip', body: 'Embauché·e !' } })
  *
  * Après publication : formulaire vidé, paramètres effacés, `queryKeys.feed.all` invalidé, toast,
- * puis retour au Fil (ou au groupe si le post y a été publié).
+ * puis retour au Fil (ou au groupe si le post y a été publié). Après le tout premier post du
+ * compte : demande d'avis App Store (v1.1, `maybeAskForReview('first_post')`, règles de CROISSANCE).
  * Garde <TabHeaderActions /> (cloche + Mon espace) et le premier enfant défilant (Screen).
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -15,6 +16,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { TabHeaderActions } from '@/features/coquille/TabHeaderActions'
 import { isUuid } from '@/features/posts/api'
 import { isPostCategory } from '@/features/posts/categories'
+import { askReviewAfterFirstPost } from '@/features/posts/composer/firstPost'
 import { PostComposer } from '@/features/posts/composer/PostComposer'
 import { SuspensionNotice } from '@/features/posts/SuspensionNotice'
 import { useAuth } from '@/lib/auth'
@@ -44,7 +46,7 @@ export default function PosterTab() {
   const router = useRouter()
   const queryClient = useQueryClient()
   const toast = useToast()
-  const { profile, isSuspended } = useAuth()
+  const { user, profile, isSuspended } = useAuth()
   const params = useLocalSearchParams<{ category?: string; body?: string; communityId?: string }>()
 
   const rawCategory = first(params.category)
@@ -65,6 +67,7 @@ export default function PosterTab() {
       toast.show({ message: 'Post publié', tone: 'success' })
       router.navigate('/fil')
     }
+    if (user) void askReviewAfterFirstPost(user.id)
   }
 
   return (

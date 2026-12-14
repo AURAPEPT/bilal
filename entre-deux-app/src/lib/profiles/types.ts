@@ -21,6 +21,8 @@ export type ProfileSummary = {
 export type ProfileView = ProfileSummary & {
   bio: string | null
   status: ProfileStatus
+  /** « Coups de pouce » : sujets sur lesquels le membre peut aider (ordre de HELP_TOPICS). */
+  help_topics: HelpTopic[]
   /** Date d'arrivée sur Entre-Deux (fin de l'onboarding, sinon création du compte). */
   joined_at: string
   /** Vrai si c'est le profil de la personne connectée. */
@@ -76,3 +78,50 @@ export type BlockedMember = {
 
 /** Nombre maximal de résultats de recherche de membres. */
 export const MEMBER_SEARCH_LIMIT = 20
+
+/*
+ * « Coups de pouce » (migration 9) : ce en quoi un membre peut aider les autres.
+ * Liste fermée, identique à la contrainte CHECK profiles_help_topics_valid de la base
+ * (supabase/migrations/20261211000900_communaute.sql). Ajouter un sujet : migration d'abord.
+ */
+export const HELP_TOPICS = ['cv', 'lettre', 'entretien', 'demarches', 'informatique', 'permis', 'langues', 'orientation'] as const
+
+export type HelpTopic = (typeof HELP_TOPICS)[number]
+
+/** Nombre maximal de sujets par profil (contrainte CHECK de la base). */
+export const HELP_TOPICS_MAX = 5
+
+/** Libellés affichés (pastilles du profil, recherche « Qui peut m'aider ? »). */
+export const HELP_TOPIC_LABELS: Record<HelpTopic, string> = {
+  cv: 'CV',
+  lettre: 'Lettre de motivation',
+  entretien: 'Entretien',
+  demarches: 'Démarches administratives',
+  informatique: 'Informatique',
+  permis: 'Permis de conduire',
+  langues: 'Langues',
+  orientation: 'Orientation',
+}
+
+export function isHelpTopic(value: unknown): value is HelpTopic {
+  return typeof value === 'string' && (HELP_TOPICS as readonly string[]).includes(value)
+}
+
+/** Sujets connus, sans doublon, dans l'ordre de HELP_TOPICS (valeurs inconnues ignorées). */
+export function sortHelpTopics(values: readonly unknown[] | null | undefined): HelpTopic[] {
+  const wanted = new Set(values ?? [])
+  return HELP_TOPICS.filter((topic) => wanted.has(topic))
+}
+
+/** « CV, Entretien » (libellés, dans l'ordre de HELP_TOPICS). */
+export function formatHelpTopics(values: readonly unknown[] | null | undefined): string {
+  return sortHelpTopics(values)
+    .map((topic) => HELP_TOPIC_LABELS[topic])
+    .join(', ')
+}
+
+/** Résultat de « Qui peut m'aider ? » : un membre et les sujets sur lesquels il peut aider. */
+export type HelperResult = ProfileSummary & { help_topics: HelpTopic[] }
+
+/** Nombre maximal de résultats de « Qui peut m'aider ? ». */
+export const HELPER_SEARCH_LIMIT = 30

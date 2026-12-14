@@ -168,7 +168,7 @@ async function saveOnboarding(
 
 /**
  * Paramètres (/parametres) : met à jour le profil (pseudo, nom, photo, bio, recherche,
- * ville, situation). Photo retirée (`avatar_path` vide) ou remplacée : l'ancien fichier
+ * ville, situation, « Coups de pouce »). Photo retirée (`avatar_path` vide) ou remplacée : l'ancien fichier
  * est supprimé de son dossier après l'enregistrement.
  */
 export async function updateProfile(_previous: ProfileFormState, formData: FormData): Promise<ProfileFormState> {
@@ -208,6 +208,7 @@ export async function updateProfile(_previous: ProfileFormState, formData: FormD
         job_search: data.job_search,
         city: data.city,
         status: data.status,
+        help_topics: data.help_topics,
       })
       .eq('id', user.id)
       .select('id')

@@ -3,16 +3,19 @@
  * « Mon espace » : feuille native ouverte par l'avatar de l'en-tête (profil, amis, paramètres,
  * modération, thème, déconnexion). Version de départ posée par le socle (fonctionnelle) ;
  * MOBILE-SOCIAL la fait évoluer (docs/FONCTIONNALITES.md §6).
+ * v1.1 (CROISSANCE) : ligne « Inviter des potes » (feuille de partage d'iOS, src/features/croissance).
  */
 import HeartHandshake from 'lucide-react-native/icons/heart-handshake'
 import LogOut from 'lucide-react-native/icons/log-out'
 import Settings from 'lucide-react-native/icons/settings'
+import Share2 from 'lucide-react-native/icons/share-2'
 import ShieldCheck from 'lucide-react-native/icons/shield-check'
 import UserRound from 'lucide-react-native/icons/user-round'
 import { useRouter, type Href } from 'expo-router'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { useFriendRequests } from '@/features/amis/api'
+import { INVITE_HINT, INVITE_LABEL, useInviteFriends } from '@/features/croissance/InviteFriendsButton'
 import { useAuth } from '@/lib/auth'
 import { THEME_PREFERENCE_LABELS, radii, space, useTheme, type ThemePreference } from '@/theme'
 import { Avatar, Badge, Card, Divider, ListItem, Screen, SegmentedControl, Text, confirm } from '@/ui'
@@ -26,6 +29,7 @@ export default function MonEspace() {
   const [signingOut, setSigningOut] = useState(false)
   const requests = useFriendRequests()
   const received = requests.data?.received.length ?? 0
+  const invite = useInviteFriends()
 
   // La feuille se ferme, puis l'écran visé s'ouvre sur la pile racine.
   const go = (href: Href) => {
@@ -82,6 +86,16 @@ export default function MonEspace() {
           subtitle={received > 0 ? `${received} demande${received > 1 ? 's' : ''} reçue${received > 1 ? 's' : ''}` : undefined}
           trailing={received > 0 ? <Badge label={String(received)} tone="accent" variant="solid" /> : undefined}
           onPress={() => go(received > 0 ? { pathname: '/amis', params: { onglet: 'recues' } } : '/amis')}
+        />
+        <Divider inset={52} />
+        <ListItem
+          icon={Share2}
+          title={INVITE_LABEL}
+          subtitle="Envoie le lien d’Entre-Deux à qui tu veux"
+          trailing={null}
+          accessibilityHint={INVITE_HINT}
+          onPress={() => void invite()}
+          testID="mon-espace-inviter"
         />
         <Divider inset={52} />
         <ListItem icon={Settings} title="Paramètres" onPress={() => go('/parametres')} />

@@ -1,6 +1,7 @@
 // Propriétaire : MOBILE-SOCIAL
 /**
- * Modifier son profil, comme updateProfile (src/lib/actions/profile.ts) du site :
+ * Modifier son profil (« Coups de pouce » compris, v1.1 : COMMU), comme updateProfile
+ * (src/lib/actions/profile.ts) du site :
  * `profileSettingsSchema` partagé, `update` sur sa ligne de `profiles` (droits par colonne + RLS),
  * pseudo pris (23505) → deux variantes libres, aucune ligne modifiée → compte suspendu,
  * ancienne photo supprimée de son dossier après l'enregistrement. Une nouvelle photo a toujours
@@ -12,6 +13,7 @@ import type { MyProfile } from '@/lib/auth'
 import { isOwnMediaPath, removeUploadedMedia } from '@/lib/media'
 import { supabase } from '@/lib/supabase'
 import { humanizeError } from '@/shared/errors'
+import { HELP_TOPICS_MAX, sortHelpTopics, type HelpTopic } from '@/shared/profiles/types'
 import { profileSettingsSchema, usernameTakenMessage } from '@/shared/profiles/validation'
 
 export type ProfileValues = {
@@ -22,6 +24,8 @@ export type ProfileValues = {
   job_search: string
   city: string
   status: string
+  /** « Coups de pouce » : sujets choisis (ordre de HELP_TOPICS). */
+  help_topics: HelpTopic[]
 }
 
 export type ProfileField = keyof ProfileValues
@@ -36,12 +40,28 @@ export function profileValues(profile: MyProfile | null): ProfileValues {
     job_search: profile?.job_search ?? '',
     city: profile?.city ?? '',
     status: profile?.status ?? '',
+    help_topics: sortHelpTopics(profile?.help_topics),
   }
+}
+
+/** Coche ou décoche un sujet ; au-delà de HELP_TOPICS_MAX, rien ne change. */
+export function toggleHelpTopic(current: readonly HelpTopic[], topic: HelpTopic): HelpTopic[] {
+  if (current.includes(topic)) return sortHelpTopics(current.filter((value) => value !== topic))
+  if (current.length >= HELP_TOPICS_MAX) return [...current]
+  return sortHelpTopics([...current, topic])
+}
+
+function sameTopics(a: readonly string[], b: readonly string[]): boolean {
+  const left = sortHelpTopics(a)
+  const right = sortHelpTopics(b)
+  return left.length === right.length && left.every((value, index) => value === right[index])
 }
 
 export function isProfileDirty(values: ProfileValues, profile: MyProfile | null): boolean {
   const initial = profileValues(profile)
-  return (Object.keys(initial) as ProfileField[]).some((key) => values[key] !== initial[key])
+  return (Object.keys(initial) as ProfileField[]).some((key) =>
+    key === 'help_topics' ? !sameTopics(values.help_topics, initial.help_topics) : values[key] !== initial[key],
+  )
 }
 
 function firstErrors(error: z.ZodError): Partial<Record<ProfileField, string>> {
@@ -73,6 +93,7 @@ export async function updateMyProfile(userId: string, values: ProfileValues, cur
         job_search: data.job_search,
         city: data.city,
         status: data.status,
+        help_topics: data.help_topics,
       })
       .eq('id', userId)
       .select('id')

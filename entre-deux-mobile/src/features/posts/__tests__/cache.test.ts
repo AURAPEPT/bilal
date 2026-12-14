@@ -30,6 +30,8 @@ function post(id: string, authorId = 'a1', extra: Partial<PostView> = {}): PostV
     like_count: 0,
     comment_count: 0,
     liked_by_me: false,
+    participant_count: 0,
+    is_participating: false,
     is_mine: false,
     community: null,
     ...extra,

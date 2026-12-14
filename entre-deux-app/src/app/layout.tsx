@@ -22,7 +22,22 @@ const bricolage = Bricolage_Grotesque({
   display: 'swap',
 })
 
+/*
+ * Bannière App Store de Safari sur iPhone (Smart App Banner), seulement si
+ * NEXT_PUBLIC_IOS_APP_STORE_ID est un identifiant numérique (.env.example). Sans elle : aucune
+ * balise. Métadonnée `itunes` de Next 16.5 (node_modules/next/dist/docs/app/api-reference/
+ * functions/generate-metadata.md, « itunes » : `appId` obligatoire, rend
+ * <meta name="apple-itunes-app" content="app-id=…">). Pas d'`appArgument` : les liens
+ * universels (/.well-known/apple-app-site-association) mènent déjà au bon écran.
+ * Doc d'Apple, lue le 11/12/2026 :
+ * https://developer.apple.com/documentation/webkit/promoting-apps-with-smart-app-banners
+ * (« app-id » : « Your app ID is the number between id and ? »). Propriétaire : CROISSANCE.
+ */
+const IOS_APP_STORE_ID = process.env.NEXT_PUBLIC_IOS_APP_STORE_ID?.trim() ?? ''
+const itunes: Pick<Metadata, 'itunes'> = /^\d{1,20}$/.test(IOS_APP_STORE_ID) ? { itunes: { appId: IOS_APP_STORE_ID } } : {}
+
 export const metadata: Metadata = {
+  ...itunes,
   title: {
     default: 'Entre-Deux — l’entraide entre jeunes qui cherchent du taff',
     template: '%s · Entre-Deux',

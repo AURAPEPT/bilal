@@ -1,7 +1,8 @@
 /**
  * Segment « Mon suivi » de l'onglet Taff (docs/FONCTIONNALITES.md §4.1) : Ma semaine,
- * candidatures (en cours, terminées), changement de statut, relances, modèles de messages,
- * « Tout effacer ». Tout reste sur le téléphone.
+ * Mon parcours (statistiques), candidatures (en cours, terminées), changement de statut,
+ * relances, entretiens, Mon récap (texte et CSV), modèles de messages, « Tout effacer ».
+ * Tout reste sur le téléphone.
  */
 import { useRouter } from 'expo-router'
 import ClipboardList from 'lucide-react-native/icons/clipboard-list'
@@ -22,7 +23,21 @@ import { fillTemplate, templateById } from './templates'
 import { TemplatesSection, useCopyMessage } from './Templates'
 import { reminderMessage, useSuivi } from './useSuivi'
 import { countSentThisWeek } from './week'
+import { ParcoursCard } from './ParcoursCard'
+import { RecapCard } from './RecapCard'
 import { WeekCard } from './WeekCard'
+
+/** Message après un changement de statut depuis la liste (null : simple annonce VoiceOver). */
+export function statusChangeMessage(
+  status: Application['status'],
+  result: { outcome: Parameters<typeof reminderMessage>[0]; application: Application; goalMet: boolean },
+): string | null {
+  const parts = [`Statut : ${STATUS_LABELS[status]}.`]
+  if (result.outcome !== 'none') parts.push(reminderMessage(result.outcome, result.application))
+  else if (status === 'entretien' && !result.application.interview) parts.push('Touche la candidature pour noter la date et recevoir un rappel la veille.')
+  if (result.goalMet) parts.push('Objectif de la semaine atteint, bravo !')
+  return parts.length > 1 ? parts.join(' ') : null
+}
 
 export function SuiviSegment({ header }: { header: ReactElement }) {
   const router = useRouter()
@@ -60,11 +75,11 @@ export function SuiviSegment({ header }: { header: ReactElement }) {
                 setCelebrating(result.application)
                 return
               }
-              const announce = `Statut : ${STATUS_LABELS[status]}.`
-              if (result.outcome === 'none') {
-                AccessibilityInfo.announceForAccessibility(announce)
+              const message = statusChangeMessage(status, result)
+              if (message === null) {
+                AccessibilityInfo.announceForAccessibility(`Statut : ${STATUS_LABELS[status]}.`)
               } else {
-                toast.show({ message: `${announce} ${reminderMessage(result.outcome, result.application)}`, tone: result.outcome === 'scheduled' ? 'success' : 'info' })
+                toast.show({ message, tone: result.outcome === 'scheduled' || result.goalMet ? 'success' : 'info' })
               }
             } catch (error) {
               toast.show({ message: error instanceof Error ? error.message : 'Enregistrement impossible.', tone: 'danger' })
@@ -92,6 +107,9 @@ export function SuiviSegment({ header }: { header: ReactElement }) {
     const actions = [
       { label: 'Changer le statut', onPress: () => changeStatus(app) },
       { label: 'Modifier', onPress: () => openEditor(app) },
+      ...(app.status === 'entretien'
+        ? [{ label: 'Prépare ton entretien', onPress: () => router.push({ pathname: '/taff/preparer', params: { id: app.id } }) }]
+        : []),
       { label: 'Copier un message de relance', onPress: () => void copy(fillTemplate(templateById('relance').body, values)) },
       ...(app.status === 'entretien' || app.status === 'embauche' || app.status === 'refus'
         ? [{ label: 'Copier un message de remerciement', onPress: () => void copy(fillTemplate(templateById('remerciement').body, values)) }]
@@ -109,7 +127,7 @@ export function SuiviSegment({ header }: { header: ReactElement }) {
   const clearAll = async () => {
     const ok = await confirm({
       title: 'Effacer tout ton suivi ?',
-      message: 'Toutes tes candidatures, ton objectif et tes rappels seront effacés de ce téléphone. Impossible de revenir en arrière.',
+      message: 'Toutes tes candidatures, tes entretiens, ton objectif et tes rappels seront effacés de ce téléphone. Impossible de revenir en arrière.',
       confirmLabel: 'Tout effacer',
       destructive: true,
     })
@@ -135,6 +153,7 @@ export function SuiviSegment({ header }: { header: ReactElement }) {
         <>
           <WeekCard count={sentThisWeek} goal={suivi.data.weeklyGoal} now={now} onChangeGoal={(goal) => void suivi.setGoal(goal)} />
           <Button label="Ajouter une candidature" icon={Plus} onPress={() => openEditor()} block testID="suivi-add" />
+          {sorted.length > 0 ? <ParcoursCard data={suivi.data} now={now} /> : null}
 
           {sorted.length === 0 ? (
             <EmptyState
@@ -157,6 +176,8 @@ export function SuiviSegment({ header }: { header: ReactElement }) {
               {renderList(done)}
             </View>
           ) : null}
+
+          {sorted.length > 0 ? <RecapCard applications={suivi.data.applications} now={now} /> : null}
 
           <TemplatesSection />
 

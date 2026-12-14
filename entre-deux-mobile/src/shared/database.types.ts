@@ -774,6 +774,39 @@ export type Database = {
           },
         ]
       }
+      post_participants: {
+        Row: {
+          created_at: string
+          post_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          post_id: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          post_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_participants_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: false
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "post_participants_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       posts: {
         Row: {
           author_id: string
@@ -785,6 +818,7 @@ export type Database = {
           edited_at: string | null
           id: string
           like_count: number
+          participant_count: number
           visibility: Database["public"]["Enums"]["post_visibility"]
         }
         Insert: {
@@ -797,6 +831,7 @@ export type Database = {
           edited_at?: string | null
           id?: string
           like_count?: number
+          participant_count?: number
           visibility?: Database["public"]["Enums"]["post_visibility"]
         }
         Update: {
@@ -809,6 +844,7 @@ export type Database = {
           edited_at?: string | null
           id?: string
           like_count?: number
+          participant_count?: number
           visibility?: Database["public"]["Enums"]["post_visibility"]
         }
         Relationships: [
@@ -836,6 +872,7 @@ export type Database = {
           city: string | null
           created_at: string
           display_name: string
+          help_topics: string[]
           id: string
           job_search: string | null
           onboarded_at: string | null
@@ -852,6 +889,7 @@ export type Database = {
           city?: string | null
           created_at?: string
           display_name: string
+          help_topics?: string[]
           id: string
           job_search?: string | null
           onboarded_at?: string | null
@@ -868,6 +906,7 @@ export type Database = {
           city?: string | null
           created_at?: string
           display_name?: string
+          help_topics?: string[]
           id?: string
           job_search?: string | null
           onboarded_at?: string | null
@@ -1114,6 +1153,7 @@ export type Database = {
           edited_at: string | null
           id: string
           like_count: number
+          participant_count: number
           visibility: Database["public"]["Enums"]["post_visibility"]
         }[]
         SetofOptions: {
@@ -1195,6 +1235,7 @@ export type Database = {
           city: string | null
           created_at: string
           display_name: string
+          help_topics: string[]
           id: string
           job_search: string | null
           onboarded_at: string | null

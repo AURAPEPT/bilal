@@ -2,11 +2,17 @@
  * Petite célébration quand une candidature passe à « Embauché·e ! » : confettis (coupés si
  * « Réduire les animations » est actif), retour haptique de succès, et proposition facultative
  * de partager un tip dans le fil (contrat FIL : `/poster?category=tip&body=…`).
+ *
+ * À la fin de la célébration (« Plus tard » ou fermeture), demande d'avis App Store
+ * `maybeAskForReview('hired')` (contrat CROISSANCE : décide seule, ne lève jamais). Pas de
+ * demande si la personne part écrire un tip : on ne l'interrompt pas pendant qu'elle écrit
+ * (COMMU demande l'avis après un premier post publié).
  */
 import { useRouter } from 'expo-router'
 import PartyPopper from 'lucide-react-native/icons/party-popper'
 import { useEffect, useState } from 'react'
 import { AccessibilityInfo, Animated, Easing, Modal, StyleSheet, View, useWindowDimensions } from 'react-native'
+import { maybeAskForReview } from '@/features/croissance/review'
 import { hapticSuccess } from '@/features/taff/haptics'
 import { brand, radii, space, useReduceMotion, useTheme } from '@/theme'
 import { Button, Sticker, Text } from '@/ui'
@@ -75,6 +81,12 @@ export type CelebrationProps = {
   onClose: () => void
 }
 
+/** Ferme la célébration, puis tente la demande d'avis (fin d'un moment heureux). */
+export function finishCelebration(onClose: () => void): void {
+  onClose()
+  void maybeAskForReview('hired')
+}
+
 /** Contenu de la célébration (dans une feuille ou en surimpression). */
 export function CelebrationContent({ jobTitle, onClose }: CelebrationProps) {
   const router = useRouter()
@@ -90,6 +102,8 @@ export function CelebrationContent({ jobTitle, onClose }: CelebrationProps) {
     onClose()
     router.navigate({ pathname: '/poster', params: { category: 'tip', body: hiredTipBody(jobTitle) } })
   }
+
+  const finish = () => finishCelebration(onClose)
 
   return (
     <View style={styles.wrapper} testID="celebration">
@@ -109,7 +123,7 @@ export function CelebrationContent({ jobTitle, onClose }: CelebrationProps) {
           Ce qui t’a aidé·e peut aider quelqu’un d’autre : tu veux partager un tip dans le fil ?
         </Text>
         <Button label="Partager un tip" onPress={shareTip} block testID="celebration-share-tip" />
-        <Button label="Plus tard" variant="ghost" onPress={onClose} block />
+        <Button label="Plus tard" variant="ghost" onPress={finish} block testID="celebration-later" />
       </View>
     </View>
   )
@@ -119,7 +133,7 @@ export function CelebrationContent({ jobTitle, onClose }: CelebrationProps) {
 export function CelebrationModal({ visible, ...props }: CelebrationProps & { visible: boolean }) {
   const { colors } = useTheme()
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={props.onClose} statusBarTranslucent>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={() => finishCelebration(props.onClose)} statusBarTranslucent>
       <View style={[styles.backdrop, { backgroundColor: colors.overlay }]}>{visible ? <CelebrationContent {...props} /> : null}</View>
     </Modal>
   )

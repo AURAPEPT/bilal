@@ -1,7 +1,7 @@
 // Propriétaire : MOBILE-FIL
 /**
- * Détail d'un post : la carte complète (texte entier, médias, « j'aime », menu), puis les
- * commentaires (ordre chronologique, pagination au défilement, tirer pour rafraîchir), et la
+ * Détail d'un post : la carte complète (texte entier, médias, « j'aime », menu), « Qui vient ? »
+ * pour une sortie (v1.1), puis les commentaires (ordre chronologique, pagination au défilement, tirer pour rafraîchir), et la
  * barre de saisie d'un commentaire en bas, au-dessus du clavier. Paramètre : `id` (uuid).
  * Déclaré dans src/features/coquille/routes.ts (garde de session).
  */
@@ -20,6 +20,7 @@ import { describeError } from '@/features/posts/errors'
 import { postKeys } from '@/features/posts/keys'
 import { PostCard } from '@/features/posts/PostCard'
 import { PostListSkeleton } from '@/features/posts/PostCardSkeleton'
+import { ParticipantList } from '@/features/posts/ParticipantList'
 import { useAuth } from '@/lib/auth'
 import { space, useTheme } from '@/theme'
 import { Button, EmptyState, Screen, Text, useToast } from '@/ui'
@@ -59,7 +60,11 @@ export default function PostDetail() {
 
   const onRefresh = async () => {
     setPulling(true)
-    const [p, c] = await Promise.all([postQuery.refetch(), comments.refetch()])
+    const [p, c] = await Promise.all([
+      postQuery.refetch(),
+      comments.refetch(),
+      queryClient.invalidateQueries({ queryKey: postKeys.participants(id) }),
+    ])
     setPulling(false)
     const failed = p.error ?? c.error
     if (failed) toast.show({ message: describeError(failed), tone: 'danger' })
@@ -98,6 +103,7 @@ export default function PostDetail() {
   const header = (
     <View style={styles.header}>
       <PostCard post={post} detail showCommunity onDeleted={leave} onAuthorBlocked={leave} />
+      {post.category === 'sortie' ? <ParticipantList postId={post.id} total={post.participant_count} isMine={post.is_mine} /> : null}
       <Text variant="heading">
         Commentaires <Text variant="heading" tone="muted">({post.comment_count})</Text>
       </Text>

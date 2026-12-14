@@ -1,19 +1,29 @@
 // Propriétaire : MOBILE-SOCIAL
 /**
- * Mon profil : photo, nom, pseudo, bio, recherche, ville, situation (comme le formulaire de
- * /parametres du site). Enregistrement par updateMyProfile, puis relecture du profil (en-tête,
- * Mon espace). Bouton « Voir mon profil ».
+ * Mon profil : photo, nom, pseudo, bio, recherche, ville, situation, « Je peux aider pour… »
+ * (Coups de pouce, v1.1 : COMMU), comme le formulaire de /parametres du site. Enregistrement par
+ * updateMyProfile, puis relecture du profil (en-tête, Mon espace, page de profil). Bouton
+ * « Voir mon profil ».
  */
+import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from 'expo-router'
 import Eye from 'lucide-react-native/icons/eye'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { AvatarPicker } from '@/features/compte/AvatarPicker'
 import { UsernameField } from '@/features/compte/UsernameField'
-import { isProfileDirty, profileValues, updateMyProfile, type ProfileField, type ProfileValues } from '@/features/parametres/profile'
+import {
+  isProfileDirty,
+  profileValues,
+  toggleHelpTopic,
+  updateMyProfile,
+  type ProfileField,
+  type ProfileValues,
+} from '@/features/parametres/profile'
 import { useAuth } from '@/lib/auth'
+import { queryKeys } from '@/lib/query'
 import { LIMITS } from '@/shared/config/policy'
-import { PROFILE_STATUS_OPTIONS } from '@/shared/profiles/types'
+import { HELP_TOPICS, HELP_TOPICS_MAX, HELP_TOPIC_LABELS, PROFILE_STATUS_OPTIONS } from '@/shared/profiles/types'
 import { radii, space, useTheme } from '@/theme'
 import { Button, Chip, EmptyState, Screen, Text, TextArea, TextField, useToast } from '@/ui'
 import UserRound from 'lucide-react-native/icons/user-round'
@@ -22,6 +32,7 @@ type FieldErrors = Partial<Record<ProfileField, string>>
 
 export default function ProfileSettings() {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const toast = useToast()
   const { colors } = useTheme()
   const { user, profile, refreshProfile, isSuspended } = useAuth()
@@ -59,6 +70,8 @@ export default function ProfileSettings() {
       return
     }
     const fresh = await refreshProfile().catch(() => null)
+    // Page de profil et « Qui peut m'aider ? » : relues à la prochaine visite.
+    void queryClient.invalidateQueries({ queryKey: queryKeys.profiles.all })
     setSaving(false)
     setErrors({})
     if (fresh) setValues(profileValues(fresh))
@@ -146,6 +159,44 @@ export default function ProfileSettings() {
         {errors.status ? (
           <Text tone="danger" variant="meta" accessibilityRole="alert">
             {errors.status}
+          </Text>
+        ) : null}
+      </View>
+
+      <View style={styles.group} testID="help-topics-picker">
+        <Text variant="bodyStrong" accessibilityRole="header">
+          Je peux aider pour… <Text tone="muted">(facultatif)</Text>
+        </Text>
+        <Text variant="meta">
+          Jusqu’à {HELP_TOPICS_MAX} sujets ({values.help_topics.length}/{HELP_TOPICS_MAX}). Les membres qui cherchent un coup de pouce
+          pourront te trouver.
+        </Text>
+        <View style={styles.chips}>
+          {HELP_TOPICS.map((topic) => {
+            const selected = values.help_topics.includes(topic)
+            const full = !selected && values.help_topics.length >= HELP_TOPICS_MAX
+            return (
+              <Chip
+                key={topic}
+                label={HELP_TOPIC_LABELS[topic]}
+                selected={selected}
+                tone="accent"
+                accessibilityHint={full ? `${HELP_TOPICS_MAX} sujets maximum : retire-en un d’abord.` : undefined}
+                onPress={() => {
+                  if (full) {
+                    toast.show({ message: `${HELP_TOPICS_MAX} sujets maximum : retire-en un d’abord.`, tone: 'info' })
+                    return
+                  }
+                  set('help_topics', toggleHelpTopic(values.help_topics, topic))
+                }}
+                testID={`help-topic-${topic}`}
+              />
+            )
+          })}
+        </View>
+        {errors.help_topics ? (
+          <Text tone="danger" variant="meta" accessibilityRole="alert">
+            {errors.help_topics}
           </Text>
         ) : null}
       </View>
