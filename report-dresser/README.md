@@ -24,6 +24,24 @@ légère (parc d'appareils, échéances).
 | Hors ligne | L'interface reste utilisable sans réseau : un nouveau rapport saisi sur le terrain est gardé sur l'appareil puis envoyé automatiquement au retour de la connexion. |
 | Sauvegardes | Sauvegarde automatique chaque nuit avec **test de restauration**, rotation, téléchargement, restauration en une commande. |
 
+## Tester sans serveur (GitHub Codespaces)
+
+[![Ouvrir dans GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/AURAPEPT/bilal/tree/claude/gracious-pascal-yphy7h)
+
+1. Ouvrez le lien ci-dessus (connecté à GitHub) puis **Create codespace**. La première création prend
+   quelques minutes (installation, puis Chromium pour les PDF).
+2. L'application démarre seule et s'ouvre dans un nouvel onglet. Si l'onglet ne s'ouvre pas :
+   onglet **Ports** en bas, ligne « Report-dresser », icône globe.
+3. Le **code d'installation** s'affiche dans le terminal « report-dresser » : créez le compte
+   administrateur, puis importez le classeur Excel dans **Administration › Modèle Excel**.
+
+Le lien de l'application est **privé** (accessible seulement à votre compte GitHub) ; les données
+saisies restent dans le codespace et ne sont pas envoyées sur le dépôt (`data/` et `*.xlsm` sont
+exclus). Arrêtez ou supprimez le codespace depuis https://github.com/codespaces après le test : le
+quota gratuit d'un compte personnel est de 120 h de calcul par mois, consommées 2 fois plus vite avec
+la machine de base à 2 cœurs. L'envoi de mails et la connexion Microsoft ne sont pas configurés dans
+ce mode de test.
+
 ## Installation
 
 Prérequis : **Node.js 22.13 ou plus récent** (la base utilise le module intégré `node:sqlite`, aucune
