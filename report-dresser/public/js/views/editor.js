@@ -18,6 +18,7 @@ export default async function editor(main, params, query) {
     main.innerHTML = `<div class="empty">${icon('sheet')}<h2>Paramétrage requis</h2><p>Un administrateur doit d'abord importer le classeur Excel modèle (listes, étalons).</p>${can('admin') ? '<a class="btn primary" href="/admin/modele">Importer le modèle</a>' : ''}</div>`;
     return;
   }
+  const clientList = cfg.clients || [];
   let report = null;
   let inputs = {};
   let extra = { for022: { anomalies: [] }, for119: {}, grt: {} };
@@ -46,6 +47,8 @@ export default async function editor(main, params, query) {
     technicianId = report.technician_id;
   } else {
     for (const f of Object.values(FIELD)) if (f.def !== undefined) inputs[f.key] = f.def;
+    // un seul client dans la liste (GRDF) : déjà choisi
+    if (clientList.length === 1) inputs.C3 = clientList[0].name;
     inputs.C7 = new Date().toISOString().slice(0, 10);
     const from = query.get('from');
     if (from) {
@@ -107,11 +110,16 @@ export default async function editor(main, params, query) {
   function fieldHtml(f) {
     const v = inputs[f.key] ?? '';
     const req = f.required ? '<i class="req" title="Obligatoire">*</i>' : '';
-    const help = f.help ? `<small class="help">${esc(f.help)}</small>` : '';
+    const helpText = f.key === 'C3' && clientList.length ? (can('admin') ? 'Liste modifiable dans Clients & sites' : '') : f.help;
+    const help = helpText ? `<small class="help">${esc(helpText)}</small>` : '';
     const cls = `field w-${f.width || 'md'} ${f.type === 'textarea' ? 'full' : ''}`;
     const chip = f.check ? `<span class="chk" data-chk="${f.check}"></span>` : '';
     let control;
-    if (f.type === 'computed') {
+    if (f.key === 'C3' && clientList.length) {
+      // liste fermée des clients (Administration : Clients & sites › Gérer la liste des clients)
+      const names = clientList.map((c) => c.name);
+      control = `<select name="C3" id="f-C3"><option value=""></option>${names.map((n) => `<option ${n === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}${v && !names.includes(v) ? `<option selected>${esc(v)}</option>` : ''}</select>`;
+    } else if (f.type === 'computed') {
       control = `<output class="computed" data-out="${f.key}">—</output>`;
     } else if (f.type === 'select') {
       const opts = f.options || lists[f.list] || [];
@@ -502,21 +510,10 @@ export default async function editor(main, params, query) {
     autosave();
   }
 
-  // Client (demandeur) : clients déjà connus dans Report-dresser, ou un nouveau
-  const c3 = $('#f-C3', form);
-  if (c3) attachPicker(c3, {
-    load: async (q) => (await getList('clients', '/clients')).rows.filter((c) => matches(q, c.name, c.address, ...c.sites)),
-    text: (c) => c.name,
-    render: (c) => `<b>${esc(c.name)}</b><br><small class="muted">${[
-      c.address ? esc(c.address) + (c.departement ? ` (${esc(c.departement)})` : '') : '',
-      `${c.equipment.length} appareil(s)`, `${c.reports} rapport(s)`,
-    ].filter(Boolean).join(' · ')}</small>`,
-    onPick: (c) => {
-      setValues({ C4: c.address, C5: c.departement });
-      const n = c.equipment.length;
-      if (n) toast(`${n} appareil(s) connu(s) chez ${c.name} : ils sont proposés en premier dans le n° de série du DCVG.`, 'info', 5000);
-    },
-    empty: 'Client inconnu : continuez la saisie, il sera ajouté avec le rapport',
+  // Client (demandeur) : liste fermée ; adresse et département repris s'ils sont renseignés dans la liste
+  $('#f-C3', form)?.addEventListener('change', (e) => {
+    const c = clientList.find((x) => x.name === e.target.value);
+    if (c) setValues({ C4: c.address, C5: c.departement });
   });
 
   // DCVG : appareils déjà vérifiés ; le choix reprend leur fiche (comme « Reprendre un appareil existant »)

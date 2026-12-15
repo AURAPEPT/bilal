@@ -209,8 +209,9 @@ test('Sécurité et services : 2FA, Microsoft, pièces jointes, étalons, sauveg
   assert.match(bad.headers.get('location'), /sso_error=/);
   assert.match((await s3.get('/api/auth/oidc/callback?code=x&state=invalide')).headers.get('location'), /sso_error=/);
 
-  // ---------- annuaire des clients ----------
+  // ---------- liste des clients ----------
   await admin.refresh();
+  assert.deepEqual((await admin.get('/api/config')).data.clients.map((c) => c.name), ['GRDF'], 'GRDF seul par défaut');
   const dir = await admin.put('/api/admin/client-directory', { rows: [
     { name: 'GRDF TOULOUSE', address: '12 avenue de Lyon', departement: '31' },
     { name: 'grdf toulouse', address: 'doublon', departement: '31' },

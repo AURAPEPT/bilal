@@ -66,6 +66,8 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
   const userById = (id) => (id ? db.prepare('SELECT * FROM users WHERE id = ?').get(id) : null);
   const visibilityClause = (user) => (hasRole(user, 'responsable') || config().options.techniciansSeeAll ? { sql: '1=1', args: [] }
     : { sql: '(r.technician_id = ? OR r.created_by = ?)', args: [user.id, user.id] });
+  // liste des clients proposés à la saisie (« Nom du demandeur ») : GRDF par défaut
+  const clientDirectory = () => getSetting(db, 'clientDirectory', null) ?? [{ name: 'GRDF', address: '', departement: '' }];
   const fail = (res, status, error, extra = {}) => res.status(status).json({ error, ...extra });
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
   const features = createFeatures({
@@ -158,6 +160,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
       capabilities: features.capabilities(),
       hasTemplate: fs.existsSync(templatePath),
       assets: { logo: fs.existsSync(path.join(assetsDir, 'logo')), cofrac: fs.existsSync(path.join(assetsDir, 'cofrac')) },
+      clients: clientDirectory(),
     });
   });
 
@@ -466,7 +469,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
       if (r.detenteur) c.detenteurs.add(r.detenteur);
     }
     // annuaire importé par un administrateur : clients sans rapport et adresses manquantes
-    for (const d of getSetting(db, 'clientDirectory', [])) {
+    for (const d of clientDirectory()) {
       const key = d.name.trim().toUpperCase();
       const c = map.get(key);
       if (c) { if (!c.address) c.address = d.address; if (!c.departement) c.departement = d.departement; continue; }
@@ -562,12 +565,12 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
   });
 
   // annuaire des clients (copier-coller depuis Excel)
-  admin.get('/client-directory', (req, res) => res.json({ rows: getSetting(db, 'clientDirectory', []) }));
+  admin.get('/client-directory', (req, res) => res.json({ rows: clientDirectory() }));
   admin.put('/client-directory', (req, res) => {
     const rows = req.body?.rows;
     if (!Array.isArray(rows) || rows.length > 5000) return fail(res, 400, 'Liste invalide (5000 clients au maximum).');
     const clean = (v, n) => String(v ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, n);
-    const out = new Map(req.body.mode === 'merge' ? getSetting(db, 'clientDirectory', []).map((d) => [d.name.toUpperCase(), d]) : []);
+    const out = new Map(req.body.mode === 'merge' ? clientDirectory().map((d) => [d.name.toUpperCase(), d]) : []);
     for (const r of rows) {
       const name = clean(r?.name, 200);
       if (!name) continue;

@@ -16,7 +16,7 @@ export default async function clients(main, params, query) {
   let q = query.get('q') || '';
   main.innerHTML = `
   <div class="page-head"><div><h1>Clients & sites</h1><div class="sub muted" id="count"></div></div>
-    ${can('admin') ? `<div class="actions"><button class="btn" id="import">${icon('upload')}Importer une liste de clients</button></div>` : ''}</div>
+    ${can('admin') ? `<div class="actions"><button class="btn" id="import">${icon('list')}Gérer la liste des clients</button></div>` : ''}</div>
   <div class="card filters"><div class="search inline grow">${icon('search')}<input id="q" type="search" placeholder="Client, adresse, site, détenteur, n° de série…" value="${esc(q)}" aria-label="Rechercher un client"></div></div>
   <div class="client-grid" id="list"></div>`;
   async function load() {
@@ -39,20 +39,21 @@ export default async function clients(main, params, query) {
 async function importDialog() {
   const cur = await get('/admin/client-directory');
   return modal({
-    title: 'Importer une liste de clients',
+    title: 'Liste des clients proposés à la saisie',
     wide: true,
-    body: `<p>Dans Excel, sélectionnez les colonnes <b>Nom du client</b>, <b>Adresse</b>, <b>Département</b> (dans cet ordre), copiez puis collez ci-dessous. Un fichier CSV (séparateur « ; ») fonctionne aussi. La ligne d'en-tête est ignorée.</p>
+    body: `<p>Liste actuelle (menu « Nom du demandeur ») : ${cur.rows.map((r) => `<span class="tag">${esc(r.name)}</span>`).join(' ') || '<span class="muted">vide</span>'}</p>
+      <p>Pour la changer : dans Excel, sélectionnez les colonnes <b>Nom du client</b>, <b>Adresse</b>, <b>Département</b> (dans cet ordre), copiez puis collez ci-dessous. Un fichier CSV (séparateur « ; ») fonctionne aussi. La ligne d'en-tête est ignorée.</p>
       <label class="field full"><textarea id="cl-text" rows="10" class="mono" placeholder="GRDF TOULOUSE&#9;12 avenue de Lyon 31000 Toulouse&#9;31"></textarea></label>
       <label class="btn small">${icon('upload')}Ouvrir un fichier CSV<input type="file" id="cl-file" accept=".csv,.txt,text/csv,text/plain" hidden></label>
-      <p class="small" id="cl-preview">Annuaire actuel : ${cur.rows.length} client(s).</p>
-      <label class="check"><input type="checkbox" id="cl-merge" checked><span>Ajouter à l'annuaire actuel (décocher pour le remplacer entièrement)</span></label>
-      <p class="muted small">Les clients importés sont proposés dans la liste « Nom du demandeur » de la saisie, avec leur adresse et leur département.</p>`,
+      <p class="small" id="cl-preview">Liste actuelle : ${cur.rows.length} client(s).</p>
+      <label class="check"><input type="checkbox" id="cl-merge" checked><span>Ajouter à la liste actuelle (décocher pour la remplacer entièrement)</span></label>
+      <p class="muted small">Seuls ces clients sont proposés dans « Nom du demandeur » ; l'adresse et le département sont remplis automatiquement s'ils sont indiqués.</p>`,
     onOpen: (w) => {
       const ta = w.querySelector('#cl-text');
       const prev = w.querySelector('#cl-preview');
       const upd = () => {
         const rows = parseClients(ta.value);
-        prev.innerHTML = rows.length ? `<b>${rows.length} client(s) reconnu(s)</b>, par exemple : ${rows.slice(0, 3).map((r) => `<span class="tag">${esc(r.name)}</span>`).join(' ')}` : `Annuaire actuel : ${cur.rows.length} client(s).`;
+        prev.innerHTML = rows.length ? `<b>${rows.length} client(s) reconnu(s)</b>, par exemple : ${rows.slice(0, 3).map((r) => `<span class="tag">${esc(r.name)}</span>`).join(' ')}` : `Liste actuelle : ${cur.rows.length} client(s).`;
       };
       ta.addEventListener('input', upd);
       w.querySelector('#cl-file').addEventListener('change', async (e) => {
