@@ -1,0 +1,19 @@
+{
+  "name": "report-dresser",
+  "version": "1.0.0",
+  "description": "Report-dresser — GMAO et rapports de vérification DCVG",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/excel-parity.test.js test/app.test.js"
+  },
+  "dependencies": {
+    "express": "^4.22.3",
+    "jszip": "^3.10.2"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "private": true
+}

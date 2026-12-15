@@ -1,0 +1,9 @@
+node_modules/
+# Données de production (base SQLite, classeur modèle, logos) : jamais dans le dépôt
+data/
+*.xlsm
+*.xlsx
+*.db
+*.db-wal
+*.db-shm
+.env

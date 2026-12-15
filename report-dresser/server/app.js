@@ -1,0 +1,605 @@
+// Report-dresser — application Express (API + fichiers statiques)
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { openDb, getSetting, setSetting, audit, tx } from './db.js';
+import {
+  hashPassword, verifyPassword, passwordProblem, createSession, destroySession, sessionMiddleware, setSessionCookie,
+  clearSessionCookie, requireAuth, requireRole, hasRole, loginThrottle, loginFailed, loginSucceeded, publicUser,
+} from './auth.js';
+import { importTemplate, exportReport, exportDatabase } from './template.js';
+import { computeReport, sanitizeInputs, summaryOf, validationProblems, nextVersionLabel } from './reports.js';
+import { COPY_KEYS } from '../shared/schema.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = console } = {}) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const db = openDb(dbFile || path.join(dataDir, 'report-dresser.db'));
+  const templatePath = path.join(dataDir, 'template.xlsm');
+  const assetsDir = path.join(dataDir, 'assets');
+  fs.mkdirSync(assetsDir, { recursive: true });
+
+  // Jeton d'installation : seul celui qui a accès à la console du serveur peut
+  // créer le premier compte administrateur.
+  const setupToken = crypto.randomBytes(9).toString('base64url');
+  const needsSetup = () => db.prepare('SELECT COUNT(*) n FROM users').get().n === 0;
+  if (needsSetup()) log.info?.(`\n  Première installation : code d'installation = ${setupToken}\n`);
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 'loopback');
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
+    next();
+  });
+  app.use(sessionMiddleware(db));
+
+  const api = express.Router();
+  api.use(express.json({ limit: '2mb' }));
+
+  // ---------- helpers ----------
+  const config = () => ({
+    lists: getSetting(db, 'lists', null),
+    refs: getSetting(db, 'refs', null),
+    options: { techniciansSeeAll: true, ...getSetting(db, 'options', {}) },
+    template: getSetting(db, 'templateMeta', null),
+  });
+  const parseReport = (r) => r && {
+    ...r,
+    inputs: JSON.parse(r.inputs), computed: r.computed ? JSON.parse(r.computed) : null, refs: JSON.parse(r.refs), extra: JSON.parse(r.extra || '{}'),
+  };
+  const canView = (user, r) => hasRole(user, 'responsable') || r.technician_id === user.id || r.created_by === user.id || config().options.techniciansSeeAll;
+  const canEdit = (user, r) => r.status === 'brouillon' && (hasRole(user, 'responsable') || r.technician_id === user.id || r.created_by === user.id);
+  const userById = (id) => (id ? db.prepare('SELECT * FROM users WHERE id = ?').get(id) : null);
+  const visibilityClause = (user) => (hasRole(user, 'responsable') || config().options.techniciansSeeAll ? { sql: '1=1', args: [] }
+    : { sql: '(r.technician_id = ? OR r.created_by = ?)', args: [user.id, user.id] });
+  const fail = (res, status, error, extra = {}) => res.status(status).json({ error, ...extra });
+  const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+  // ---------- installation / session ----------
+  api.get('/setup', (req, res) => res.json({ needsSetup: needsSetup() }));
+  api.post('/setup', (req, res) => {
+    if (!needsSetup()) return fail(res, 409, 'Installation déjà effectuée.');
+    const { token, username, password, fullName, code } = req.body || {};
+    if (token !== setupToken) return fail(res, 403, "Code d'installation invalide (il est affiché dans la console du serveur).");
+    const p = passwordProblem(password);
+    if (p) return fail(res, 400, p);
+    if (!username || !fullName || !code) return fail(res, 400, 'Identifiant, nom complet et nom imprimé sont obligatoires.');
+    const info = db.prepare('INSERT INTO users(username, password_hash, full_name, code, role) VALUES (?, ?, ?, ?, ?)')
+      .run(String(username).trim(), hashPassword(password), String(fullName).trim(), String(code).trim(), 'admin');
+    audit(db, Number(info.lastInsertRowid), 'setup');
+    res.json({ ok: true });
+  });
+
+  api.post('/login', (req, res) => {
+    const { username, password } = req.body || {};
+    const key = `${req.ip}|${String(username || '').toLowerCase()}`;
+    const wait = loginThrottle(key);
+    if (wait) return fail(res, 429, `Trop de tentatives. Réessayez dans ${wait} s.`);
+    const u = db.prepare('SELECT * FROM users WHERE username = ?').get(String(username || '').trim());
+    if (!u || !u.active || !verifyPassword(String(password || ''), u.password_hash)) {
+      loginFailed(key);
+      return fail(res, 401, 'Identifiant ou mot de passe incorrect.');
+    }
+    loginSucceeded(key);
+    const s = createSession(db, u.id);
+    db.prepare("UPDATE users SET last_login = datetime('now') WHERE id = ?").run(u.id);
+    setSessionCookie(req, res, s.token, s.expires);
+    audit(db, u.id, 'login');
+    res.json({ user: publicUser(u), csrf: s.csrf });
+  });
+  api.post('/logout', (req, res) => {
+    destroySession(db, req.sessionToken);
+    clearSessionCookie(res);
+    res.json({ ok: true });
+  });
+  api.get('/me', (req, res) => {
+    if (!req.user) return res.json({ user: null, needsSetup: needsSetup() });
+    res.json({ user: publicUser(req.user), csrf: req.csrf });
+  });
+
+  // ---------- à partir d'ici : connecté ----------
+  api.use(requireAuth);
+
+  api.get('/config', (req, res) => {
+    const c = config();
+    res.json({
+      ...c,
+      hasTemplate: fs.existsSync(templatePath),
+      assets: { logo: fs.existsSync(path.join(assetsDir, 'logo')), cofrac: fs.existsSync(path.join(assetsDir, 'cofrac')) },
+    });
+  });
+
+  api.put('/me', (req, res) => {
+    const { phone, email, title } = req.body || {};
+    db.prepare('UPDATE users SET phone = ?, email = ?, title = ? WHERE id = ?').run(phone ?? null, email ?? null, title ?? null, req.user.id);
+    res.json({ user: publicUser(userById(req.user.id)) });
+  });
+  api.post('/me/password', (req, res) => {
+    const { current, next: pw } = req.body || {};
+    if (!verifyPassword(String(current || ''), req.user.password_hash)) return fail(res, 400, 'Mot de passe actuel incorrect.');
+    const p = passwordProblem(pw);
+    if (p) return fail(res, 400, p);
+    db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?').run(hashPassword(pw), req.user.id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ? AND token <> ?').run(req.user.id, crypto.createHash('sha256').update(req.sessionToken).digest('base64url'));
+    audit(db, req.user.id, 'password.change');
+    res.json({ ok: true });
+  });
+  api.put('/me/signature', (req, res) => {
+    const { signature } = req.body || {};
+    if (signature !== null && !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(String(signature || ''))) return fail(res, 400, 'Image de signature invalide.');
+    if (signature && signature.length > 600000) return fail(res, 400, 'Image trop lourde (max. 400 Ko).');
+    db.prepare('UPDATE users SET signature = ? WHERE id = ?').run(signature, req.user.id);
+    audit(db, req.user.id, 'signature.update');
+    res.json({ user: publicUser(userById(req.user.id)) });
+  });
+  api.get('/me/signature', (req, res) => res.json({ signature: userById(req.user.id).signature }));
+
+  api.get('/users/technicians', (req, res) => {
+    res.json(db.prepare('SELECT id, full_name, code, role FROM users WHERE active = 1 ORDER BY full_name').all());
+  });
+
+  // ---------- rapports ----------
+  function currentRefs() {
+    const c = config();
+    if (!c.refs) return null;
+    return { ...c.refs, plagesTempAmb: c.lists?.plagesTempAmb || [] };
+  }
+
+  api.get('/reports', (req, res) => {
+    const v = visibilityClause(req.user);
+    const where = [v.sql];
+    const args = [...v.args];
+    const { q, type, sanction, status, tech, from, to, serial } = req.query;
+    if (q) {
+      where.push(`(r.doc_number LIKE ? OR r.demandeur LIKE ? OR r.detenteur LIKE ? OR r.site LIKE ? OR r.dcvg_serial LIKE ?
+        OR r.compteur_serial LIKE ? OR r.pdc LIKE ? OR r.dcvg_ident LIKE ? OR r.inputs LIKE ?)`);
+      const like = `%${String(q).trim()}%`;
+      args.push(like, like, like, like, like, like, like, like, like);
+    }
+    if (serial) { where.push('(r.dcvg_serial = ? OR r.compteur_serial = ?)'); args.push(serial, serial); }
+    if (type) { where.push('r.type_code = ?'); args.push(type); }
+    if (sanction === 'conforme') where.push("r.sanction = 'RECONNU CONFORME'");
+    if (sanction === 'refuse') where.push("r.sanction = 'REFUSE'");
+    if (status) { where.push('r.status = ?'); args.push(status); } else where.push("r.status <> 'annule'");
+    if (tech) { where.push('r.technician_id = ?'); args.push(+tech); }
+    if (from) { where.push('r.verif_date >= ?'); args.push(from); }
+    if (to) { where.push('r.verif_date <= ?'); args.push(to); }
+    const limit = Math.min(+req.query.limit || 50, 500);
+    const offset = Math.max(+req.query.offset || 0, 0);
+    const sql = `FROM reports r LEFT JOIN users u ON u.id = r.technician_id WHERE ${where.join(' AND ')}`;
+    const total = db.prepare(`SELECT COUNT(*) n ${sql}`).get(...args).n;
+    const rows = db.prepare(`SELECT r.id, r.doc_number, r.status, r.type_code, r.verif_date, r.demandeur, r.detenteur, r.site, r.departement,
+      r.pdc, r.dcvg_serial, r.dcvg_ident, r.compteur_serial, r.sanction, r.error, r.uncertainty, r.version, r.updated_at,
+      r.superseded_by_id, u.full_name technician ${sql} ORDER BY COALESCE(r.verif_date, r.created_at) DESC, r.id DESC LIMIT ? OFFSET ?`)
+      .all(...args, limit, offset);
+    res.json({ total, rows });
+  });
+
+  api.get('/reports/:id', (req, res) => {
+    const r = parseReport(db.prepare('SELECT * FROM reports WHERE id = ?').get(+req.params.id));
+    if (!r || !canView(req.user, r)) return fail(res, 404, 'Rapport introuvable.');
+    const tech = userById(r.technician_id);
+    const val = userById(r.validated_by);
+    const sup = r.supersedes_id ? db.prepare('SELECT id, doc_number FROM reports WHERE id = ?').get(r.supersedes_id) : null;
+    const supBy = r.superseded_by_id ? db.prepare('SELECT id, doc_number, status FROM reports WHERE id = ?').get(r.superseded_by_id) : null;
+    res.json({
+      ...r,
+      technician: tech ? { id: tech.id, fullName: tech.full_name, code: tech.code, title: tech.title, phone: tech.phone } : null,
+      validator: val ? { id: val.id, fullName: val.full_name } : null,
+      supersedes: sup, supersededBy: supBy,
+      canEdit: canEdit(req.user, r),
+      canValidate: r.status === 'brouillon' && canEdit(req.user, r),
+    });
+  });
+
+  function saveReport(req, res, existing) {
+    const refs = existing ? existing.refs : currentRefs();
+    if (!refs) return fail(res, 409, "L'application n'est pas encore paramétrée : un administrateur doit importer le classeur modèle.");
+    const inputs = sanitizeInputs(req.body?.inputs || {});
+    const extra = typeof req.body?.extra === 'object' && req.body.extra ? req.body.extra : (existing?.extra || {});
+    let technicianId = existing ? existing.technician_id : req.user.id;
+    if (req.body?.technicianId && hasRole(req.user, 'responsable')) {
+      const t = userById(+req.body.technicianId);
+      if (t && t.active) technicianId = t.id;
+    }
+    // les documents de référence suivent le paramétrage figé dans le rapport
+    const computed = computeReport(inputs, refs);
+    const sum = summaryOf(inputs, computed);
+    const fields = { ...sum, inputs: JSON.stringify(inputs), computed: JSON.stringify(computed), extra: JSON.stringify(extra).slice(0, 200000), technician_id: technicianId };
+    if (existing) {
+      const sets = Object.keys(fields).map((k) => `${k} = ?`).join(', ');
+      db.prepare(`UPDATE reports SET ${sets}, updated_at = datetime('now') WHERE id = ?`).run(...Object.values(fields), existing.id);
+      audit(db, req.user.id, 'report.update', existing.id);
+      return existing.id;
+    }
+    const cols = Object.keys(fields);
+    const info = db.prepare(`INSERT INTO reports(${cols.join(', ')}, refs, created_by, supersedes_id) VALUES (${cols.map(() => '?').join(', ')}, ?, ?, ?)`)
+      .run(...Object.values(fields), JSON.stringify(refs), req.user.id, req.body?.supersedesId ?? null);
+    const id = Number(info.lastInsertRowid);
+    audit(db, req.user.id, 'report.create', id);
+    return id;
+  }
+
+  api.post('/reports', (req, res) => {
+    req.body = { ...req.body, supersedesId: null };
+    const id = saveReport(req, res, null);
+    if (typeof id === 'number') res.json({ id });
+  });
+  api.put('/reports/:id', (req, res) => {
+    const r = parseReport(db.prepare('SELECT * FROM reports WHERE id = ?').get(+req.params.id));
+    if (!r || !canView(req.user, r)) return fail(res, 404, 'Rapport introuvable.');
+    if (!canEdit(req.user, r)) return fail(res, 403, "Ce rapport n'est plus modifiable (validé) : créez une nouvelle version.");
+    const id = saveReport(req, res, r);
+    if (typeof id === 'number') res.json({ id });
+  });
+  api.delete('/reports/:id', (req, res) => {
+    const r = parseReport(db.prepare('SELECT * FROM reports WHERE id = ?').get(+req.params.id));
+    if (!r || !canView(req.user, r)) return fail(res, 404, 'Rapport introuvable.');
+    if (r.status !== 'brouillon' || !canEdit(req.user, r)) return fail(res, 403, 'Seul un brouillon peut être supprimé.');
+    db.prepare('DELETE FROM reports WHERE id = ?').run(r.id);
+    audit(db, req.user.id, 'report.delete', r.id, { doc: r.doc_number });
+    res.json({ ok: true });
+  });
+
+  api.post('/reports/:id/validate', (req, res) => {
+    const r = parseReport(db.prepare('SELECT * FROM reports WHERE id = ?').get(+req.params.id));
+    if (!r || !canView(req.user, r)) return fail(res, 404, 'Rapport introuvable.');
+    if (r.status !== 'brouillon' || !canEdit(req.user, r)) return fail(res, 403, 'Ce rapport ne peut pas être validé.');
+    const computed = computeReport(r.inputs, r.refs);
+    const problems = validationProblems(r.inputs, computed, r.refs);
+    const sum = summaryOf(r.inputs, computed);
+    if (sum.doc_number) {
+      const dup = db.prepare("SELECT id FROM reports WHERE doc_number = ? AND status = 'valide' AND id <> ?").get(sum.doc_number, r.id);
+      if (dup) problems.push({ field: 'C10', message: "L'enregistrement existe déjà : un rapport validé porte ce numéro. Utilisez « Nouvelle version »." });
+    }
+    if (problems.length) return fail(res, 422, 'Le rapport ne peut pas être validé.', { problems });
+    const tech = userById(r.technician_id);
+    const signature = req.body?.sign !== false && tech?.signature && (tech.id === req.user.id || hasRole(req.user, 'responsable')) ? tech.signature : null;
+    const today = new Date().toISOString().slice(0, 10);
+    tx(db, () => {
+      db.prepare(`UPDATE reports SET status = 'valide', computed = ?, doc_number = ?, sanction = ?, error = ?, uncertainty = ?, validated_by = ?,
+        validated_at = datetime('now'), emission_date = ?, signature = ?, updated_at = datetime('now') WHERE id = ?`)
+        .run(JSON.stringify(computed), sum.doc_number, sum.sanction, sum.error, sum.uncertainty, req.user.id, today, signature, r.id);
+      if (r.supersedes_id) db.prepare('UPDATE reports SET superseded_by_id = ? WHERE id = ?').run(r.id, r.supersedes_id);
+    });
+    audit(db, req.user.id, 'report.validate', r.id, { doc: sum.doc_number, signed: !!signature });
+    res.json({ ok: true, signed: !!signature });
+  });
+
+  api.post('/reports/:id/new-version', (req, res) => {
+    const r = parseReport(db.prepare('SELECT * FROM reports WHERE id = ?').get(+req.params.id));
+    if (!r || !canView(req.user, r)) return fail(res, 404, 'Rapport introuvable.');
+    if (r.status !== 'valide') return fail(res, 400, 'Seul un rapport validé peut être remplacé par une nouvelle version.');
+    if (r.superseded_by_id) return fail(res, 409, 'Une nouvelle version existe déjà pour ce rapport.', { id: r.superseded_by_id });
+    const pending = db.prepare("SELECT id FROM reports WHERE supersedes_id = ? AND status = 'brouillon'").get(r.id);
+    if (pending) return fail(res, 409, 'Une nouvelle version est déjà en cours de rédaction.', { id: pending.id });
+    const inputs = { ...r.inputs, C10: nextVersionLabel(config().lists?.versions, r.inputs.C10) };
+    const refs = currentRefs() || r.refs;
+    const computed = computeReport(inputs, refs);
+    const sum = summaryOf(inputs, computed);
+    const cols = Object.keys(sum);
+    const info = db.prepare(`INSERT INTO reports(${cols.join(', ')}, inputs, computed, refs, extra, technician_id, created_by, supersedes_id)
+      VALUES (${cols.map(() => '?').join(', ')}, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(...Object.values(sum), JSON.stringify(inputs), JSON.stringify(computed), JSON.stringify(refs), JSON.stringify(r.extra), req.user.id, req.user.id, r.id);
+    const id = Number(info.lastInsertRowid);
+    audit(db, req.user.id, 'report.newVersion', id, { from: r.id });
+    res.json({ id });
+  });
+
+  api.post('/reports/:id/cancel', requireRole('responsable'), (req, res) => {
+    const r = db.prepare('SELECT * FROM reports WHERE id = ?').get(+req.params.id);
+    if (!r) return fail(res, 404, 'Rapport introuvable.');
+    if (r.status !== 'valide') return fail(res, 400, 'Seul un rapport validé peut être annulé.');
+    const reason = String(req.body?.reason || '').trim();
+    if (!reason) return fail(res, 400, "Indiquez le motif de l'annulation.");
+    db.prepare("UPDATE reports SET status = 'annule', updated_at = datetime('now') WHERE id = ?").run(r.id);
+    audit(db, req.user.id, 'report.cancel', r.id, { reason });
+    res.json({ ok: true });
+  });
+
+  api.get('/reports/:id/excel', wrap(async (req, res) => {
+    const r = parseReport(db.prepare('SELECT * FROM reports WHERE id = ?').get(+req.params.id));
+    if (!r || !canView(req.user, r)) return fail(res, 404, 'Rapport introuvable.');
+    if (!fs.existsSync(templatePath)) return fail(res, 409, "Le classeur modèle n'a pas été importé (Administration › Modèle Excel).");
+    const tech = userById(r.technician_id);
+    const computed = r.computed || computeReport(r.inputs, r.refs);
+    const buf = await exportReport(fs.readFileSync(templatePath), { inputs: r.inputs, computed, refs: r.refs, extra: r.extra, technicianCode: tech?.code });
+    audit(db, req.user.id, 'report.excel', r.id);
+    const name = `R ${(r.doc_number || 'brouillon-' + r.id)}`.replace(/[\\/:*?"<>|]+/g, '_');
+    res.setHeader('Content-Type', 'application/vnd.ms-excel.sheet.macroEnabled.12');
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(name)}.xlsm"; filename*=UTF-8''${encodeURIComponent(name)}.xlsm`);
+    res.send(buf);
+  }));
+
+  api.get('/export/base.xlsm', requireRole('responsable'), wrap(async (req, res) => {
+    if (!fs.existsSync(templatePath)) return fail(res, 409, "Le classeur modèle n'a pas été importé.");
+    const rows = db.prepare("SELECT r.*, u.code tech_code FROM reports r LEFT JOIN users u ON u.id = r.technician_id WHERE r.status = 'valide'").all();
+    const reps = rows.map((x) => { const p = parseReport(x); return { inputs: p.inputs, computed: p.computed, refs: p.refs, extra: p.extra, technicianCode: x.tech_code }; });
+    const buf = await exportDatabase(fs.readFileSync(templatePath), reps, currentRefs());
+    audit(db, req.user.id, 'export.base', null, { count: reps.length });
+    res.setHeader('Content-Type', 'application/vnd.ms-excel.sheet.macroEnabled.12');
+    res.setHeader('Content-Disposition', `attachment; filename="Base Report-dresser ${new Date().toISOString().slice(0, 10)}.xlsm"`);
+    res.send(buf);
+  }));
+
+  // Pré-remplissage depuis un rapport existant (équivalent de la ListBox + Copie_colle)
+  api.get('/reports/:id/prefill', (req, res) => {
+    const r = parseReport(db.prepare('SELECT * FROM reports WHERE id = ?').get(+req.params.id));
+    if (!r || !canView(req.user, r)) return fail(res, 404, 'Rapport introuvable.');
+    const inputs = {};
+    for (const k of COPY_KEYS) if (r.inputs[k] !== undefined) inputs[k] = r.inputs[k];
+    inputs.C10 = 'V1';
+    res.json({ inputs, from: { id: r.id, doc_number: r.doc_number } });
+  });
+
+  // ---------- GMAO : appareils, clients, recherche, tableau de bord ----------
+  function equipmentRows(user, kind, q) {
+    const v = visibilityClause(user);
+    const serialCol = kind === 'compteur' ? 'compteur_serial' : 'dcvg_serial';
+    const args = [...v.args];
+    let filter = '';
+    if (q) {
+      const like = `%${String(q).trim()}%`;
+      filter = 'AND (r.dcvg_serial LIKE ? OR r.compteur_serial LIKE ? OR r.demandeur LIKE ? OR r.detenteur LIKE ? OR r.site LIKE ? OR r.doc_number LIKE ? OR r.pdc LIKE ? OR r.dcvg_ident LIKE ?)';
+      args.push(like, like, like, like, like, like, like, like);
+    }
+    const rows = db.prepare(`SELECT r.* FROM reports r WHERE ${v.sql} AND r.status <> 'annule' AND r.${serialCol} IS NOT NULL AND r.${serialCol} <> '' ${filter}
+      ORDER BY r.${serialCol}, COALESCE(r.verif_date,'') DESC, r.id DESC`).all(...args);
+    const map = new Map();
+    for (const row of rows) {
+      const key = row[serialCol];
+      const inputs = JSON.parse(row.inputs);
+      let e = map.get(key);
+      if (!e) {
+        e = {
+          kind, serial: key, count: 0, lastReportId: row.id, lastDoc: row.doc_number, lastDate: row.verif_date, lastSanction: row.sanction,
+          lastStatus: row.status, client: row.demandeur, detenteur: row.detenteur, site: row.site, pdc: row.pdc,
+          ident: kind === 'compteur' ? inputs.C57 : inputs.C30, fabricant: kind === 'compteur' ? inputs.C58 : inputs.C31,
+          conversion: inputs.C29, calibre: inputs.C61, linked: kind === 'compteur' ? inputs.C32 : inputs.C59,
+          nextCompteurVP: inputs.C15 || null, lastTiers: inputs.C14 || null,
+        };
+        map.set(key, e);
+      }
+      e.count++;
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    for (const e of map.values()) {
+      if (e.lastDate) e.nextVPE = addMonths(e.lastDate, 12);
+      e.dueSoon = [e.nextVPE, e.nextCompteurVP].filter(Boolean).some((d) => d <= addDays(today, 60));
+      e.overdue = [e.nextVPE, e.nextCompteurVP].filter(Boolean).some((d) => d < today);
+    }
+    return [...map.values()];
+  }
+
+  api.get('/equipment', (req, res) => {
+    const kind = req.query.kind === 'compteur' ? 'compteur' : 'dcvg';
+    let rows = equipmentRows(req.user, kind, req.query.q);
+    if (req.query.due === '1') rows = rows.filter((e) => e.dueSoon);
+    rows.sort((a, b) => String(b.lastDate || '').localeCompare(String(a.lastDate || '')));
+    res.json({ rows: rows.slice(0, 500), total: rows.length });
+  });
+
+  api.get('/equipment/:kind/:serial', (req, res) => {
+    const kind = req.params.kind === 'compteur' ? 'compteur' : 'dcvg';
+    const col = kind === 'compteur' ? 'compteur_serial' : 'dcvg_serial';
+    const v = visibilityClause(req.user);
+    const rows = db.prepare(`SELECT r.*, u.full_name technician FROM reports r LEFT JOIN users u ON u.id = r.technician_id
+      WHERE ${v.sql} AND r.${col} = ? ORDER BY COALESCE(r.verif_date,'') DESC, r.id DESC`).all(...v.args, req.params.serial);
+    if (!rows.length) return fail(res, 404, 'Appareil introuvable.');
+    const latest = JSON.parse(rows.find((r) => r.status !== 'annule')?.inputs || rows[0].inputs);
+    const history = rows.map((r) => {
+      const c = r.computed ? JSON.parse(r.computed) : null;
+      return {
+        id: r.id, doc_number: r.doc_number, status: r.status, type_code: r.type_code, verif_date: r.verif_date, sanction: r.sanction,
+        error: r.error, uncertainty: r.uncertainty, technician: r.technician, version: r.version, superseded_by_id: r.superseded_by_id,
+        tolerance: c?.S?.C110 ?? null, site: r.site,
+      };
+    });
+    const eq = equipmentRows(req.user, kind, null).find((e) => e.serial === req.params.serial) || null;
+    res.json({ kind, serial: req.params.serial, latest, summary: eq, history });
+  });
+
+  api.get('/clients', (req, res) => {
+    const v = visibilityClause(req.user);
+    const rows = db.prepare(`SELECT r.demandeur, r.departement, r.detenteur, r.site, r.dcvg_serial, r.verif_date, r.inputs FROM reports r
+      WHERE ${v.sql} AND r.status <> 'annule' AND r.demandeur IS NOT NULL ORDER BY COALESCE(r.verif_date,'') DESC`).all(...v.args);
+    const map = new Map();
+    for (const r of rows) {
+      const key = r.demandeur.trim().toUpperCase();
+      let c = map.get(key);
+      if (!c) { c = { name: r.demandeur, address: JSON.parse(r.inputs).C4 || '', departement: r.departement, reports: 0, sites: new Set(), equipment: new Set(), detenteurs: new Set(), lastDate: r.verif_date }; map.set(key, c); }
+      c.reports++;
+      if (r.site) c.sites.add(r.site);
+      if (r.dcvg_serial) c.equipment.add(r.dcvg_serial);
+      if (r.detenteur) c.detenteurs.add(r.detenteur);
+    }
+    const q = String(req.query.q || '').toLowerCase();
+    const out = [...map.values()].map((c) => ({ ...c, sites: [...c.sites], equipment: [...c.equipment], detenteurs: [...c.detenteurs] }))
+      .filter((c) => !q || [c.name, c.address, ...c.sites, ...c.equipment, ...c.detenteurs].some((x) => String(x).toLowerCase().includes(q)));
+    res.json({ rows: out });
+  });
+
+  api.get('/search', (req, res) => {
+    const q = String(req.query.q || '').trim();
+    if (q.length < 2) return res.json({ reports: [], equipment: [] });
+    const v = visibilityClause(req.user);
+    const like = `%${q}%`;
+    const reports = db.prepare(`SELECT id, doc_number, verif_date, demandeur, site, dcvg_serial, sanction, status FROM reports r
+      WHERE ${v.sql} AND (doc_number LIKE ? OR demandeur LIKE ? OR detenteur LIKE ? OR site LIKE ? OR dcvg_serial LIKE ? OR compteur_serial LIKE ? OR pdc LIKE ?)
+      ORDER BY COALESCE(verif_date,'') DESC LIMIT 8`).all(...v.args, like, like, like, like, like, like, like);
+    const equipment = [
+      ...equipmentRows(req.user, 'dcvg', q).slice(0, 5),
+      ...equipmentRows(req.user, 'compteur', q).slice(0, 3),
+    ];
+    res.json({ reports, equipment });
+  });
+
+  api.get('/dashboard', (req, res) => {
+    const v = visibilityClause(req.user);
+    const base = `FROM reports r WHERE ${v.sql}`;
+    const today = new Date();
+    const ym = (d) => d.toISOString().slice(0, 7);
+    const months = [];
+    for (let i = 11; i >= 0; i--) { const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - i, 1)); months.push(ym(d)); }
+    const byMonth = db.prepare(`SELECT substr(verif_date,1,7) m, SUM(sanction = 'RECONNU CONFORME') ok, SUM(sanction = 'REFUSE') ko, COUNT(*) n
+      ${base} AND r.status = 'valide' AND verif_date >= ? GROUP BY m`).all(...v.args, months[0] + '-01');
+    const bm = Object.fromEntries(byMonth.map((x) => [x.m, x]));
+    const year = db.prepare(`SELECT COUNT(*) n, SUM(sanction = 'RECONNU CONFORME') ok, SUM(sanction = 'REFUSE') ko ${base} AND r.status = 'valide' AND verif_date >= ?`)
+      .get(...v.args, months[0] + '-01');
+    const thisMonth = bm[months[11]] || { n: 0, ok: 0, ko: 0 };
+    const drafts = db.prepare(`SELECT COUNT(*) n FROM reports r WHERE r.status = 'brouillon' AND (r.technician_id = ? OR r.created_by = ?)`).get(req.user.id, req.user.id).n;
+    const byType = db.prepare(`SELECT type_code, COUNT(*) n ${base} AND r.status = 'valide' AND verif_date >= ? GROUP BY type_code`).all(...v.args, months[0] + '-01');
+    const recent = db.prepare(`SELECT r.id, r.doc_number, r.verif_date, r.demandeur, r.site, r.dcvg_serial, r.sanction, r.status, r.type_code, u.full_name technician
+      FROM reports r LEFT JOIN users u ON u.id = r.technician_id WHERE ${v.sql} AND r.status <> 'annule'
+      ORDER BY r.updated_at DESC LIMIT 8`).all(...v.args);
+    const equipment = equipmentRows(req.user, 'dcvg', null);
+    const due = equipment.filter((e) => e.dueSoon).sort((a, b) => String(minDate(a)).localeCompare(String(minDate(b)))).slice(0, 10);
+    res.json({
+      months: months.map((m) => ({ month: m, ok: bm[m]?.ok || 0, ko: bm[m]?.ko || 0, n: bm[m]?.n || 0 })),
+      year, thisMonth, drafts, byType, recent, due, equipmentCount: equipment.length,
+      refs: { dateFinValidite: config().refs?.dateFinValidite || null },
+    });
+  });
+
+  // ---------- administration ----------
+  const admin = express.Router();
+  admin.use(requireRole('admin'));
+
+  admin.get('/users', (req, res) => res.json(db.prepare('SELECT * FROM users ORDER BY active DESC, full_name').all().map(publicUser)));
+  admin.post('/users', (req, res) => {
+    const { username, fullName, code, title, phone, email, role, password } = req.body || {};
+    if (!username || !fullName || !code) return fail(res, 400, 'Identifiant, nom complet et nom imprimé sont obligatoires.');
+    if (!['technicien', 'responsable', 'admin'].includes(role)) return fail(res, 400, 'Rôle invalide.');
+    const p = passwordProblem(password);
+    if (p) return fail(res, 400, p);
+    try {
+      const info = db.prepare(`INSERT INTO users(username, password_hash, full_name, code, title, phone, email, role, must_change_password)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`).run(String(username).trim(), hashPassword(password), fullName.trim(), code.trim(), title || null, phone || null, email || null, role);
+      audit(db, req.user.id, 'user.create', null, { username });
+      res.json({ id: Number(info.lastInsertRowid) });
+    } catch (e) {
+      if (/UNIQUE/.test(e.message)) return fail(res, 409, 'Cet identifiant existe déjà.');
+      throw e;
+    }
+  });
+  admin.put('/users/:id', (req, res) => {
+    const u = userById(+req.params.id);
+    if (!u) return fail(res, 404, 'Utilisateur introuvable.');
+    const { fullName, code, title, phone, email, role, active, password } = req.body || {};
+    if (role && !['technicien', 'responsable', 'admin'].includes(role)) return fail(res, 400, 'Rôle invalide.');
+    if (u.id === req.user.id && (role && role !== 'admin' || active === false)) return fail(res, 400, 'Vous ne pouvez pas retirer vos propres droits administrateur.');
+    db.prepare('UPDATE users SET full_name = ?, code = ?, title = ?, phone = ?, email = ?, role = ?, active = ? WHERE id = ?')
+      .run(fullName ?? u.full_name, code ?? u.code, title ?? u.title, phone ?? u.phone, email ?? u.email, role ?? u.role, active === undefined ? u.active : active ? 1 : 0, u.id);
+    if (password) {
+      const p = passwordProblem(password);
+      if (p) return fail(res, 400, p);
+      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?').run(hashPassword(password), u.id);
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+    }
+    if (active === false) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+    audit(db, req.user.id, 'user.update', null, { id: u.id, role, active, passwordReset: !!password });
+    res.json({ ok: true });
+  });
+
+  admin.put('/refs', (req, res) => {
+    const refs = req.body;
+    if (!refs || !refs.mano || !refs.baro || !refs.temp) return fail(res, 400, 'Paramètres incomplets.');
+    for (const k of ['mano', 'baro', 'temp']) {
+      if (!Array.isArray(refs[k].table) || refs[k].table.length !== 30) return fail(res, 400, `Table d'étalonnage « ${k} » invalide (30 lignes attendues).`);
+      refs[k].table = refs[k].table.map((r, i) => [0, 1, 2].map((j) => (r[j] === '' || r[j] === null || r[j] === undefined ? null : Number(r[j]))).concat([i + 1]));
+      refs[k].resolution = Number(refs[k].resolution);
+      refs[k].derive = Number(refs[k].derive);
+    }
+    setSetting(db, 'refs', refs, req.user.id);
+    audit(db, req.user.id, 'refs.update');
+    res.json({ ok: true });
+  });
+  admin.put('/lists/:key', (req, res) => {
+    const lists = getSetting(db, 'lists', {});
+    if (!(req.params.key in lists)) return fail(res, 404, 'Liste inconnue.');
+    const items = req.body?.items;
+    if (!Array.isArray(items)) return fail(res, 400, 'Liste invalide.');
+    lists[req.params.key] = items;
+    setSetting(db, 'lists', lists, req.user.id);
+    audit(db, req.user.id, 'lists.update', null, { key: req.params.key });
+    res.json({ ok: true });
+  });
+  admin.put('/options', (req, res) => {
+    const o = { ...getSetting(db, 'options', {}), techniciansSeeAll: !!req.body?.techniciansSeeAll };
+    setSetting(db, 'options', o, req.user.id);
+    res.json(o);
+  });
+  admin.post('/template', express.raw({ type: () => true, limit: '30mb' }), wrap(async (req, res) => {
+    const buf = req.body;
+    if (!Buffer.isBuffer(buf) || buf.length < 100) return fail(res, 400, 'Fichier vide.');
+    let imported;
+    try { imported = await importTemplate(buf); } catch (e) { return fail(res, 400, e.message || 'Classeur illisible.'); }
+    fs.writeFileSync(templatePath, buf);
+    const mode = String(req.query.mode || 'all');
+    if (mode === 'all' || !getSetting(db, 'lists')) setSetting(db, 'lists', imported.lists, req.user.id);
+    if (mode === 'all' || !getSetting(db, 'refs')) setSetting(db, 'refs', imported.refs, req.user.id);
+    for (const [name, a] of Object.entries(imported.assets)) {
+      fs.writeFileSync(path.join(assetsDir, name), a.data);
+      fs.writeFileSync(path.join(assetsDir, name + '.type'), a.ext === 'png' ? 'image/png' : 'image/jpeg');
+    }
+    const meta = { uploadedAt: new Date().toISOString(), size: buf.length, by: req.user.full_name, name: safeDecode(req.get('X-File-Name') || 'modele.xlsm').slice(0, 200) };
+    setSetting(db, 'templateMeta', meta, req.user.id);
+    audit(db, req.user.id, 'template.import', null, { mode, size: buf.length });
+    res.json({ ok: true, meta, counts: Object.fromEntries(Object.entries(imported.lists).map(([k, v]) => [k, v.length])) });
+  }));
+  admin.get('/template', (req, res) => {
+    if (!fs.existsSync(templatePath)) return fail(res, 404, 'Aucun modèle.');
+    res.setHeader('Content-Type', 'application/vnd.ms-excel.sheet.macroEnabled.12');
+    res.setHeader('Content-Disposition', 'attachment; filename="modele.xlsm"');
+    res.send(fs.readFileSync(templatePath));
+  });
+  admin.get('/audit', (req, res) => {
+    res.json(db.prepare(`SELECT a.*, u.full_name FROM audit a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 300`).all());
+  });
+
+  api.use('/admin', admin);
+
+  app.use('/api', api);
+  app.use('/api', (req, res) => fail(res, 404, 'Route inconnue.'));
+
+  // Logos importés du modèle (accès connecté)
+  app.get('/assets/:name', (req, res) => {
+    if (!req.user) return res.status(401).end();
+    const name = req.params.name;
+    if (!['logo', 'cofrac'].includes(name)) return res.status(404).end();
+    const f = path.join(assetsDir, name);
+    if (!fs.existsSync(f)) return res.status(404).end();
+    res.setHeader('Content-Type', fs.readFileSync(f + '.type', 'utf8'));
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.send(fs.readFileSync(f));
+  });
+
+  app.use('/shared', express.static(path.join(ROOT, 'shared'), { maxAge: 0 }));
+  app.use(express.static(path.join(ROOT, 'public'), { maxAge: 0, index: 'index.html' }));
+  app.get(/^\/(?!api|assets|shared).*/, (req, res) => res.sendFile(path.join(ROOT, 'public', 'index.html')));
+
+  app.use((err, req, res, next) => {
+    log.error?.(err);
+    if (res.headersSent) return next(err);
+    res.status(500).json({ error: 'Erreur interne du serveur.' });
+  });
+
+  return { app, db, setupToken };
+}
+
+function addMonths(iso, n) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10);
+}
+function addDays(iso, n) { return new Date(Date.parse(iso) + n * 86400000).toISOString().slice(0, 10); }
+function minDate(e) { return [e.nextVPE, e.nextCompteurVP].filter(Boolean).sort()[0] || ''; }
+
+function safeDecode(s) { try { return decodeURIComponent(s); } catch { return s; } }

@@ -1,0 +1,34 @@
+import { get, post } from '../api.js';
+import { navigate } from '../main.js';
+
+export default async function setup(app) {
+  const s = await get('/setup');
+  if (!s.needsSetup) return navigate('/login', { replace: true });
+  app.innerHTML = `
+  <div class="auth single">
+    <form class="auth-card wide" id="setup-form" novalidate>
+      <span class="brand-mark">R</span>
+      <h2>Installation de Report-dresser</h2>
+      <p class="muted">Créez le premier compte <b>administrateur</b>. Le code d'installation est affiché dans la console du serveur au démarrage.</p>
+      <label class="field"><span>Code d'installation</span><input name="token" required autocomplete="off"></label>
+      <div class="grid2">
+        <label class="field"><span>Nom complet</span><input name="fullName" required placeholder="Prénom Nom"></label>
+        <label class="field"><span>Nom imprimé sur les rapports</span><input name="code" required placeholder="ex. J.DUPONT"></label>
+      </div>
+      <label class="field"><span>Identifiant de connexion</span><input name="username" required autocomplete="username"></label>
+      <label class="field"><span>Mot de passe (10 caractères min., lettres et chiffres)</span><input name="password" type="password" required autocomplete="new-password"></label>
+      <div class="form-error" role="alert" hidden></div>
+      <button class="btn primary block">Créer le compte administrateur</button>
+    </form>
+  </div>`;
+  const f = app.querySelector('form');
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = f.querySelector('.form-error');
+    err.hidden = true;
+    try {
+      await post('/setup', Object.fromEntries(new FormData(f)));
+      navigate('/login', { replace: true });
+    } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+  });
+}

@@ -1,0 +1,70 @@
+// Tableau de bord
+import { get } from '../api.js';
+import { esc, icon, fmtDate, sanctionBadge, statusBadge, TYPE_LABELS } from '../util.js';
+import { state } from '../main.js';
+
+export default async function dashboard(main) {
+  const d = await get('/dashboard');
+  const u = state.user;
+  const hour = new Date().getHours();
+  const max = Math.max(1, ...d.months.map((m) => m.n));
+  const mois = ['janv', 'févr', 'mars', 'avr', 'mai', 'juin', 'juil', 'août', 'sept', 'oct', 'nov', 'déc'];
+  const rate = d.year.n ? Math.round((d.year.ok / d.year.n) * 1000) / 10 : null;
+  const validity = d.refs.dateFinValidite;
+  const daysLeft = validity ? Math.round((Date.parse(validity) - Date.now()) / 86400000) : null;
+  const totalType = d.byType.reduce((a, b) => a + b.n, 0) || 1;
+  const typeColors = { PE: 'c1', MES: 'c2', PAR: 'c3' };
+
+  main.innerHTML = `
+  <div class="page-head">
+    <div><h1>${hour < 18 ? 'Bonjour' : 'Bonsoir'} ${esc(u.fullName.split(' ')[0])}</h1>
+    <div class="sub muted">${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div></div>
+  </div>
+  ${daysLeft !== null && daysLeft < 45 ? `<div class="banner ${daysLeft < 0 ? 'error' : 'warn'}">${icon('alert')}<span>${daysLeft < 0 ? 'La validité des moyens de mesure est dépassée' : `La validité des moyens de mesure expire dans ${daysLeft} jour(s)`} (fin le ${esc(fmtDate(validity))}). Prévenir le gestionnaire des moyens.</span></div>` : ''}
+  <div class="stats">
+    <div class="stat"><span class="stat-ico">${icon('file')}</span><div><b>${d.thisMonth.n}</b><span>rapports validés ce mois</span></div></div>
+    <div class="stat"><span class="stat-ico ok">${icon('check')}</span><div><b>${rate === null ? '—' : String(rate).replace('.', ',') + ' %'}</b><span>conformes sur 12 mois (${d.year.n || 0})</span></div></div>
+    <div class="stat"><span class="stat-ico warn">${icon('edit')}</span><div><b>${d.drafts}</b><span>brouillon${d.drafts > 1 ? 's' : ''} en cours</span></div><a href="/rapports?status=brouillon" class="stretched" aria-label="Voir mes brouillons"></a></div>
+    <div class="stat"><span class="stat-ico">${icon('cpu')}</span><div><b>${d.equipmentCount}</b><span>DCVG suivis</span></div><a href="/appareils" class="stretched" aria-label="Voir les appareils"></a></div>
+  </div>
+  <div class="dash-grid">
+    <section class="card">
+      <div class="card-head"><h3>Activité sur 12 mois</h3><div class="legend"><span class="lg ok"></span>Conformes <span class="lg ko"></span>Refusés</div></div>
+      <div class="bars" role="img" aria-label="Rapports validés par mois">
+        ${d.months.map((m) => `<div class="bar" title="${esc(m.month)} : ${m.ok} conforme(s), ${m.ko} refusé(s)">
+          <div class="bar-stack"><span class="ko" style="height:${(m.ko / max) * 100}%"></span><span class="ok" style="height:${(m.ok / max) * 100}%"></span></div>
+          <small>${mois[+m.month.slice(5) - 1]}</small><b>${m.n || ''}</b></div>`).join('')}
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Répartition par type</h3><small class="muted">12 mois</small></div>
+      ${d.byType.length ? `<div class="split">${d.byType.map((t) => `<span class="${typeColors[t.type_code] || 'c4'}" style="flex:${t.n}"></span>`).join('')}</div>
+      <ul class="type-list">${d.byType.map((t) => `<li><span class="dot ${typeColors[t.type_code] || 'c4'}"></span>${esc(TYPE_LABELS[t.type_code] || t.type_code || '—')}<b>${t.n}</b><small>${Math.round((t.n / totalType) * 100)} %</small></li>`).join('')}</ul>`
+      : '<p class="muted small">Aucun rapport validé sur la période.</p>'}
+    </section>
+    <section class="card span2">
+      <div class="card-head"><h3>${icon('bell')}Échéances à venir (60 jours)</h3><a href="/appareils?due=1" class="small">Tout voir</a></div>
+      ${d.due.length ? `<div class="table-wrap"><table class="table compact"><thead><tr><th>Appareil</th><th>Client / site</th><th>Prochaine VPE DCVG</th><th>Prochaine VP compteur</th><th>Dernier rapport</th></tr></thead><tbody>
+        ${d.due.map((e) => `<tr><td><a class="mono" href="/appareils/dcvg/${encodeURIComponent(e.serial)}">${esc(e.serial)}</a><br><small class="muted">${esc(e.ident || '')}</small></td>
+          <td>${esc(e.client || '')}<br><small class="muted">${esc(e.site || '')}</small></td>
+          <td>${due(e.nextVPE)}</td><td>${due(e.nextCompteurVP)}</td>
+          <td><a href="/rapports/${e.lastReportId}" class="small mono">${esc(e.lastDoc || '')}</a></td></tr>`).join('')}
+      </tbody></table></div>` : `<p class="ok-line">${icon('check')}Aucune échéance dans les 60 prochains jours.</p>`}
+    </section>
+    <section class="card span2">
+      <div class="card-head"><h3>${icon('history')}Derniers rapports</h3><a href="/rapports" class="small">Historique complet</a></div>
+      ${d.recent.length ? `<ul class="recent">${d.recent.map((r) => `<li><a href="/rapports/${r.id}">
+        <span class="mono strong">${esc(r.doc_number || 'Brouillon #' + r.id)}</span>
+        <span class="muted">${esc(r.demandeur || '')} · ${esc(r.site || '')}</span>
+        <span class="right">${statusBadge(r.status)} ${r.status !== 'brouillon' ? sanctionBadge(r.sanction, r.status) : ''}<small class="muted">${esc(fmtDate(r.verif_date))}</small></span></a></li>`).join('')}</ul>`
+      : `<div class="empty small">${icon('file')}<p>Aucun rapport pour l'instant.</p><a class="btn primary" href="/rapports/nouveau">Créer le premier rapport</a></div>`}
+    </section>
+  </div>`;
+}
+
+function due(iso) {
+  if (!iso) return '<span class="muted">—</span>';
+  const today = new Date().toISOString().slice(0, 10);
+  const cls = iso < today ? 'pill-ko' : 'pill-warn';
+  return `<span class="pill ${cls}">${esc(fmtDate(iso))}</span>`;
+}
