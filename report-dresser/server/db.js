@@ -90,6 +90,58 @@ function migrate(db) {
   );
   `);
   if (!hasCol('sessions', 'last_seen')) db.exec('ALTER TABLE sessions ADD COLUMN last_seen TEXT');
+  const addCol = (t, c, def) => { if (!hasCol(t, c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`); };
+  // double authentification (TOTP) et connexion Microsoft (OIDC)
+  addCol('users', 'totp_secret', 'TEXT');
+  addCol('users', 'totp_enabled', 'INTEGER NOT NULL DEFAULT 0');
+  addCol('users', 'totp_recovery', 'TEXT');
+  addCol('users', 'totp_last_step', 'INTEGER');
+  addCol('users', 'sso_subject', 'TEXT');
+  addCol('sessions', 'method', "TEXT NOT NULL DEFAULT 'password'");
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS attachments (
+    id INTEGER PRIMARY KEY,
+    report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    caption TEXT,
+    data BLOB NOT NULL,
+    created_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS attachments_report ON attachments(report_id);
+  CREATE TABLE IF NOT EXISTS certificates (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,               -- mano, baro, temp, autre
+    instrument TEXT NOT NULL,         -- référence / n° de série de l'étalon
+    number TEXT,                      -- n° du certificat
+    lab TEXT,                         -- laboratoire
+    calibrated_on TEXT NOT NULL,
+    valid_until TEXT NOT NULL,
+    notes TEXT,
+    file_name TEXT,
+    file_mime TEXT,
+    file_data BLOB,
+    created_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS emails (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,               -- rapport, rappel, test
+    report_id INTEGER REFERENCES reports(id) ON DELETE SET NULL,
+    recipients TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    status TEXT NOT NULL,             -- envoye, erreur
+    error TEXT,
+    sent_by INTEGER REFERENCES users(id),
+    sent_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS reminders_sent (
+    key TEXT PRIMARY KEY,             -- ex. vpe|dcvg|123456|2027-01-04
+    sent_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  `);
 }
 
 export function getSetting(db, key, fallback = null) {

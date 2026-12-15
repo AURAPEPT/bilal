@@ -5,11 +5,15 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
-    "test": "node --disable-warning=ExperimentalWarning --test test/excel-parity.test.js test/app.test.js"
+    "test": "node --disable-warning=ExperimentalWarning --test test/excel-parity.test.js test/app.test.js test/features.test.js",
+    "restore": "node --disable-warning=ExperimentalWarning scripts/restore.js"
   },
   "dependencies": {
     "express": "^4.22.3",
-    "jszip": "^3.10.2"
+    "jszip": "^3.10.2",
+    "nodemailer": "^10.6.7",
+    "playwright-core": "~1.63.0",
+    "qrcode": "^1.5.4"
   },
   "type": "module",
   "engines": {

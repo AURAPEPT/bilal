@@ -1,7 +1,9 @@
 // Saisie / modification d'un rapport (équivalent de la feuille « Saisie »)
 import { get, post, put } from '../api.js';
 import { $, $$, esc, icon, toast, modal, debounce, fmtField, fmtPct, fmtDate, sanctionBadge } from '../util.js';
-import { state, navigate, can, setLeaveGuard } from '../main.js';
+import { state, navigate, can, setLeaveGuard, updateBadges } from '../main.js';
+import { queueDraft, outboxItem, dropDraft, syncedId } from '../offline.js';
+import { mountAttachments } from '../attachments.js';
 import { SECTIONS, FIELD, PRESSURE_READINGS, TEMP_READINGS, TYPES_VERIF, CHECK_LABELS, CHECK_MESSAGES, ANOMALIES_022 } from '/shared/schema.js';
 import { compute, isErr, errCode } from '/shared/calc.js';
 
@@ -20,7 +22,21 @@ export default async function editor(main, params, query) {
   let extra = { for022: { anomalies: [] }, for119: {}, grt: {} };
   let refs = { ...cfg.refs, plagesTempAmb: cfg.lists?.plagesTempAmb || [] };
   let technicianId = state.user.id;
-  if (id) {
+  // brouillon enregistré sur l'appareil pendant une coupure réseau
+  let localKey = query.get('local') || null;
+  const local = localKey ? outboxItem(localKey) : null;
+  if (localKey && !local) {
+    const sid = syncedId(localKey);
+    toast('Ce brouillon a déjà été synchronisé.', 'info');
+    navigate(sid ? `/rapports/${sid}/modifier` : '/rapports', { replace: true });
+    return;
+  }
+  if (local) {
+    inputs = { ...local.body.inputs };
+    extra = { for022: { anomalies: [] }, for119: {}, grt: {}, ...local.body.extra };
+    if (local.body.technicianId) technicianId = +local.body.technicianId;
+    if (local.reportId) report = { id: local.reportId };
+  } else if (id) {
     report = await get(`/reports/${id}`);
     if (!report.canEdit) { navigate(`/rapports/${id}`, { replace: true }); return; }
     inputs = { ...report.inputs };
@@ -41,7 +57,10 @@ export default async function editor(main, params, query) {
     }
   }
   const lists = { ...cfg.lists, typesVerif: TYPES_VERIF.map((t) => t.label) };
-  const techs = can('responsable') ? await get('/users/technicians') : [];
+  let techs = [];
+  if (can('responsable')) {
+    try { techs = await get('/users/technicians'); } catch { techs = [{ id: technicianId, full_name: technicianId === state.user.id ? state.user.fullName : 'Technicien #' + technicianId, code: '' }]; }
+  }
 
   let dirty = false;
   let saving = false;
@@ -65,12 +84,14 @@ export default async function editor(main, params, query) {
     <nav class="steps" aria-label="Sections du rapport">
       ${SECTIONS.map((s, i) => `<a href="#sec-${s.id}" class="step" data-sec="${s.id}"><span class="step-n">${i + 1}</span><span class="step-t">${esc(s.title)}</span><span class="step-flag"></span></a>`).join('')}
       <a href="#sec-annexes" class="step" data-sec="annexes"><span class="step-n">${SECTIONS.length + 1}</span><span class="step-t">Documents annexes</span><span class="step-flag"></span></a>
+      <a href="#sec-photos" class="step" data-sec="photos"><span class="step-n">${SECTIONS.length + 2}</span><span class="step-t">Photos & pièces jointes</span><span class="step-flag"></span></a>
     </nav>
     <form class="sheet" id="sheet" novalidate autocomplete="off">
       ${can('responsable') ? `<section class="card"><div class="field-grid"><label class="field"><span>Responsable de la vérification (technicien)</span>
         <select id="technician">${techs.map((t) => `<option value="${t.id}" ${t.id === technicianId ? 'selected' : ''}>${esc(t.full_name)} — ${esc(t.code)}</option>`).join('')}</select></label></div></section>` : ''}
       ${SECTIONS.map(renderSection).join('')}
       ${renderAnnexes()}
+      <section class="card sec" id="sec-photos" data-sec="photos"><div id="attach-zone"></div></section>
       ${datalists()}
     </form>
     <aside class="live" id="live" aria-live="polite"></aside>
@@ -295,6 +316,7 @@ export default async function editor(main, params, query) {
 
   // ---------- enregistrement ----------
   const saveState = $('#save-state', main);
+  const hhmm = () => new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   async function save({ silent = false } = {}) {
     if (saving) return false;
     saving = true;
@@ -302,21 +324,45 @@ export default async function editor(main, params, query) {
     const body = { inputs, extra, technicianId: $('#technician', main)?.value };
     saveState.textContent = 'Enregistrement…';
     try {
+      if (!report && localKey && syncedId(localKey)) report = { id: syncedId(localKey) };
+      const wasNew = !report;
       if (report) await put(`/reports/${report.id}`, body);
       else {
         const r = await post('/reports', body);
         report = { id: r.id };
         history.replaceState({}, '', `/rapports/${r.id}/modifier`);
       }
+      if (localKey) { dropDraft(localKey); localKey = null; updateBadges(); }
+      if (wasNew) showAttachments();
       dirty = false;
-      saveState.textContent = `Enregistré à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+      saveState.textContent = `Enregistré à ${hhmm()}`;
       if (!silent) toast('Brouillon enregistré', 'success');
       return true;
     } catch (e) {
+      if (e.status === 0) {
+        // pas de réseau : le brouillon est gardé sur l'appareil et envoyé au retour de la connexion
+        try {
+          const fresh = !localKey;
+          localKey = queueDraft({ key: localKey, reportId: report?.id, body });
+          if (fresh && !report) history.replaceState({}, '', `/rapports/nouveau?local=${encodeURIComponent(localKey)}`);
+          updateBadges();
+          dirty = false;
+          saveState.textContent = `Enregistré sur l'appareil à ${hhmm()} (hors ligne)`;
+          if (!silent) toast('Hors ligne : brouillon enregistré sur cet appareil. Il sera envoyé dès le retour du réseau.', 'info', 6000);
+          return false;
+        } catch (err) { toast(err.message, 'error'); }
+      } else toast(e.message, 'error');
       saveState.textContent = 'Non enregistré';
-      toast(e.message, 'error');
       return false;
     } finally { saving = false; }
+  }
+  function showAttachments() {
+    const z = $('#attach-zone', main);
+    if (!report?.id) {
+      z.innerHTML = `<h3>${icon('upload')}Photos et pièces jointes</h3><p class="muted small">Enregistrez d'abord le brouillon pour pouvoir ajouter des photos.</p>`;
+      return;
+    }
+    mountAttachments(z, report.id, { editable: true });
   }
   const autosave = debounce(() => { if (dirty && inputs.C3) save({ silent: true }); }, 4000);
 
@@ -343,20 +389,25 @@ export default async function editor(main, params, query) {
 
   $('#btn-save', main).onclick = () => save();
   $('#btn-validate', main).onclick = async () => {
-    if (!(await save({ silent: true }))) return;
+    if (!(await save({ silent: true }))) {
+      if (localKey) toast('La validation nécessite une connexion au serveur. Le brouillon est conservé sur l\'appareil.', 'error', 6000);
+      return;
+    }
+    const mailOk = state.config.capabilities?.mail && state.config.capabilities?.pdf;
     const S = result.S;
     const tech = state.user;
     const ok = await modal({
       title: 'Valider le rapport',
       body: `<p>Le rapport <b class="mono">${esc(typeof S.C2 === 'string' ? S.C2 : '')}</b> sera figé (il ne pourra plus être modifié, seulement remplacé par une nouvelle version).</p>
         <div class="recap ${S.C113 === 'RECONNU CONFORME' ? 'ok' : 'ko'}">${sanctionBadge(S.C113)} <span>Erreur ${esc(show(S.C111, { fmt: 'pct2' }))} · Incertitude ± ${esc(show(S.C112, { fmt: 'pct2' }))}</span></div>
-        <label class="check"><input type="checkbox" id="sign-it" checked ${tech.hasSignature ? '' : 'disabled'}><span>Apposer la signature du responsable de la vérification ${tech.hasSignature ? '' : '<small class="muted">(aucune signature enregistrée — <a href="/profil">ajouter ma signature</a>)</small>'}</span></label>`,
+        <label class="check"><input type="checkbox" id="sign-it" checked ${tech.hasSignature ? '' : 'disabled'}><span>Apposer la signature du responsable de la vérification ${tech.hasSignature ? '' : '<small class="muted">(aucune signature enregistrée — <a href="/profil">ajouter ma signature</a>)</small>'}</span></label>
+        ${mailOk ? '<label class="check"><input type="checkbox" id="mail-it"><span>Envoyer ensuite le rapport (PDF) par mail au client</span></label>' : ''}`,
       actions: [{ label: 'Annuler', value: false }, {
         label: 'Valider définitivement', kind: 'primary',
         onClick: async (w) => {
           try {
             await post(`/reports/${report.id}/validate`, { sign: !!w.querySelector('#sign-it')?.checked });
-            return true;
+            return w.querySelector('#mail-it')?.checked ? 'mail' : true;
           } catch (e) {
             if (e.data?.problems) { showProblems(e.data.problems); return null; }
             throw e;
@@ -364,7 +415,7 @@ export default async function editor(main, params, query) {
         },
       }],
     });
-    if (ok) { dirty = false; toast('Rapport validé', 'success'); navigate(`/rapports/${report.id}`); }
+    if (ok) { dirty = false; toast('Rapport validé', 'success'); navigate(`/rapports/${report.id}${ok === 'mail' ? '?send=1' : ''}`); }
   };
 
   function showProblems(problems) {
@@ -441,5 +492,7 @@ export default async function editor(main, params, query) {
   }));
 
   recalc();
-  if (!id && !query.get('from')) $('#f-C3', main)?.focus();
+  showAttachments();
+  if (local) saveState.textContent = `Brouillon local du ${new Date(local.savedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} (non synchronisé)`;
+  if (!id && !query.get('from') && !local) $('#f-C3', main)?.focus();
 }

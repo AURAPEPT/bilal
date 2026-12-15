@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openDb, getSetting, setSetting, audit, tx } from './db.js';
+import { createFeatures } from './features.js';
 import {
   hashPassword, verifyPassword, passwordProblem, createSession, destroySession, sessionMiddleware, setSessionCookie,
   clearSessionCookie, requireAuth, requireRole, hasRole, loginThrottle, loginFailed, loginSucceeded, publicUser,
@@ -67,9 +68,13 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     : { sql: '(r.technician_id = ? OR r.created_by = ?)', args: [user.id, user.id] });
   const fail = (res, status, error, extra = {}) => res.status(status).json({ error, ...extra });
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+  const features = createFeatures({
+    db, app, api, dataDir, templatePath, log, fail, wrap, config, userById, canView, canEdit, parseReport, visibilityClause,
+    equipmentRows: (...a) => equipmentRows(...a), openSession: (...a) => openSession(...a), userJson: (...a) => userJson(...a),
+  });
 
   // ---------- installation / session ----------
-  api.get('/setup', (req, res) => res.json({ needsSetup: needsSetup() }));
+  api.get('/setup', (req, res) => res.json({ needsSetup: needsSetup(), sso: features.ssoInfo() }));
   api.post('/setup', (req, res) => {
     if (!needsSetup()) return fail(res, 409, 'Installation déjà effectuée.');
     const { token, username, password, fullName, code } = req.body || {};
@@ -95,12 +100,27 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
       return fail(res, 401, 'Identifiant ou mot de passe incorrect.');
     }
     loginSucceeded(key);
-    const s = createSession(db, u.id);
+    // double authentification : le mot de passe seul ne suffit pas
+    if (u.totp_enabled) return res.json({ mfaRequired: true, mfaToken: features.startMfa(u.id) });
+    openSession(req, res, u, 'password');
+  });
+  function openSession(req, res, u, method) {
+    const s = createSession(db, u.id, method);
     db.prepare("UPDATE users SET last_login = datetime('now') WHERE id = ?").run(u.id);
     setSessionCookie(req, res, s.token, s.expires);
-    audit(db, u.id, 'login');
-    res.json({ user: publicUser(u), csrf: s.csrf });
-  });
+    audit(db, u.id, method === 'sso' ? 'login.sso' : 'login');
+    if (res.redirectAfterLogin) return res.redirect(303, res.redirectAfterLogin);
+    res.json({ user: userJson(u, method), csrf: s.csrf });
+  }
+  // la double authentification est-elle exigée pour ce compte ?
+  const RANK2 = { technicien: 1, responsable: 2, admin: 3 };
+  function needs2fa(u, method) {
+    // « interne » : session éphémère du navigateur qui fabrique un PDF pour un utilisateur déjà autorisé
+    if (method === 'sso' || method === 'interne' || u.totp_enabled) return false;
+    const pol = config().options.require2fa || 'aucun';
+    return pol === 'tous' || (pol === 'responsables' && RANK2[u.role] >= 2);
+  }
+  const userJson = (u, method) => ({ ...publicUser(u), needs2fa: needs2fa(u, method), sso: method === 'sso' });
   api.post('/logout', (req, res) => {
     destroySession(db, req.sessionToken);
     clearSessionCookie(res);
@@ -108,24 +128,34 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
   });
   api.get('/me', (req, res) => {
     if (!req.user) return res.json({ user: null, needsSetup: needsSetup() });
-    res.json({ user: publicUser(req.user), csrf: req.csrf });
+    res.json({ user: userJson(req.user, req.user.session_method), csrf: req.csrf });
   });
+
+  features.registerPublic(api);
 
   // ---------- à partir d'ici : connecté ----------
   api.use(requireAuth);
   // mot de passe provisoire : seul le changement de mot de passe est autorisé
-  const PW_ALLOWED = new Set(['GET /config', 'GET /me', 'GET /me/signature', 'PUT /me', 'POST /me/password', 'POST /logout']);
+  const PW_ALLOWED = new Set(['GET /config', 'GET /me', 'GET /me/signature', 'PUT /me', 'POST /me/password', 'POST /logout',
+    'GET /me/2fa/setup', 'POST /me/2fa/enable']);
   api.use((req, res, next) => {
-    if (req.user.must_change_password && !PW_ALLOWED.has(`${req.method} ${req.path}`)) {
+    const free = PW_ALLOWED.has(`${req.method} ${req.path}`);
+    if (req.user.must_change_password && !['sso', 'interne'].includes(req.user.session_method) && !free) {
       return fail(res, 403, 'Changez votre mot de passe provisoire avant de continuer (Mon profil).', { mustChangePassword: true });
+    }
+    if (needs2fa(req.user, req.user.session_method) && !free) {
+      return fail(res, 403, 'Activez la double authentification avant de continuer (Mon profil).', { needs2fa: true });
     }
     next();
   });
+
+  features.registerAuthed(api);
 
   api.get('/config', (req, res) => {
     const c = config();
     res.json({
       ...c,
+      capabilities: features.capabilities(),
       hasTemplate: fs.existsSync(templatePath),
       assets: { logo: fs.existsSync(path.join(assetsDir, 'logo')), cofrac: fs.existsSync(path.join(assetsDir, 'cofrac')) },
     });
@@ -480,6 +510,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
       months: months.map((m) => ({ month: m, ok: bm[m]?.ok || 0, ko: bm[m]?.ko || 0, n: bm[m]?.n || 0 })),
       year, thisMonth, drafts, byType, recent, due, equipmentCount: equipment.length,
       refs: { dateFinValidite: config().refs?.dateFinValidite || null },
+      certificates: features.certAlerts(),
     });
   });
 
@@ -547,7 +578,15 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     res.json({ ok: true });
   });
   admin.put('/options', (req, res) => {
-    const o = { ...getSetting(db, 'options', {}), techniciansSeeAll: !!req.body?.techniciansSeeAll };
+    const b = req.body || {};
+    const o = { ...getSetting(db, 'options', {}) };
+    if ('techniciansSeeAll' in b) o.techniciansSeeAll = !!b.techniciansSeeAll;
+    if ('require2fa' in b) o.require2fa = ['aucun', 'responsables', 'tous'].includes(b.require2fa) ? b.require2fa : 'aucun';
+    if ('remindersEnabled' in b) o.remindersEnabled = !!b.remindersEnabled;
+    if ('reminderToTechnicians' in b) o.reminderToTechnicians = !!b.reminderToTechnicians;
+    if ('reminderDays' in b) o.reminderDays = Math.max(7, Math.min(180, Math.round(Number(b.reminderDays) || 60)));
+    if ('reminderRecipients' in b) o.reminderRecipients = String(b.reminderRecipients || '').slice(0, 1000);
+    audit(db, req.user.id, 'options.update', null, o);
     setSetting(db, 'options', o, req.user.id);
     res.json(o);
   });
@@ -579,6 +618,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     res.json(db.prepare(`SELECT a.*, u.full_name FROM audit a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 300`).all());
   });
 
+  features.registerAdmin(admin);
   api.use('/admin', admin);
 
   app.use('/api', api);
@@ -606,7 +646,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     res.status(500).json({ error: 'Erreur interne du serveur.' });
   });
 
-  return { app, db, setupToken };
+  return { app, db, setupToken, jobs: features.jobs };
 }
 
 function addMonths(iso, n) {

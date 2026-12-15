@@ -25,11 +25,11 @@ export function passwordProblem(pw) {
   return null;
 }
 
-export function createSession(db, userId) {
+export function createSession(db, userId, method = 'password') {
   const token = crypto.randomBytes(32).toString('base64url');
   const csrf = crypto.randomBytes(24).toString('base64url');
   const expires = new Date(Date.now() + SESSION_DAYS * 86400000).toISOString();
-  db.prepare('INSERT INTO sessions(token, user_id, csrf, expires_at, last_seen) VALUES (?, ?, ?, ?, ?)').run(hashToken(token), userId, csrf, expires, new Date().toISOString());
+  db.prepare('INSERT INTO sessions(token, user_id, csrf, expires_at, last_seen, method) VALUES (?, ?, ?, ?, ?, ?)').run(hashToken(token), userId, csrf, expires, new Date().toISOString(), method);
   db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(new Date().toISOString());
   return { token, csrf, expires };
 }
@@ -55,7 +55,7 @@ export function sessionMiddleware(db) {
     req.user = null;
     if (token) {
       const h = hashToken(token);
-      const row = db.prepare(`SELECT s.csrf, s.expires_at, s.last_seen, u.* FROM sessions s JOIN users u ON u.id = s.user_id
+      const row = db.prepare(`SELECT s.csrf, s.expires_at, s.last_seen, s.method session_method, u.* FROM sessions s JOIN users u ON u.id = s.user_id
         WHERE s.token = ?`).get(h);
       const now = Date.now();
       const idle = row && row.last_seen && now - Date.parse(row.last_seen) > IDLE_HOURS * 3600000;
@@ -133,7 +133,7 @@ export function publicUser(u) {
   if (!u) return null;
   return {
     id: u.id, username: u.username, fullName: u.full_name, code: u.code, title: u.title, phone: u.phone, email: u.email,
-    role: u.role, active: !!u.active, mustChangePassword: !!u.must_change_password, hasSignature: !!u.signature,
+    role: u.role, active: !!u.active, mustChangePassword: !!u.must_change_password, hasSignature: !!u.signature, totpEnabled: !!u.totp_enabled, ssoLinked: !!u.sso_subject,
     lastLogin: u.last_login, createdAt: u.created_at,
   };
 }

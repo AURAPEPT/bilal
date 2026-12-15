@@ -2,9 +2,18 @@
 import { get } from '../api.js';
 import { esc, icon, fmtDate, sanctionBadge, statusBadge, TYPE_LABELS } from '../util.js';
 import { state } from '../main.js';
+import { outbox } from '../offline.js';
 
 export default async function dashboard(main) {
-  const d = await get('/dashboard');
+  let d;
+  try { d = await get('/dashboard'); } catch (e) {
+    if (e.status !== 0) throw e;
+    main.innerHTML = `<div class="page-head"><div><h1>Hors ligne</h1><div class="sub muted">Le serveur Report-dresser n'est pas joignable.</div></div></div>
+      ${localDrafts()}
+      <div class="card"><p>Vous pouvez tout de même <b>saisir un nouveau rapport</b> : il sera enregistré sur cet appareil puis envoyé automatiquement au retour du réseau. La validation, l'historique et la recherche nécessitent une connexion.</p>
+      <a class="btn primary" href="/rapports/nouveau">${icon('plus')}Nouveau rapport</a></div>`;
+    return;
+  }
   const u = state.user;
   const hour = new Date().getHours();
   const max = Math.max(1, ...d.months.map((m) => m.n));
@@ -20,6 +29,8 @@ export default async function dashboard(main) {
     <div><h1>${hour < 18 ? 'Bonjour' : 'Bonsoir'} ${esc(u.fullName.split(' ')[0])}</h1>
     <div class="sub muted">${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div></div>
   </div>
+  ${localDrafts()}
+  ${(d.certificates || []).map((c) => { const n = Math.round((Date.parse(c.valid_until) - Date.now()) / 86400000); return `<div class="banner ${n < 0 ? 'error' : 'warn'}">${icon('award')}<span>Certificat d'étalonnage ${esc(c.label)} <b class="mono">${esc(c.instrument)}</b> : ${n < 0 ? 'expiré depuis le' : `expire dans ${n} jour(s), le`} ${esc(fmtDate(c.valid_until))}.</span>${state.user.role === 'admin' ? '<a class="btn small" href="/admin/etalons">Gérer</a>' : ''}</div>`; }).join('')}
   ${daysLeft !== null && daysLeft < 45 ? `<div class="banner ${daysLeft < 0 ? 'error' : 'warn'}">${icon('alert')}<span>${daysLeft < 0 ? 'La validité des moyens de mesure est dépassée' : `La validité des moyens de mesure expire dans ${daysLeft} jour(s)`} (fin le ${esc(fmtDate(validity))}). Prévenir le gestionnaire des moyens.</span></div>` : ''}
   <div class="stats">
     <div class="stat"><span class="stat-ico">${icon('file')}</span><div><b>${d.thisMonth.n}</b><span>rapports validés ce mois</span></div></div>
@@ -67,4 +78,13 @@ function due(iso) {
   const today = new Date().toISOString().slice(0, 10);
   const cls = iso < today ? 'pill-ko' : 'pill-warn';
   return `<span class="pill ${cls}">${esc(fmtDate(iso))}</span>`;
+}
+
+function localDrafts() {
+  const list = outbox();
+  if (!list.length) return '';
+  return `<section class="card local-drafts"><div class="card-head"><h3>${icon('upload')}Brouillons enregistrés sur cet appareil (${list.length})</h3></div>
+    <p class="muted small">Saisis sans réseau : ils seront envoyés automatiquement au serveur dès que la connexion revient.</p>
+    <ul class="recent">${list.map((x) => `<li><a href="/rapports/nouveau?local=${encodeURIComponent(x.key)}"><span class="strong">${esc(x.label)}</span>
+      <span class="muted">${x.reportId ? 'Modification du rapport #' + x.reportId : 'Nouveau rapport'}</span><span class="right"><small class="muted">${esc(new Date(x.savedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }))}</small></span></a></li>`).join('')}</ul></section>`;
 }

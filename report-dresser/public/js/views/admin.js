@@ -1,13 +1,17 @@
 // Administration : utilisateurs, paramètres & étalons, listes, modèle Excel, journal
-import { get, post, put, api } from '../api.js';
-import { $, $$, esc, icon, toast, modal, fmtDate, fmtDateTime, ROLE_LABELS, download } from '../util.js';
+import { get, post, put, del, api } from '../api.js';
+import { $, $$, esc, icon, toast, modal, confirmBox, fmtDate, fmtDateTime, ROLE_LABELS, download } from '../util.js';
 import { state, loadConfig, navigate } from '../main.js';
 
 const TABS = [
   ['utilisateurs', 'users', 'Utilisateurs'],
-  ['parametres', 'settings', 'Paramètres & étalons'],
-  ['listes', 'list', 'Listes déroulantes'],
+  ['parametres', 'settings', 'Paramètres'],
+  ['etalons', 'award', 'Étalons'],
+  ['listes', 'list', 'Listes'],
   ['modele', 'sheet', 'Modèle Excel'],
+  ['securite', 'shield', 'Sécurité'],
+  ['messagerie', 'bell', 'Mails & rappels'],
+  ['sauvegardes', 'hdd', 'Sauvegardes'],
   ['journal', 'history', "Journal d'activité"],
 ];
 
@@ -15,10 +19,10 @@ export default async function admin(main, params) {
   const tab = TABS.some(([t]) => t === params[0]) ? params[0] : 'utilisateurs';
   main.innerHTML = `
   <div class="page-head"><div><h1>Administration</h1></div></div>
-  <div class="tabs">${TABS.map(([t, ic, l]) => `<a href="/admin/${t}" role="tab" aria-selected="${t === tab}">${icon(ic)}${l}</a>`).join('')}</div>
+  <div class="tabs wrap">${TABS.map(([t, ic, l]) => `<a href="/admin/${t}" role="tab" aria-selected="${t === tab}">${icon(ic)}${l}</a>`).join('')}</div>
   <div id="admin-body"></div>`;
   const body = $('#admin-body', main);
-  await ({ utilisateurs: users, parametres: settings, listes: lists, modele: template, journal })[tab](body);
+  await ({ utilisateurs: users, parametres: settings, etalons: certificates, listes: lists, modele: template, securite: security, messagerie: mail, sauvegardes: backups, journal })[tab](body);
 }
 
 // ---------------- utilisateurs ----------------
@@ -28,9 +32,10 @@ async function users(body) {
   body.innerHTML = `
   <div class="card">
     <div class="card-head"><h3>Comptes (${list.length})</h3><button class="btn primary" id="add">${icon('plus')}Nouvel utilisateur</button></div>
-    <div class="table-wrap"><table class="table"><thead><tr><th>Nom</th><th>Identifiant</th><th>Nom imprimé</th><th>Rôle</th><th>Signature</th><th>Dernière connexion</th><th>État</th><th></th></tr></thead><tbody>
+    <div class="table-wrap"><table class="table"><thead><tr><th>Nom</th><th>Identifiant</th><th>Nom imprimé</th><th>Rôle</th><th>Signature</th><th>2FA</th><th>Dernière connexion</th><th>État</th><th></th></tr></thead><tbody>
     ${list.map((u) => `<tr class="${u.active ? '' : 'inactive'}"><td><b>${esc(u.fullName)}</b><br><small class="muted">${esc(u.title || '')}</small></td><td class="mono">${esc(u.username)}</td><td class="mono">${esc(u.code)}</td>
       <td><span class="tag role-${u.role}">${esc(ROLE_LABELS[u.role])}</span></td><td>${u.hasSignature ? icon('check', 'txt-ok') : '<span class="muted">—</span>'}</td>
+      <td>${u.totpEnabled ? '<span class="pill pill-valid">Active</span>' : '<span class="muted">—</span>'}${u.ssoLinked ? ' <span class="tag">Microsoft</span>' : ''}</td>
       <td class="small">${esc(fmtDateTime(u.lastLogin))}</td><td>${u.active ? '<span class="pill pill-valid">Actif</span>' : '<span class="pill pill-cancel">Désactivé</span>'}</td>
       <td class="r"><button class="btn small" data-edit="${u.id}">${icon('edit')}Modifier</button></td></tr>`).join('')}
     </tbody></table></div>
@@ -64,7 +69,12 @@ function userForm(u, done) {
       <label class="field w-md"><span class="lbl">E-mail</span><input name="email" type="email" value="${esc(u?.email || '')}"></label>
       <label class="field w-md"><span class="lbl">${isNew ? 'Mot de passe provisoire<i class="req">*</i>' : 'Réinitialiser le mot de passe'}</span><input name="password" value="${isNew ? genPw() : ''}" autocomplete="off" class="mono" placeholder="${isNew ? '' : 'laisser vide pour ne pas changer'}"><small class="help">L'utilisateur devra le changer à sa première connexion.</small></label>
       ${isNew ? '' : `<label class="check full"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}><span>Compte actif</span></label>`}
+      ${!isNew && u.totpEnabled ? `<div class="full banner info">${icon('shield')}<span>Double authentification active. Si l'utilisateur a perdu son téléphone et ses codes de secours : <button type="button" class="btn small" id="reset2fa">Réinitialiser la 2FA</button></span></div>` : ''}
     </form>`,
+    onOpen: (w) => w.querySelector('#reset2fa')?.addEventListener('click', async () => {
+      if (!(await confirmBox('Réinitialiser la double authentification', `${u.fullName} devra la configurer à nouveau. Ses sessions ouvertes sont fermées.`, 'Réinitialiser', 'danger'))) return;
+      try { await post(`/admin/users/${u.id}/reset-2fa`); toast('Double authentification réinitialisée', 'success'); w.querySelector('#reset2fa').closest('.banner').remove(); } catch (e) { toast(e.message, 'error'); }
+    }),
     wide: true,
     actions: [{ label: 'Annuler', value: false }, {
       label: isNew ? 'Créer le compte' : 'Enregistrer', kind: 'primary',
@@ -215,7 +225,11 @@ const ACTIONS = {
   'signature.update': 'Signature modifiée', 'report.create': 'Rapport créé', 'report.update': 'Rapport modifié', 'report.delete': 'Brouillon supprimé',
   'report.validate': 'Rapport validé', 'report.newVersion': 'Nouvelle version', 'report.cancel': 'Rapport annulé', 'report.excel': 'Export Excel',
   'export.base': 'Export de la base', 'user.create': 'Utilisateur créé', 'user.update': 'Utilisateur modifié', 'refs.update': 'Paramètres modifiés',
-  'lists.update': 'Liste modifiée', 'template.import': 'Modèle importé',
+  'lists.update': 'Liste modifiée', 'template.import': 'Modèle importé', 'login.sso': 'Connexion Microsoft', '2fa.enable': '2FA activée', '2fa.disable': '2FA désactivée',
+  '2fa.reset': '2FA réinitialisée', '2fa.recovery': 'Code de secours utilisé', 'user.create.sso': 'Compte créé (Microsoft)', 'attachment.add': 'Pièce jointe ajoutée',
+  'attachment.delete': 'Pièce jointe supprimée', 'report.pdf': 'PDF généré', 'report.email': 'Rapport envoyé par mail', 'certificate.add': 'Certificat ajouté',
+  'certificate.delete': 'Certificat supprimé', 'reminders.run': 'Rappels envoyés', 'reminders.sent': 'Rappels automatiques', 'backup.run': 'Sauvegarde manuelle',
+  'backup.download': 'Sauvegarde téléchargée', 'backup.fail': 'ÉCHEC de sauvegarde', 'options.update': 'Options modifiées',
 };
 async function journal(body) {
   const rows = await get('/admin/audit');
@@ -225,3 +239,194 @@ async function journal(body) {
   </tbody></table></div></div>`;
 }
 export { fmtDate };
+
+// ---------------- étalons & certificats ----------------
+const KINDS = { mano: 'Manomètre', baro: 'Baromètre', temp: 'Thermomètre', autre: 'Autre' };
+async function certificates(body) {
+  const list = await get('/certificates');
+  const t = new Date().toISOString().slice(0, 10);
+  const in45 = new Date(Date.now() + 45 * 86400000).toISOString().slice(0, 10);
+  const st = (c) => (!c.current ? '<span class="pill pill-cancel">Remplacé</span>' : c.valid_until < t ? '<span class="pill pill-ko">Expiré</span>'
+    : c.valid_until <= in45 ? '<span class="pill pill-warn">Expire bientôt</span>' : '<span class="pill pill-valid">Valide</span>');
+  const refs = state.config.refs || {};
+  body.innerHTML = `
+  <div class="card">
+    <div class="card-head"><h3>${icon('award')}Certificats d'étalonnage (${list.length})</h3><button class="btn primary" id="add-cert">${icon('plus')}Nouveau certificat</button></div>
+    <p class="muted small">Historique des certificats des étalons. Une alerte apparaît sur le tableau de bord et dans les rappels par mail 45 jours avant l'échéance.
+    Étalons utilisés actuellement dans les rapports : manomètre <b class="mono">${esc(refs.mano?.ref || '—')}</b>, baromètre <b class="mono">${esc(refs.baro?.ref || '—')}</b>, thermomètre <b class="mono">${esc(refs.temp?.ref || '—')}</b>.</p>
+    ${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Type</th><th>Étalon</th><th>N° certificat</th><th>Laboratoire</th><th>Étalonné le</th><th>Échéance</th><th>État</th><th>Fichier</th><th></th></tr></thead><tbody>
+    ${list.map((c) => `<tr class="${c.current ? '' : 'inactive'}"><td>${esc(KINDS[c.kind])}</td><td class="mono">${esc(c.instrument)}</td><td class="mono">${esc(c.number || '')}</td><td>${esc(c.lab || '')}</td>
+      <td>${esc(fmtDate(c.calibrated_on))}</td><td><b>${esc(fmtDate(c.valid_until))}</b></td><td>${st(c)}</td>
+      <td>${c.file_name ? `<a href="/api/certificates/${c.id}/file">${icon('download')}${esc(c.file_name)}</a>` : `<label class="btn small">${icon('upload')}Joindre<input type="file" accept="application/pdf,image/*" hidden data-file="${c.id}"></label>`}</td>
+      <td class="r"><button class="icon-btn danger" data-del="${c.id}" aria-label="Supprimer">${icon('trash')}</button></td></tr>`).join('')}
+    </tbody></table></div>` : `<p class="muted">Aucun certificat enregistré.</p>`}
+  </div>`;
+  $('#add-cert', body).onclick = () => modal({
+    title: 'Nouveau certificat d\'étalonnage', wide: true,
+    body: `<form class="field-grid" id="cf">
+      <label class="field w-sm"><span class="lbl">Type<i class="req">*</i></span><select name="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+      <label class="field w-md"><span class="lbl">Étalon (référence / n° de série)<i class="req">*</i></span><input name="instrument" required></label>
+      <label class="field w-sm"><span class="lbl">N° de certificat</span><input name="number"></label>
+      <label class="field w-md"><span class="lbl">Laboratoire</span><input name="lab"></label>
+      <label class="field w-sm"><span class="lbl">Date d'étalonnage<i class="req">*</i></span><input name="calibrated_on" type="date" required></label>
+      <label class="field w-sm"><span class="lbl">Échéance<i class="req">*</i></span><input name="valid_until" type="date" required></label>
+      <label class="field full"><span class="lbl">Notes</span><textarea name="notes" rows="2"></textarea></label>
+      <label class="field full"><span class="lbl">Certificat (PDF ou image, 10 Mo max.)</span><input type="file" name="file" accept="application/pdf,image/*"></label>
+      <label class="check full"><input type="checkbox" name="updateRefs"><span>Utiliser cet étalon dans les nouveaux rapports (met à jour la référence et la date d'étalonnage dans les Paramètres ; la table de correction reste à saisir dans Paramètres)</span></label>
+    </form>`,
+    actions: [{ label: 'Annuler', value: false }, {
+      label: 'Enregistrer', kind: 'primary',
+      onClick: async (w) => {
+        const f = w.querySelector('#cf');
+        const d = Object.fromEntries(new FormData(f));
+        const file = f.file.files[0];
+        delete d.file;
+        d.updateRefs = f.updateRefs.checked;
+        const r = await post('/admin/certificates', d);
+        if (file) await api(`/admin/certificates/${r.id}/file`, { method: 'PUT', body: file, headers: { 'X-File-Name': encodeURIComponent(file.name) } });
+        if (d.updateRefs) await loadConfig();
+        toast('Certificat enregistré', 'success');
+        return true;
+      },
+    }],
+  }).then((ok) => ok && certificates(body));
+  body.addEventListener('change', async (e) => {
+    const inp = e.target.closest('[data-file]');
+    if (!inp?.files[0]) return;
+    try { await api(`/admin/certificates/${inp.dataset.file}/file`, { method: 'PUT', body: inp.files[0], headers: { 'X-File-Name': encodeURIComponent(inp.files[0].name) } }); certificates(body); }
+    catch (err) { toast(err.message, 'error'); }
+  });
+  body.onclick = async (e) => {
+    const b = e.target.closest('[data-del]');
+    if (!b) return;
+    if (!(await confirmBox('Supprimer le certificat', 'Le certificat et son fichier seront supprimés de l\'historique.', 'Supprimer', 'danger'))) return;
+    await del(`/admin/certificates/${b.dataset.del}`);
+    certificates(body);
+  };
+}
+
+// ---------------- sécurité ----------------
+async function security(body) {
+  const cfg = await loadConfig();
+  const o = cfg.options;
+  const setup = await get('/setup');
+  const usersList = await get('/admin/users');
+  const active = usersList.filter((u) => u.active);
+  const with2fa = active.filter((u) => u.totpEnabled).length;
+  body.innerHTML = `
+  <div class="grid-2">
+    <section class="card">
+      <h3>${icon('shield')}Double authentification (2FA)</h3>
+      <p class="muted small">Code à 6 chiffres d'une application d'authentification (Microsoft Authenticator, Google Authenticator, FreeOTP…) demandé après le mot de passe. Les connexions Microsoft ne sont pas concernées : la 2FA est alors gérée par Microsoft.</p>
+      <p><b>${with2fa}</b> / ${active.length} comptes actifs l'ont activée.</p>
+      <fieldset class="radios">
+        ${[['aucun', 'Facultative', 'chacun peut l\'activer dans son profil'], ['responsables', 'Obligatoire pour les responsables et administrateurs', ''], ['tous', 'Obligatoire pour tous', '']].map(([v, l, h]) =>
+          `<label class="check"><input type="radio" name="r2fa" value="${v}" ${(o.require2fa || 'aucun') === v ? 'checked' : ''}><span>${l}${h ? ` <small class="muted">(${h})</small>` : ''}</span></label>`).join('')}
+      </fieldset>
+      <p class="muted small">Quand elle est obligatoire, les comptes concernés doivent la configurer à leur prochaine connexion avant d'accéder à l'application.</p>
+    </section>
+    <section class="card">
+      <h3><svg viewBox="0 0 21 21" width="16" height="16" aria-hidden="true"><path fill="#f25022" d="M1 1h9v9H1z"/><path fill="#7fba00" d="M11 1h9v9h-9z"/><path fill="#00a4ef" d="M1 11h9v9H1z"/><path fill="#ffb900" d="M11 11h9v9h-9z"/></svg>Connexion Microsoft (Entra ID)</h3>
+      ${setup.sso?.enabled ? `<p class="ok-line">${icon('check')}Activée : bouton « ${esc(setup.sso.label)} » sur la page de connexion.</p>
+        <p class="muted small">Un compte Microsoft est associé au compte Report-dresser qui a la <b>même adresse mail</b> (à renseigner dans Utilisateurs). ${usersList.filter((u) => u.ssoLinked).length} compte(s) déjà associé(s).</p>`
+      : `<p class="muted">Non configurée.</p>
+        <p class="small">Pour l'activer, l'administrateur du serveur enregistre une application dans Microsoft Entra ID (URI de redirection : <code>${esc(location.origin)}/api/auth/oidc/callback</code>) puis définit les variables d'environnement <code>OIDC_ISSUER</code>, <code>OIDC_CLIENT_ID</code>, <code>OIDC_CLIENT_SECRET</code> et <code>PUBLIC_URL</code>. Voir le README.</p>`}
+    </section>
+  </div>`;
+  body.addEventListener('change', async (e) => {
+    if (e.target.name !== 'r2fa') return;
+    try { await put('/admin/options', { require2fa: e.target.value }); await loadConfig(); toast('Règle enregistrée', 'success'); } catch (err) { toast(err.message, 'error'); }
+  });
+}
+
+// ---------------- mails & rappels ----------------
+async function mail(body) {
+  const cfg = await loadConfig();
+  const o = cfg.options;
+  const m = await get('/admin/mail');
+  body.innerHTML = `
+  <div class="grid-2">
+    <section class="card">
+      <h3>${icon('bell')}Envoi de mails</h3>
+      ${m.enabled ? `<p class="ok-line">${icon('check')}Configuré${m.from ? ` (expéditeur : <span class="mono">${esc(m.from)}</span>)` : ''}.</p>` : `<p class="muted">Non configuré : définissez <code>SMTP_URL</code> (et <code>MAIL_FROM</code>) sur le serveur. Voir le README.</p>`}
+      ${m.pdf ? '' : `<p class="small txt-ko">Génération PDF indisponible sur ce serveur (Chromium introuvable) : l'envoi des rapports par mail est désactivé.</p>`}
+      ${m.enabled ? `<div class="row"><input id="test-to" placeholder="adresse de test" value="${esc(state.user.email || '')}"><button class="btn" id="test-mail">Envoyer un mail de test</button></div>` : ''}
+    </section>
+    <section class="card">
+      <h3>${icon('calendar')}Rappels d'échéances</h3>
+      <form id="rem" class="stack">
+        <label class="check"><input type="checkbox" name="remindersEnabled" ${o.remindersEnabled ? 'checked' : ''}><span>Envoyer chaque matin un récapitulatif des nouvelles échéances (VPE DCVG, VP compteur, certificats d'étalonnage, validité des moyens)</span></label>
+        <label class="field"><span class="lbl">Prévenir combien de jours avant</span><input name="reminderDays" type="number" min="7" max="180" value="${esc(o.reminderDays || 60)}"></label>
+        <label class="field"><span class="lbl">Destinataires supplémentaires</span><input name="reminderRecipients" value="${esc(o.reminderRecipients || '')}" placeholder="planning@exemple.fr"><small class="help">Les responsables et administrateurs ayant une adresse mail les reçoivent toujours.</small></label>
+        <label class="check"><input type="checkbox" name="reminderToTechnicians" ${o.reminderToTechnicians !== false ? 'checked' : ''}><span>Envoyer aussi à chaque technicien les échéances de ses appareils</span></label>
+        <div class="row"><button class="btn primary">${icon('save')}Enregistrer</button><button type="button" class="btn" id="run-rem" ${m.enabled ? '' : 'disabled'}>Envoyer maintenant</button></div>
+        <p class="muted small">Chaque échéance n'est signalée qu'une fois.</p>
+      </form>
+    </section>
+    <section class="card span2">
+      <h3>Échéances qui seront signalées au prochain envoi (${m.due.length})</h3>
+      ${m.due.length ? `<div class="table-wrap"><table class="table compact"><thead><tr><th>Type</th><th>Appareil</th><th>Client / site</th><th>Échéance</th></tr></thead><tbody>
+        ${m.due.map((i) => `<tr><td>${esc(i.type)}</td><td class="mono">${esc(i.serial)}<br><small class="muted">${esc(i.label)}</small></td><td>${esc(i.client)}<br><small class="muted">${esc(i.site)}</small></td><td>${esc(fmtDate(i.due))}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="muted small">Aucune nouvelle échéance.</p>'}
+    </section>
+    <section class="card span2 no-pad">
+      <div class="card-head pad"><h3>Historique des envois</h3></div>
+      ${m.history.length ? `<div class="table-wrap"><table class="table compact"><thead><tr><th>Date</th><th>Type</th><th>Destinataires</th><th>Objet</th><th>État</th><th>Par</th></tr></thead><tbody>
+        ${m.history.map((h) => `<tr><td class="nowrap small">${esc(fmtDateTime(h.sent_at))}</td><td>${esc(h.kind)}</td><td class="small">${esc(h.recipients)}</td><td class="small">${h.report_id ? `<a href="/rapports/${h.report_id}">${esc(h.subject)}</a>` : esc(h.subject)}</td>
+        <td>${h.status === 'envoye' ? '<span class="pill pill-valid">Envoyé</span>' : `<span class="pill pill-ko" title="${esc(h.error || '')}">Échec</span>`}</td><td class="small">${esc(h.sender || 'automatique')}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="muted small pad">Aucun envoi.</p>'}
+    </section>
+  </div>`;
+  $('#test-mail', body)?.addEventListener('click', async () => {
+    try { await post('/admin/mail/test', { to: $('#test-to', body).value }); toast('Mail de test envoyé', 'success'); mail(body); } catch (e) { toast(e.message, 'error', 7000); }
+  });
+  $('#rem', body).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      await put('/admin/options', { remindersEnabled: f.remindersEnabled.checked, reminderDays: f.reminderDays.value, reminderRecipients: f.reminderRecipients.value, reminderToTechnicians: f.reminderToTechnicians.checked });
+      await loadConfig(); toast('Rappels enregistrés', 'success');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+  $('#run-rem', body).onclick = async () => {
+    try {
+      const r = await post('/admin/reminders/run');
+      toast(r.skipped ? `Rien envoyé : ${r.skipped}` : r.items ? `${r.sent} mail(s) envoyé(s) pour ${r.items} échéance(s)` : 'Aucune nouvelle échéance', r.sent ? 'success' : 'info', 6000);
+      mail(body);
+    } catch (e) { toast(e.message, 'error'); }
+  };
+}
+
+// ---------------- sauvegardes ----------------
+async function backups(body) {
+  const b = await get('/admin/backups');
+  const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.round(n / 1024) + ' Ko');
+  body.innerHTML = `
+  <div class="card">
+    <div class="card-head"><h3>${icon('hdd')}Sauvegardes (${b.backups.length})</h3><button class="btn primary" id="run-bk">${icon('save')}Sauvegarder maintenant</button></div>
+    <p class="muted small">Sauvegarde automatique chaque nuit (${b.hour} h) de la base, du classeur modèle et des logos, avec un <b>test de restauration</b> (ouverture de la copie, contrôle d'intégrité, comparaison du nombre de rapports, comptes, pièces jointes…). Les ${b.keep} dernières sont conservées.
+    Pour se protéger d'une panne de disque, faites pointer <code>BACKUP_DIR</code> vers un autre disque ou un partage réseau, ou téléchargez régulièrement une sauvegarde. Restauration : <code>npm run restore</code> (serveur arrêté, voir README).</p>
+    ${b.backups.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Sauvegarde</th><th>Origine</th><th>Taille</th><th>Contenu</th><th>Test de restauration</th><th></th></tr></thead><tbody>
+    ${b.backups.map((x) => `<tr><td class="mono">${esc(x.name)}</td><td>${esc(x.reason || '')}</td><td>${esc(fmtSize(x.size || 0))}</td>
+      <td class="small">${x.counts ? `${x.counts.reports} rapports · ${x.counts.users} comptes · ${x.counts.attachments} pièces · ${x.counts.certificates} certificats` : ''}</td>
+      <td>${x.restoreTest === 'ok' ? '<span class="pill pill-valid">Réussi</span>' : `<span class="pill pill-ko" title="${esc(x.detail || '')}">Échec</span>`}</td>
+      <td class="r"><button class="btn small" data-dl="${esc(x.name)}">${icon('download')}Télécharger</button></td></tr>`).join('')}
+    </tbody></table></div>` : '<p class="muted">Aucune sauvegarde pour l\'instant.</p>'}
+  </div>`;
+  $('#run-bk', body).onclick = async (e) => {
+    e.target.disabled = true;
+    try {
+      const m = await post('/admin/backups');
+      toast(m.restoreTest === 'ok' ? 'Sauvegarde effectuée, test de restauration réussi' : 'Sauvegarde effectuée mais le test de restauration a ÉCHOUÉ', m.restoreTest === 'ok' ? 'success' : 'error', 6000);
+      backups(body);
+    } catch (err) { e.target.disabled = false; toast(err.message, 'error'); }
+  };
+  body.onclick = async (e) => {
+    const x = e.target.closest('[data-dl]');
+    if (!x) return;
+    x.disabled = true;
+    try { const res = await api(`/admin/backups/${encodeURIComponent(x.dataset.dl)}`, { raw: true }); download(await res.blob(), `report-dresser-${x.dataset.dl}.zip`); }
+    catch (err) { toast(err.message, 'error'); }
+    x.disabled = false;
+  };
+}

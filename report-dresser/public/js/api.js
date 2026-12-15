@@ -14,7 +14,9 @@ export async function api(path, { method = 'GET', body, raw = false, headers = {
   if (method !== 'GET' && csrf) opts.headers['X-CSRF-Token'] = csrf;
   if (body instanceof Blob || body instanceof ArrayBuffer) { opts.body = body; opts.headers['Content-Type'] = 'application/octet-stream'; }
   else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
-  const res = await fetch('/api' + path, opts);
+  let res;
+  try { res = await fetch('/api' + path, opts); }
+  catch { throw new ApiError('Pas de connexion au serveur (hors ligne).', 0, { offline: true }); }
   if (raw && res.ok) return res;
   let data = null;
   const ct = res.headers.get('Content-Type') || '';

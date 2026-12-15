@@ -4,6 +4,7 @@ import { $, $$, esc, icon, toast, modal, confirmBox, fmtDate, fmtDateTime, fmtPc
 import { state, navigate, can } from '../main.js';
 import { CHECK_LABELS, CHECK_MESSAGES, SECTIONS, PRESSURE_READINGS, TEMP_READINGS } from '/shared/schema.js';
 import { DOCS } from '../docs.js';
+import { mountAttachments } from '../attachments.js';
 
 export default async function reportView(main, params, query) {
   const id = +params[0];
@@ -14,6 +15,19 @@ export default async function reportView(main, params, query) {
   const hasFor022 = (r.extra?.for022?.anomalies || []).length || r.extra?.for022?.autre;
   const hasFor119 = !!r.extra?.for119?.cause;
   const docs = DOCS.filter((d) => (d.id !== 'for022' || hasFor022) && (d.id !== 'for119' || hasFor119) && (d.id !== 'grt' || isPtz || r.extra?.grt?.agence));
+  // rendu pour le PDF serveur : uniquement les documents demandés, sans interface
+  if (query.get('print')) {
+    const want = query.get('print').split(',');
+    const list = docs.filter((d) => want.includes(d.id));
+    main.innerHTML = (list.length ? list : docs.slice(0, 1)).map((d) => `<div class="paper-wrap">${d.render(r, ctx)}</div>`).join('');
+    const pages = $$('.a4', main);
+    pages.forEach(fitPage);
+    await Promise.all($$('img', main).map((img) => (img.complete ? null : new Promise((ok) => { img.onload = img.onerror = ok; }))));
+    await document.fonts?.ready;
+    pages.forEach((pg) => { const f = pg.__fit; if (f) f(); });
+    window.__printReady = true;
+    return;
+  }
   let current = query.get('doc') && docs.some((d) => d.id === query.get('doc')) ? query.get('doc') : 'synthese';
   const conf = S.C113 === 'RECONNU CONFORME';
   const errN = typeof S.C111 === 'number' ? S.C111 : null;
@@ -36,6 +50,7 @@ export default async function reportView(main, params, query) {
   ${r.status === 'annule' ? `<div class="banner warn">${icon('alert')}<span>Ce rapport a été annulé par un responsable.</span></div>` : ''}
   <div class="tabs" role="tablist">
     <button role="tab" data-doc="synthese">${icon('dashboard')}Synthèse</button>
+    <button role="tab" data-doc="pieces">${icon('upload')}Photos & pièces</button>
     ${docs.map((d) => `<button role="tab" data-doc="${d.id}">${icon(d.id === 'incert' ? 'activity' : 'file')}${esc(d.label)}${d.code && d.code !== 'Incert' ? ` <small>${esc(d.code)}</small>` : ''}</button>`).join('')}
   </div>
   <div id="doc-area"></div>`;
@@ -44,10 +59,13 @@ export default async function reportView(main, params, query) {
   const acts = [];
   if (r.canEdit) acts.push(`<a class="btn" href="/rapports/${r.id}/modifier">${icon('edit')}Modifier</a>`);
   if (r.canValidate) acts.push(`<button class="btn primary" data-act="validate">${icon('check')}Valider</button>`);
-  acts.push(`<button class="btn" data-act="print">${icon('printer')}Imprimer / PDF</button>`);
+  const caps = state.config.capabilities || {};
+  acts.push(`<button class="btn" data-act="print">${icon('printer')}Imprimer</button>`);
+  if (caps.pdf) acts.push(`<button class="btn" data-act="pdf">${icon('download')}PDF</button>`);
   acts.push(`<button class="btn ${r.status === 'valide' ? 'primary' : ''}" data-act="excel">${icon('sheet')}Excel (.xlsm)</button>`);
   const more = [];
   if (r.status === 'valide' && !r.superseded_by_id) more.push(`<button data-act="newversion">${icon('layers')}Nouvelle version (annule et remplace)</button>`);
+  if (r.status === 'valide' && caps.mail && caps.pdf) more.push(`<button data-act="mail">${icon('bell')}Envoyer par mail…</button>`);
   more.push(`<a href="/rapports/nouveau?from=${r.id}">${icon('copy')}Nouveau rapport pour cet appareil</a>`);
   if (r.dcvg_serial) more.push(`<a href="/appareils/dcvg/${encodeURIComponent(r.dcvg_serial)}">${icon('cpu')}Fiche appareil DCVG</a>`);
   if (r.status === 'brouillon' && r.canEdit) more.push(`<button data-act="delete" class="danger">${icon('trash')}Supprimer le brouillon</button>`);
@@ -66,6 +84,16 @@ export default async function reportView(main, params, query) {
       if (act === 'print') {
         if (current === 'synthese') selectDoc('rapport');
         setTimeout(() => window.print(), 60);
+      } else if (act === 'pdf') {
+        b.disabled = true;
+        const sel = current === 'synthese' || current === 'pieces' ? 'rapport' : current;
+        toast('Préparation du PDF…', 'info', 2500);
+        const res = await api(`/reports/${r.id}/pdf?docs=${encodeURIComponent(sel)}`, { raw: true });
+        const m = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') || '');
+        download(await res.blob(), m ? decodeURIComponent(m[1]) : `rapport-${r.id}.pdf`);
+        b.disabled = false;
+      } else if (act === 'mail') {
+        await mailDialog();
       } else if (act === 'excel') {
         b.disabled = true;
         const res = await api(`/reports/${r.id}/excel`, { raw: true });
@@ -107,6 +135,11 @@ export default async function reportView(main, params, query) {
     $$('.tabs [data-doc]', main).forEach((t) => t.setAttribute('aria-selected', String(t.dataset.doc === docId)));
     const area = $('#doc-area', main);
     if (docId === 'synthese') { area.innerHTML = synthese(); return; }
+    if (docId === 'pieces') {
+      area.innerHTML = '<section class="card" id="att"></section>';
+      mountAttachments($('#att', area), r.id, { editable: r.canEdit || (can('responsable') && r.status !== 'annule') });
+      return;
+    }
     const d = docs.find((x) => x.id === docId);
     area.innerHTML = `<div class="paper-wrap">${d.render(r, ctx)}</div>`;
     fitPage($('.a4', area));
@@ -191,6 +224,37 @@ export default async function reportView(main, params, query) {
     </div>`;
   }
   selectDoc(current);
+
+  // ----- envoi par mail -----
+  async function mailDialog() {
+    const d = await get(`/reports/${r.id}/email-defaults`);
+    const avail = docs.filter((x) => x.id !== 'incert');
+    await modal({
+      title: 'Envoyer le rapport par mail',
+      wide: true,
+      body: `<div class="stack">
+        <label class="field full"><span class="lbl">Destinataires</span><input id="m-to" value="${esc(d.to.join(', '))}" placeholder="adresse@client.fr, autre@client.fr"><small class="help">Séparez les adresses par une virgule. Elles seront proposées automatiquement pour ce client la prochaine fois.</small></label>
+        <fieldset class="docs-pick"><legend class="lbl">Documents joints (un seul PDF)</legend>${avail.map((x) => `<label class="check"><input type="checkbox" value="${x.id}" ${x.id === 'rapport' || (x.id === 'constat' && r.inputs.C3) ? 'checked' : ''}><span>${esc(x.label)}</span></label>`).join('')}</fieldset>
+        <label class="field full"><span class="lbl">Message (facultatif)</span><textarea id="m-msg" rows="4" placeholder="Bonjour, veuillez trouver ci-joint…"></textarea></label>
+        ${d.history.length ? `<div class="small muted">Déjà envoyé : ${d.history.map((h) => `${esc(fmtDateTime(h.sent_at))} → ${esc(h.recipients)} ${h.status === 'envoye' ? '' : '<b class="txt-ko">(échec)</b>'}`).join('<br>')}</div>` : ''}
+      </div>`,
+      actions: [{ label: 'Annuler', value: null }, {
+        label: 'Envoyer', kind: 'primary',
+        onClick: async (w) => {
+          const to = w.querySelector('#m-to').value;
+          const sel = [...w.querySelectorAll('.docs-pick input:checked')].map((c) => c.value);
+          if (!sel.length) { toast('Choisissez au moins un document.', 'error'); return false; }
+          const x = await post(`/reports/${r.id}/email`, { to, docs: sel, message: w.querySelector('#m-msg').value });
+          toast(`Rapport envoyé à ${x.to.join(', ')}`, 'success', 5000);
+          return true;
+        },
+      }],
+    });
+  }
+  if (query.get('send') === '1' && r.status === 'valide' && caps.mail && caps.pdf) {
+    history.replaceState({}, '', `/rapports/${r.id}`);
+    mailDialog().catch((e) => toast(e.message, 'error'));
+  }
 }
 // Comme la feuille Excel (« ajuster à une page ») : on réduit le contenu
 // si le document dépasse la hauteur d'une page A4.
@@ -210,6 +274,7 @@ function fitPage(page) {
     }
   };
   fit();
+  page.__fit = fit;
   for (const img of page.querySelectorAll('img')) if (!img.complete) img.addEventListener('load', fit, { once: true });
 }
 // rendu exporté pour d'autres vues éventuelles

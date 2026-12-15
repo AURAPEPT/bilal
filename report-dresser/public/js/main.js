@@ -1,8 +1,9 @@
 // Report-dresser — routeur et mise en page
 import { api, get, post, setCsrf, setUnauthorizedHandler } from './api.js';
 import { $, esc, icon, toast, debounce, sanctionBadge, fmtDate, ROLE_LABELS } from './util.js';
+import { outbox, syncOutbox, cacheSession, cachedSession, clearCache } from './offline.js';
 
-export const state = { user: null, config: null };
+export const state = { user: null, config: null, offline: false };
 const RANK = { technicien: 1, responsable: 2, admin: 3 };
 export const can = (role) => state.user && RANK[state.user.role] >= RANK[role];
 
@@ -38,17 +39,67 @@ let leaveGuard = null;
 export const setLeaveGuard = (fn) => { leaveGuard = fn; };
 window.addEventListener('beforeunload', (e) => { if (leaveGuard && leaveGuard()) { e.preventDefault(); e.returnValue = ''; } });
 
-export async function loadConfig() { state.config = await get('/config'); return state.config; }
+export async function loadConfig() {
+  state.config = await get('/config');
+  cacheSession(state.user, state.config);
+  return state.config;
+}
+
+// mode impression (PDF généré par le serveur) : ?print=rapport,constat
+const PRINT = new URLSearchParams(location.search).get('print');
 
 async function boot() {
   setUnauthorizedHandler(() => { if (state.user) { state.user = null; toast('Session expirée, reconnectez-vous.', 'error'); navigate('/login', { replace: true }); } });
   try {
     const me = await get('/me');
     if (me.user) { state.user = me.user; setCsrf(me.csrf); await loadConfig(); }
-    else if (me.needsSetup && location.pathname !== '/installation') history.replaceState({}, '', '/installation');
-  } catch { /* hors-ligne */ }
+    else { clearCache(); if (me.needsSetup && location.pathname !== '/installation') history.replaceState({}, '', '/installation'); }
+  } catch {
+    // pas de réseau : on reprend la dernière session connue (consultation et brouillons hors ligne)
+    const c = cachedSession();
+    if (c) { state.user = c.user; state.config = c.config; setOffline(true); }
+  }
+  if (!PRINT && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   render();
 }
+
+function setOffline(v) {
+  state.offline = v;
+  document.body.classList.toggle('is-offline', v);
+  updateBadges();
+}
+export function updateBadges() {
+  const n = outbox().length;
+  const el = $('#net-status');
+  if (!el) return;
+  el.hidden = !state.offline && !n;
+  el.className = 'net-status ' + (state.offline ? 'off' : 'pending');
+  el.innerHTML = state.offline ? `${icon('alert')}<span>Hors ligne${n ? ` · ${n} brouillon(s) en attente` : ''}</span>`
+    : `${icon('upload')}<span>${n} brouillon(s) à synchroniser</span><button class="btn small" id="sync-now">Synchroniser</button>`;
+  $('#sync-now')?.addEventListener('click', () => trySync(true));
+}
+// remise en ligne : on renvoie les brouillons enregistrés hors ligne
+export async function trySync(verbose = false) {
+  if (!state.user || !outbox().length) { updateBadges(); return; }
+  try {
+    const me = await get('/me');
+    if (!me.user) { updateBadges(); return; }
+    setCsrf(me.csrf);
+    if (state.offline) { state.user = me.user; setOffline(false); }
+    const r = await syncOutbox();
+    if (r.ok) toast(`${r.ok} brouillon(s) synchronisé(s)`, 'success');
+    if (r.failed.length) toast(`Synchronisation impossible : ${r.failed[0]}`, 'error', 7000);
+    else if (verbose && !r.ok) toast('Rien à synchroniser', 'info');
+  } catch { if (verbose) toast('Toujours hors ligne', 'error'); }
+  updateBadges();
+}
+window.addEventListener('online', async () => {
+  if (state.offline) {
+    try { const me = await get('/me'); if (me.user) { state.user = me.user; setCsrf(me.csrf); setOffline(false); await loadConfig(); toast('Connexion rétablie', 'success'); } } catch { return; }
+  }
+  trySync();
+});
+window.addEventListener('offline', () => { if (state.user) setOffline(true); });
 
 let renderId = 0;
 export async function render() {
@@ -57,15 +108,21 @@ export async function render() {
   const app = $('#app');
   if (leaveGuard) leaveGuard = null;
   if (path === '/installation') { const m = await import('./views/setup.js'); return m.default(app); }
+  if (PRINT && state.user && /^\/rapports\/\d+$/.test(path)) {
+    app.innerHTML = '<main id="main" class="print-mode"></main>';
+    const m = await import('./views/report.js');
+    return m.default($('#main'), path.match(/(\d+)$/).slice(1), new URLSearchParams(location.search));
+  }
   if (!state.user) {
     if (path !== '/login') history.replaceState({}, '', '/login?next=' + encodeURIComponent(path + location.search));
     const m = await import('./views/login.js');
     return m.default(app);
   }
   if (path === '/login') { history.replaceState({}, '', '/'); return render(); }
-  if (state.user.mustChangePassword && path !== '/profil') {
+  if ((state.user.mustChangePassword || state.user.needs2fa) && path !== '/profil') {
     history.replaceState({}, '', '/profil');
-    toast('Choisissez votre mot de passe personnel pour accéder à Report-dresser.', 'info');
+    toast(state.user.mustChangePassword ? 'Choisissez votre mot de passe personnel pour accéder à Report-dresser.'
+      : 'La double authentification est obligatoire pour votre compte : activez-la pour continuer.', 'info', 6000);
     return render();
   }
   const route = routes.find(([re]) => re.test(path));
@@ -113,6 +170,7 @@ function shell(app, path) {
           </div>
           <a class="btn primary new-btn" href="/rapports/nouveau">${icon('plus')}<span>Nouveau rapport</span></a>
         </header>
+        <div id="net-status" class="net-status" role="status" hidden></div>
         <main id="main" tabindex="-1"></main>
       </div>
     </div>`;
@@ -128,9 +186,13 @@ function shell(app, path) {
     </div>
     ${can('admin') ? `<div class="nav-label">Administration</div><div class="nav-group">
       ${navItem('/admin/utilisateurs', 'users', 'Utilisateurs', path)}
-      ${navItem('/admin/parametres', 'settings', 'Paramètres & étalons', path)}
+      ${navItem('/admin/parametres', 'settings', 'Paramètres', path)}
+      ${navItem('/admin/etalons', 'award', 'Étalons & certificats', path)}
       ${navItem('/admin/listes', 'list', 'Listes déroulantes', path)}
       ${navItem('/admin/modele', 'sheet', 'Modèle Excel', path)}
+      ${navItem('/admin/securite', 'shield', 'Sécurité', path)}
+      ${navItem('/admin/messagerie', 'bell', 'Mails & rappels', path)}
+      ${navItem('/admin/sauvegardes', 'hdd', 'Sauvegardes', path)}
       ${navItem('/admin/journal', 'history', "Journal d'activité", path)}
     </div>` : ''}`;
   $('#sidebar-foot').innerHTML = `
@@ -139,7 +201,14 @@ function shell(app, path) {
       <span class="me-text"><b>${esc(u.fullName)}</b><small>${esc(ROLE_LABELS[u.role])}</small></span>
     </a>
     <button class="icon-btn" id="logout" title="Se déconnecter" aria-label="Se déconnecter">${icon('logout')}</button>`;
-  $('#logout').onclick = async () => { await post('/logout'); state.user = null; navigate('/login'); };
+  $('#logout').onclick = async () => {
+    const n = outbox().length;
+    if (n && !window.confirm(`${n} brouillon(s) enregistré(s) hors ligne ne sont pas encore synchronisés et seront perdus si vous vous déconnectez. Se déconnecter quand même ?`)) return;
+    try { await post('/logout'); } catch { /* hors ligne */ }
+    clearCache({ outbox: true });
+    state.user = null; navigate('/login');
+  };
+  updateBadges();
   $('#sidebar').classList.remove('open');
   if (!state.config?.refs && can('admin') && !path.startsWith('/admin')) {
     if (!$('#setup-banner')) {
@@ -186,10 +255,12 @@ function setupSearch() {
 export async function afterLogin(user, csrf) {
   state.user = user;
   setCsrf(csrf);
+  setOffline(false);
   await loadConfig();
+  trySync();
   const next = new URLSearchParams(location.search).get('next');
-  if (user.mustChangePassword) return navigate('/profil', { replace: true });
-  navigate(next && next.startsWith('/') && !next.startsWith('//') ? next : '/', { replace: true });
+  if (user.mustChangePassword || user.needs2fa) return navigate('/profil', { replace: true });
+  navigate(next && /^\/(?![\/\\])[^\\\s]*$/.test(next) ? next : '/', { replace: true });
 }
 
 export { api };

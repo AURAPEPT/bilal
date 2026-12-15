@@ -16,6 +16,13 @@ légère (parc d'appareils, échéances).
 | Cycle de vie | Brouillon → validé (figé, signé, date d'émission) → nouvelle version « annule et remplace » ; annulation motivée par un responsable. Numéro de document unique parmi les rapports validés. |
 | GMAO | Fiche par appareil (DCVG ou compteur) : identification, historique, courbe d'erreur ± incertitude, prochaine VPE (+12 mois) et prochaine VP compteur, alertes à 60 jours. Recherche par n° de série, client, site ou n° de rapport. |
 | Comptes | Rôles **technicien**, **responsable**, **administrateur** ; mot de passe provisoire à changer à la première connexion ; signature dessinée ou importée ; journal d'activité. |
+| Connexion | Double authentification (codes à 6 chiffres d'une application type Microsoft Authenticator, codes de secours), facultative ou imposée ; connexion avec les comptes Microsoft de l'entreprise (Entra ID). |
+| Photos | Photos et PDF joints au rapport (plaque, plombs, installation…) : prise de vue directe sur téléphone, réduction automatique avant envoi, galerie dans le rapport. |
+| PDF & mail | PDF généré par le serveur (une page A4 par document) et envoi au client depuis le rapport ou à la validation ; adresses mémorisées par client ; historique des envois. |
+| Rappels | Mail quotidien des nouvelles échéances (VPE DCVG, VP compteur, certificats d'étalonnage, validité des moyens) aux responsables et aux techniciens concernés. |
+| Étalons | Historique des certificats d'étalonnage avec fichier joint, alerte 45 jours avant l'échéance, mise à jour des références utilisées dans les rapports. |
+| Hors ligne | L'interface reste utilisable sans réseau : un nouveau rapport saisi sur le terrain est gardé sur l'appareil puis envoyé automatiquement au retour de la connexion. |
+| Sauvegardes | Sauvegarde automatique chaque nuit avec **test de restauration**, rotation, téléchargement, restauration en une commande. |
 
 ## Installation
 
@@ -41,7 +48,46 @@ Variables d'environnement :
 | `HOST` | `0.0.0.0` | Adresse d'écoute |
 | `DATA_DIR` | `./data` | Dossier des données : base `report-dresser.db`, `template.xlsm`, logos |
 | `SESSION_IDLE_HOURS` | `12` | Déconnexion automatique après ce nombre d'heures sans activité (session de 7 jours au plus) |
+| `PUBLIC_URL` | — | Adresse publique du site (ex. `https://report.dresser.fr`) : liens des mails, connexion Microsoft |
+| `APP_SECRET_KEY` | fichier `DATA_DIR/secret.key` | Clé qui chiffre les secrets de double authentification en base (générée automatiquement sinon) |
+| `SMTP_URL` | — | Serveur d'envoi, ex. `smtp://utilisateur:motdepasse@smtp.office365.com:587` (sans lui : pas de mails) |
+| `MAIL_FROM` | — | Expéditeur, ex. `Report-dresser <rapports@dresser.fr>` |
+| `REMINDER_HOUR` | `7` | Heure d'envoi des rappels d'échéances (à activer dans Administration › Mails & rappels) |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | — | Connexion Microsoft (voir ci-dessous) |
+| `OIDC_LABEL` | `Se connecter avec Microsoft` | Texte du bouton |
+| `OIDC_AUTO_CREATE` | — | `technicien` : crée automatiquement un compte technicien à la première connexion Microsoft (sinon l'adresse doit déjà exister) |
+| `BACKUP_DIR` | `DATA_DIR/backups` | Dossier des sauvegardes — idéalement un autre disque ou un partage réseau |
+| `BACKUP_KEEP` | `14` | Nombre de sauvegardes conservées |
+| `BACKUP_HOUR` | `2` | Heure de la sauvegarde automatique (`BACKUP_DISABLED=1` pour la couper) |
+| `CHROMIUM_PATH` | détection automatique | Navigateur Chromium utilisé pour fabriquer les PDF (déjà inclus dans l'image Docker) |
+| `INTERNAL_URL` | `http://127.0.0.1:PORT` | Adresse à laquelle le serveur se joint lui-même pour fabriquer les PDF |
 
+### Connexion Microsoft (Entra ID)
+
+1. Portail Azure › **Microsoft Entra ID › Inscriptions d'applications › Nouvelle inscription** :
+   type « Web », URI de redirection `https://<votre-site>/api/auth/oidc/callback`.
+2. Dans **Certificats et secrets**, créez un secret client.
+3. Définissez `OIDC_ISSUER=https://login.microsoftonline.com/<ID du tenant>/v2.0`, `OIDC_CLIENT_ID`,
+   `OIDC_CLIENT_SECRET` et `PUBLIC_URL`, puis redémarrez.
+4. Renseignez l'adresse mail Microsoft de chaque utilisateur dans **Administration › Utilisateurs** :
+   à la première connexion, le compte Microsoft est associé au compte Report-dresser qui a cette adresse.
+
+Le protocole est OpenID Connect standard (code + PKCE, signature du jeton vérifiée) : un autre
+fournisseur (Google Workspace, Okta…) fonctionne de la même façon.
+
+### Sauvegarde et restauration
+
+Chaque nuit, la base, le classeur modèle, les logos et la clé `secret.key` sont copiés dans `BACKUP_DIR`,
+puis la copie est **rouverte et contrôlée** (intégrité SQLite, mêmes nombres de rapports, comptes,
+pièces jointes, certificats). Le résultat est visible dans **Administration › Sauvegardes** et un échec
+est inscrit au journal. Une sauvegarde contient toutes les données : stockez-la en lieu sûr.
+
+Restauration (serveur arrêté) :
+
+```bash
+npm run restore                       # liste les sauvegardes
+npm run restore -- 2026-12-15_020000  # restaure ; l'ancienne base est conservée à côté (.avant-restauration-…)
+```
 ### Docker
 
 ```bash
@@ -54,7 +100,7 @@ docker logs report-dresser   # code d'installation
 
 - Placez l'application derrière un reverse-proxy HTTPS (nginx, Caddy, IIS…) : le cookie de session
   est marqué `Secure` dès que la requête arrive en HTTPS.
-- Sauvegardez régulièrement le dossier `DATA_DIR` (base SQLite + classeur modèle).
+- Faites pointer `BACKUP_DIR` vers un autre disque, ou copiez régulièrement les sauvegardes ailleurs.
 - Le dossier `data/` et les fichiers `.xlsm` sont exclus du dépôt Git : **ne les commitez jamais**,
   ils contiennent des données de l'entreprise et des clients.
 
@@ -69,6 +115,12 @@ docker logs report-dresser   # code d'installation
   sur l'API.
 - Droits vérifiés sur le serveur pour chaque rapport ; rapports validés non modifiables.
 - Import du classeur réservé aux administrateurs, avec contrôle de la taille décompressée.
+- Double authentification TOTP (RFC 6238) avec anti-rejeu ; secrets chiffrés en base (AES-256-GCM),
+  codes de secours conservés hachés ; 5 essais au plus par connexion.
+- Pièces jointes : type vérifié sur le contenu du fichier (JPEG, PNG, WebP, PDF), 10 Mo maximum,
+  servies avec `nosniff` et une CSP `sandbox`.
+- Mode hors ligne : seules l'interface et la dernière configuration sont gardées sur l'appareil ;
+  les brouillons non envoyés y restent jusqu'à leur synchronisation et sont effacés à la déconnexion.
 
 ## Tests
 
@@ -80,6 +132,10 @@ REPORT_DRESSER_TEMPLATE=/chemin/vers/Logiciel_VP_VPe_Dcvg_Version_16_SM.xlsm npm
   enregistrées dans le classeur** (feuilles Saisie et Incert, et un rapport de la feuille Données).
 - `test/app.test.js` déroule l'API : installation, droits, création, validation, doublon de numéro,
   export Excel, nouvelle version, GMAO, visibilité entre techniciens, annulation, export de la base.
+- `test/features.test.js` : double authentification (vecteurs RFC 6238, codes de secours, politique),
+  connexion Microsoft contre un fournisseur OIDC simulé (jeton signé, émetteur falsifié, état rejoué),
+  pièces jointes, certificats, rappels, PDF (si Chromium est présent), envoi par mail (transport
+  simulé), sauvegarde, rotation et restauration.
 
 Sans le classeur, seules les étapes qui n'en ont pas besoin sont exécutées.
 

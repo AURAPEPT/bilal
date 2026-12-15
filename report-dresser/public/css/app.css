@@ -551,3 +551,46 @@ output.computed.err { background: var(--ko-bg); border-color: #f1b7b7; color: va
   .grid-synth { display: none; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ---- connexion : 2FA et Microsoft ---- */
+.or { display: flex; align-items: center; gap: 10px; color: var(--ink-3); font-size: 12.5px; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.sso-btn { display: flex; align-items: center; justify-content: center; gap: 10px; background: #fff; border: 1px solid var(--line-2); color: var(--ink); font-weight: 600; }
+.sso-btn:hover { background: var(--blue-50); text-decoration: none; }
+.otp { font-size: 20px; letter-spacing: .25em; text-align: center; }
+.tfa-setup { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.tfa-setup .qr { border: 1px solid var(--line); border-radius: 8px; padding: 6px; background: #fff; }
+.tfa-setup ol { flex: 1; min-width: 240px; margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.tfa-setup .row { margin-left: 18px; }
+.codes { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 12px 0; }
+.codes span { background: var(--blue-50); border: 1px dashed var(--line-2); border-radius: 6px; padding: 8px; text-align: center; font-size: 15px; }
+.radios { border: 0; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
+.docs-pick { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px 18px; }
+
+/* ---- hors ligne ---- */
+.net-status { display: flex; align-items: center; gap: 10px; padding: 8px 20px; font-size: 13px; font-weight: 600; }
+.net-status.off { background: #334155; color: #fff; }
+.net-status.pending { background: var(--warn-bg); color: var(--warn); }
+.net-status .btn { margin-left: auto; }
+.local-drafts { border-left: 4px solid var(--warn); margin-bottom: 16px; }
+
+/* ---- photos et pièces jointes ---- */
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-top: 8px; }
+.gallery figure { margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; display: flex; flex-direction: column; }
+.gallery img { width: 100%; height: 140px; object-fit: cover; display: block; background: var(--blue-50); }
+.gallery figcaption { padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; position: relative; font-size: 13px; }
+.gallery figcaption .icon-btn { position: absolute; right: 4px; bottom: 2px; }
+.gallery .cap { width: 100%; border: 1px solid transparent; border-radius: 6px; padding: 3px 6px; font: inherit; }
+.gallery .cap:hover, .gallery .cap:focus { border-color: var(--line-2); }
+.file-list { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.file-list li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+.file-list li small { margin-left: auto; }
+.icon-btn.danger { color: var(--ko); }
+tr.inactive td { opacity: .55; }
+.pad { padding: 14px 18px 0; }
+
+/* ---- rendu PDF serveur ---- */
+.print-mode { padding: 0; }
+.print-mode .paper-wrap { padding: 0; background: none; }
+@media print { .paper-wrap:last-child .a4 { page-break-after: auto; } }
+.tabs.wrap { flex-wrap: wrap; overflow: visible; } .tabs.wrap > * { padding: 9px 11px; }
