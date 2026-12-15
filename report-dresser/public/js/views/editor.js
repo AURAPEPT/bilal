@@ -54,6 +54,7 @@ export default async function editor(main, params, query) {
     if (from) {
       try {
         const p = await get(`/reports/${from}/prefill`);
+        if (clientList.length && !clientList.some((c) => c.name === p.inputs.C3)) delete p.inputs.C3;
         Object.assign(inputs, p.inputs);
         inputs.C7 = new Date().toISOString().slice(0, 10);
         toast(`Données reprises depuis ${p.from.doc_number || 'le rapport #' + p.from.id}`, 'success');
@@ -436,6 +437,8 @@ export default async function editor(main, params, query) {
 
   async function applyPrefill(fromId) {
     const p = await get(`/reports/${fromId}/prefill`);
+    // le client reste dans la liste fermée (un ancien rapport peut porter un autre nom)
+    if (clientList.length && !clientList.some((c) => c.name === p.inputs.C3)) delete p.inputs.C3;
     for (const [k, v] of Object.entries(p.inputs)) {
       inputs[k] = v;
       const el = $(`[name="${k}"]`, form);
