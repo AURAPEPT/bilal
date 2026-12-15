@@ -465,6 +465,13 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
       if (r.dcvg_serial) c.equipment.add(r.dcvg_serial);
       if (r.detenteur) c.detenteurs.add(r.detenteur);
     }
+    // annuaire importé par un administrateur : clients sans rapport et adresses manquantes
+    for (const d of getSetting(db, 'clientDirectory', [])) {
+      const key = d.name.trim().toUpperCase();
+      const c = map.get(key);
+      if (c) { if (!c.address) c.address = d.address; if (!c.departement) c.departement = d.departement; continue; }
+      map.set(key, { name: d.name, address: d.address, departement: d.departement, reports: 0, sites: new Set(), equipment: new Set(), detenteurs: new Set(), lastDate: null, directory: true });
+    }
     const q = String(req.query.q || '').toLowerCase();
     const out = [...map.values()].map((c) => ({ ...c, sites: [...c.sites], equipment: [...c.equipment], detenteurs: [...c.detenteurs] }))
       .filter((c) => !q || [c.name, c.address, ...c.sites, ...c.equipment, ...c.detenteurs].some((x) => String(x).toLowerCase().includes(q)));
@@ -552,6 +559,25 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     if (active === false) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
     audit(db, req.user.id, 'user.update', null, { id: u.id, role, active, passwordReset: !!password });
     res.json({ ok: true });
+  });
+
+  // annuaire des clients (copier-coller depuis Excel)
+  admin.get('/client-directory', (req, res) => res.json({ rows: getSetting(db, 'clientDirectory', []) }));
+  admin.put('/client-directory', (req, res) => {
+    const rows = req.body?.rows;
+    if (!Array.isArray(rows) || rows.length > 5000) return fail(res, 400, 'Liste invalide (5000 clients au maximum).');
+    const clean = (v, n) => String(v ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, n);
+    const out = new Map(req.body.mode === 'merge' ? getSetting(db, 'clientDirectory', []).map((d) => [d.name.toUpperCase(), d]) : []);
+    for (const r of rows) {
+      const name = clean(r?.name, 200);
+      if (!name) continue;
+      const dep = clean(r.departement, 10).toUpperCase().replace(/^(\d)$/, '0$1');
+      out.set(name.toUpperCase(), { name, address: clean(r.address, 300), departement: /^(0[1-9]|[1-8]\d|9[0-5]|2A|2B|97[1-6])$/.test(dep) ? dep : '' });
+    }
+    const list = [...out.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    setSetting(db, 'clientDirectory', list, req.user.id);
+    audit(db, req.user.id, 'clients.import', null, { count: list.length, mode: req.body.mode === 'merge' ? 'merge' : 'replace' });
+    res.json({ count: list.length });
   });
 
   admin.put('/refs', (req, res) => {

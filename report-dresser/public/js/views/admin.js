@@ -229,7 +229,7 @@ const ACTIONS = {
   '2fa.reset': '2FA réinitialisée', '2fa.recovery': 'Code de secours utilisé', 'user.create.sso': 'Compte créé (Microsoft)', 'attachment.add': 'Pièce jointe ajoutée',
   'attachment.delete': 'Pièce jointe supprimée', 'report.pdf': 'PDF généré', 'report.email': 'Rapport envoyé par mail', 'certificate.add': 'Certificat ajouté',
   'certificate.delete': 'Certificat supprimé', 'reminders.run': 'Rappels envoyés', 'reminders.sent': 'Rappels automatiques', 'backup.run': 'Sauvegarde manuelle',
-  'backup.download': 'Sauvegarde téléchargée', 'backup.fail': 'ÉCHEC de sauvegarde', 'options.update': 'Options modifiées',
+  'backup.download': 'Sauvegarde téléchargée', 'clients.import': 'Annuaire clients importé', 'backup.fail': 'ÉCHEC de sauvegarde', 'options.update': 'Options modifiées',
 };
 async function journal(body) {
   const rows = await get('/admin/audit');

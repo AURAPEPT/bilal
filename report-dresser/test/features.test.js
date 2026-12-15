@@ -209,6 +209,22 @@ test('Sécurité et services : 2FA, Microsoft, pièces jointes, étalons, sauveg
   assert.match(bad.headers.get('location'), /sso_error=/);
   assert.match((await s3.get('/api/auth/oidc/callback?code=x&state=invalide')).headers.get('location'), /sso_error=/);
 
+  // ---------- annuaire des clients ----------
+  await admin.refresh();
+  const dir = await admin.put('/api/admin/client-directory', { rows: [
+    { name: 'GRDF TOULOUSE', address: '12 avenue de Lyon', departement: '31' },
+    { name: 'grdf toulouse', address: 'doublon', departement: '31' },
+    { name: 'ENGIE NANCY', address: '1 rue X', departement: '999x' },
+    { name: '  ' },
+  ] });
+  assert.equal(dir.data.count, 2, 'doublons et lignes vides écartés');
+  assert.equal((await s1.put('/api/admin/client-directory', { rows: [] })).status, 403, 'réservé aux admins');
+  const cl = (await s1.get('/api/clients')).data.rows;
+  assert.equal(cl.find((c) => c.name === 'ENGIE NANCY').departement, '', 'département invalide ignoré');
+  assert.equal(cl.find((c) => c.name.toUpperCase() === 'GRDF TOULOUSE').reports, 0);
+  await admin.put('/api/admin/client-directory', { rows: [{ name: 'SOREGIES', address: 'Poitiers', departement: '86' }], mode: 'merge' });
+  assert.equal((await admin.get('/api/admin/client-directory')).data.rows.length, 3);
+
   // ---------- étalons ----------
   await admin.refresh();
   const soon = new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
