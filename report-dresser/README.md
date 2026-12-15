@@ -42,6 +42,41 @@ quota gratuit d'un compte personnel est de 120 h de calcul par mois, consommées
 la machine de base à 2 cœurs. L'envoi de mails et la connexion Microsoft ne sont pas configurés dans
 ce mode de test.
 
+## Version test en ligne (GitHub Pages, sans serveur)
+
+Lien : **https://aurapept.github.io/bilal/report-dresser/**
+
+Une version de démonstration qui s'ouvre dans un navigateur récent, sans installation (testée avec
+Chromium, le moteur de Chrome et Edge ; Firefox et Safari récents devraient convenir mais n'ont pas été testés).
+Le code du serveur (`server/`) y tourne **dans la page** : base SQLite en WebAssembly (sql.js),
+fichiers et session enregistrés dans le navigateur (IndexedDB). Les calculs et l'export Excel sont
+donc ceux de la vraie application (sur un rapport de contrôle, le fichier Excel exporté est identique
+à celui du serveur).
+
+Pour tester : créez le compte administrateur (pas de code d'installation), puis importez le classeur
+dans **Administration › Modèle Excel**. Le bandeau « Données de test » permet d'exporter ses données
+(.zip), de les réimporter (par exemple sur un autre ordinateur) ou de tout effacer.
+
+Limites de cette version :
+- les données restent **dans le navigateur de chaque testeur** : rien n'est partagé entre testeurs
+  ni sauvegardé ailleurs (vider les données du site les efface) ;
+- les comptes et mots de passe ne protègent rien (tout est dans le navigateur) : utilisez des mots de
+  passe de test ;
+- pas d'envoi de mail, de rappels, de PDF serveur (utilisez **Imprimer** › Enregistrer en PDF), de
+  double authentification, de connexion Microsoft ni de sauvegardes serveur ;
+- le classeur importé par un testeur reste sur son ordinateur ; il n'est jamais publié.
+
+Fabriquer et publier la version test :
+
+```bash
+npm ci
+npm run build:static              # -> dist-static/ (aucune donnée, aucun classeur)
+```
+
+puis copier le contenu de `dist-static/` dans le dossier `report-dresser/` de la branche publiée par
+GitHub Pages (`aurapept`). Les fichiers du dossier `static/` remplacent, pour le navigateur, les
+modules Node utilisés par le serveur (express, node:sqlite, node:fs, node:crypto).
+
 ## Installation
 
 Prérequis : **Node.js 22.13 ou plus récent** (la base utilise le module intégré `node:sqlite`, aucune
@@ -163,6 +198,8 @@ Sans le classeur, seules les étapes qui n'en ont pas besoin sont exécutées.
 server/    API Express, authentification, base SQLite, import/export du classeur (.xlsm)
 shared/    schéma des champs (cellules de « Saisie » / colonnes de « Données ») et moteur de calcul
 public/    interface (JavaScript natif, sans framework ni étape de build)
+static/    équivalents navigateur des modules Node pour la version test (GitHub Pages)
+scripts/   restauration d'une sauvegarde, fabrication de la version test
 test/      tests node:test
 ```
 

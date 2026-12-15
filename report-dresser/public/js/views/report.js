@@ -1,5 +1,6 @@
 // Consultation d'un rapport : synthèse, documents imprimables, export Excel
 import { get, post, del, api } from '../api.js';
+import { pagePath, pageQuery, setPageUrl } from '../env.js';
 import { $, $$, esc, icon, toast, modal, confirmBox, fmtDate, fmtDateTime, fmtPct, fmtNum, sanctionBadge, statusBadge, TYPE_LABELS, download } from '../util.js';
 import { state, navigate, can } from '../main.js';
 import { CHECK_LABELS, CHECK_MESSAGES, SECTIONS, PRESSURE_READINGS, TEMP_READINGS } from '/shared/schema.js';
@@ -143,9 +144,9 @@ export default async function reportView(main, params, query) {
     const d = docs.find((x) => x.id === docId);
     area.innerHTML = `<div class="paper-wrap">${d.render(r, ctx)}</div>`;
     fitPage($('.a4', area));
-    const u = new URL(location.href);
-    u.searchParams.set('doc', docId);
-    history.replaceState({}, '', u.pathname + u.search);
+    const q = pageQuery();
+    q.set('doc', docId);
+    setPageUrl(`${pagePath()}?${q}`, { replace: true });
   }
   $('.tabs', main).addEventListener('click', (e) => { const t = e.target.closest('[data-doc]'); if (t) selectDoc(t.dataset.doc); });
 
@@ -252,7 +253,7 @@ export default async function reportView(main, params, query) {
     });
   }
   if (query.get('send') === '1' && r.status === 'valide' && caps.mail && caps.pdf) {
-    history.replaceState({}, '', `/rapports/${r.id}`);
+    setPageUrl(`/rapports/${r.id}`, { replace: true });
     mailDialog().catch((e) => toast(e.message, 'error'));
   }
 }

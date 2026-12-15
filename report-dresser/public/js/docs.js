@@ -2,11 +2,12 @@
 // Chaque champ reprend la cellule correspondante des feuilles Rapport,
 // Constat, Fiche Grdf, FOR SCE 022, FOR SCE 119 et Fiches GRT du classeur.
 import { esc, fmtNum, fmtPct, fmtDate } from './util.js';
+import { fileSrc } from './env.js';
 import { FIELD, ANOMALIES_022, typeTitle } from '/shared/schema.js';
 import { parseNumber, serialToDate } from '/shared/calc.js';
 
 // Logo du modèle importé, sinon logo Dresser fourni avec l'application
-const logoImg = (ctx) => `<img src="${ctx.logo ? '/assets/logo' : '/img/dresser-logo.png'}" alt="Dresser Utility Solutions">`;
+const logoImg = (ctx) => `<img ${fileSrc(ctx.logo ? '/assets/logo' : '/img/dresser-logo.png')} alt="Dresser Utility Solutions">`;
 
 // Valeur « Données » d'un champ : saisie typée ou valeur calculée figée
 function makeGetter(r) {
@@ -208,7 +209,7 @@ export function rapport(r, ctx) {
         <dl class="d-dl"><dt>Suivant procédure interne :</dt><dd>${t(g('C66'))}</dd><dt>Mise à jour du carnet métrologique :</dt><dd>${t(nz(g('C118')))}</dd></dl>
         <div class="d-resp"><div>Responsable de la vérification :</div><b>${esc(r.technician?.code || '')}</b></div>
         <div class="d-sign-row"><div><small>Signature :</small>${signatureBox(r, ctx)}</div><div><small>N° VIGNETTE</small><b class="d-vign">${t(nz(g('C142')))}</b></div></div>
-        ${ctx.cofrac && r.computed?.code === 'PE' && r.status === 'valide' ? '<img class="d-cofrac" src="/assets/cofrac" alt="COFRAC">' : ''}
+        ${ctx.cofrac && r.computed?.code === 'PE' && r.status === 'valide' ? `<img class="d-cofrac" ${fileSrc('/assets/cofrac')} alt="COFRAC">` : ''}
       </div>
     </div>
     <dl class="d-dl wide d-foot-fields"><dt>Motif si refus :</dt><dd>${t(nz(g('C114')))}</dd><dt>Observations :</dt><dd class="pre">${t(nz(g('C141')))}</dd></dl>
@@ -245,7 +246,7 @@ export function constat(r, ctx) {
       <div class="d-res-right">
         <dl class="d-dl"><dt>Suivant procédure interne :</dt><dd>${t(g('C66'))}</dd><dt>Incertitude en % :</dt><dd><b>+/- ${typeof S.C112 === 'number' ? fmtPct(S.C112, 2) : ''}</b></dd><dt>N° Vignette :</dt><dd>${t(nz(g('C142')))}</dd></dl>
         <div><small>Signature :</small>${signatureBox(r, ctx)}</div>
-        ${ctx.cofrac && r.computed?.code === 'PE' && r.status === 'valide' ? '<img class="d-cofrac" src="/assets/cofrac" alt="COFRAC">' : ''}
+        ${ctx.cofrac && r.computed?.code === 'PE' && r.status === 'valide' ? `<img class="d-cofrac" ${fileSrc('/assets/cofrac')} alt="COFRAC">` : ''}
       </div>
     </div>
     <div class="d-legal">

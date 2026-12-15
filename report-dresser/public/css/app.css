@@ -610,3 +610,18 @@ tr.inactive td { opacity: .55; }
 .pick-empty, .pick-more, .pick-hint { padding: 8px 10px; font-size: 12.5px; color: var(--ink-3); }
 .pick-hint { border-top: 1px solid var(--line); margin-top: 4px; }
 @media (pointer: coarse) { .pick-opt { padding: 11px 12px; } }
+
+/* ---------- version test statique (GitHub Pages) ---------- */
+:root { --test-h: 38px; }
+.test-banner { position: sticky; top: 0; z-index: 60; display: flex; align-items: center; gap: 10px; height: var(--test-h); padding: 0 14px;
+  background: #fff3cd; color: #6b4a00; border-bottom: 1px solid #f0d78c; font-size: 13px; }
+.test-banner .tb-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.test-banner .tb-short { display: none; }
+.test-banner .btn { flex: none; }
+.has-test-banner .sidebar { top: var(--test-h); }
+.has-test-banner .topbar { top: var(--test-h); }
+@media (max-width: 700px) {
+  .test-banner .tb-long { display: none; }
+  .test-banner .tb-short { display: inline; }
+}
+@media print { .test-banner { display: none !important; } .has-test-banner .sidebar { top: 0; } }

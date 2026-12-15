@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "test": "node --disable-warning=ExperimentalWarning --test test/excel-parity.test.js test/app.test.js test/features.test.js",
-    "restore": "node --disable-warning=ExperimentalWarning scripts/restore.js"
+    "restore": "node --disable-warning=ExperimentalWarning scripts/restore.js",
+    "build:static": "node scripts/build-static.js"
   },
   "dependencies": {
     "express": "^4.22.3",
@@ -19,5 +20,11 @@
   "engines": {
     "node": ">=22.13"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "@noble/hashes": "^2.5.0",
+    "buffer": "^6.0.3",
+    "esbuild": "^0.28.2",
+    "sql.js": "^1.17.0"
+  }
 }

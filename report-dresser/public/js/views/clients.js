@@ -1,5 +1,6 @@
 // Clients (demandeurs) et sites
 import { get, put } from '../api.js';
+import { setPageUrl } from '../env.js';
 import { $, esc, icon, debounce, fmtDate, modal, toast } from '../util.js';
 import { can } from '../main.js';
 
@@ -31,7 +32,7 @@ export default async function clients(main, params, query) {
       <footer>${c.reports ? `<a class="btn small" href="/rapports?q=${encodeURIComponent(c.name)}">${icon('file')}Rapports</a>` : '<span class="muted small">Importé — aucun rapport</span>'}</footer>
     </article>`).join('') || `<div class="empty">${icon('building')}<p>Aucun client. Ils apparaissent dès qu'un rapport est enregistré${can('admin') ? ', ou importez votre liste' : ''}.</p></div>`;
   }
-  $('#q', main).addEventListener('input', debounce((e) => { q = e.target.value.trim(); history.replaceState({}, '', '/clients' + (q ? '?q=' + encodeURIComponent(q) : '')); load(); }, 250));
+  $('#q', main).addEventListener('input', debounce((e) => { q = e.target.value.trim(); setPageUrl('/clients' + (q ? '?q=' + encodeURIComponent(q) : ''), { replace: true }); load(); }, 250));
   $('#import', main)?.addEventListener('click', () => importDialog().then((ok) => ok && load()));
   await load();
 }

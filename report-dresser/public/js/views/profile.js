@@ -1,5 +1,6 @@
 // Mon profil : coordonnées, mot de passe, signature
 import { get, put, post } from '../api.js';
+import { STATIC } from '../env.js';
 import { $, esc, icon, toast, ROLE_LABELS } from '../util.js';
 import { state, navigate } from '../main.js';
 
@@ -123,6 +124,10 @@ export default async function profile(main) {
 // ---- double authentification ----
 function mountTfa(box, main) {
   const u = state.user;
+  if (STATIC) {
+    box.innerHTML = `<h3>${icon('shield')}Double authentification</h3><p class="muted small">Disponible uniquement sur la version installée sur un serveur (pas dans cette version test).</p>`;
+    return;
+  }
   if (u.sso) {
     box.innerHTML = `<h3>${icon('shield')}Double authentification</h3><p class="muted small">Vous êtes connecté avec votre compte Microsoft : la double authentification est gérée par Microsoft.${u.totpEnabled ? ' Elle reste aussi active pour la connexion par mot de passe.' : ''}</p>`;
     return;

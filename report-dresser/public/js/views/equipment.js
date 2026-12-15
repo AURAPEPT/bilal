@@ -1,5 +1,6 @@
 // Parc d'appareils (GMAO) : DCVG et compteurs, échéances
 import { get } from '../api.js';
+import { setPageUrl } from '../env.js';
 import { $, esc, icon, debounce, fmtDate, sanctionBadge, toast } from '../util.js';
 import { navigate } from '../main.js';
 
@@ -22,7 +23,7 @@ export default async function equipment(main, params, query) {
     const qs = new URLSearchParams({ kind: f.kind });
     if (f.q) qs.set('q', f.q);
     if (f.due) qs.set('due', '1');
-    history.replaceState({}, '', '/appareils?' + qs);
+    setPageUrl('/appareils?' + qs, { replace: true });
     const r = await get('/equipment?' + qs);
     $('#count', main).textContent = `${r.total} appareil${r.total > 1 ? 's' : ''}`;
     const dc = f.kind === 'dcvg';

@@ -1,7 +1,8 @@
 // Report-dresser — routeur et mise en page
-import { api, get, post, setCsrf, setUnauthorizedHandler } from './api.js';
-import { $, esc, icon, toast, debounce, sanctionBadge, fmtDate, ROLE_LABELS } from './util.js';
+import { api, get, post, setCsrf, setUnauthorizedHandler, localServer, localFile } from './api.js';
+import { $, esc, icon, toast, debounce, sanctionBadge, fmtDate, ROLE_LABELS, download, confirmBox, modal } from './util.js';
 import { outbox, syncOutbox, cacheSession, cachedSession, clearCache } from './offline.js';
+import { STATIC, pagePath, pageQuery, pageSearch, setPageUrl } from './env.js';
 
 export const state = { user: null, config: null, offline: false };
 const RANK = { technicien: 1, responsable: 2, admin: 3 };
@@ -22,13 +23,16 @@ const routes = [
 
 export function navigate(path, { replace = false } = {}) {
   if (leaveGuard && leaveGuard() && !window.confirm('Des modifications ne sont pas enregistrées. Quitter quand même ?')) return;
-  if (replace) history.replaceState({}, '', path); else history.pushState({}, '', path);
+  setPageUrl(path, { replace });
   render();
 }
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[href]');
-  if (!a || a.target || a.hasAttribute('download') || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  const href = a.getAttribute('href');
+  if (!a) return;
+  if (STATIC && a.dataset.rdHref) { e.preventDefault(); openLocalFile(a.dataset.rdHref); return; }
+  if (a.target || a.hasAttribute('download') || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  let href = a.getAttribute('href');
+  if (STATIC && href.startsWith('#/')) href = href.slice(1);
   if (!href.startsWith('/') || href.startsWith('/api') || href.startsWith('/assets')) return;
   e.preventDefault();
   navigate(href);
@@ -46,20 +50,22 @@ export async function loadConfig() {
 }
 
 // mode impression (PDF généré par le serveur) : ?print=rapport,constat
-const PRINT = new URLSearchParams(location.search).get('print');
+const PRINT = STATIC ? null : pageQuery().get('print');
 
 async function boot() {
   setUnauthorizedHandler(() => { if (state.user) { state.user = null; toast('Session expirée, reconnectez-vous.', 'error'); navigate('/login', { replace: true }); } });
+  if (STATIC) setupStatic();
   try {
     const me = await get('/me');
     if (me.user) { state.user = me.user; setCsrf(me.csrf); await loadConfig(); }
-    else { clearCache(); if (me.needsSetup && location.pathname !== '/installation') history.replaceState({}, '', '/installation'); }
-  } catch {
+    else { clearCache(); if (me.needsSetup && pagePath() !== '/installation') setPageUrl('/installation', { replace: true }); }
+  } catch (err) {
+    if (STATIC) { staticFailure(err); return; }
     // pas de réseau : on reprend la dernière session connue (consultation et brouillons hors ligne)
     const c = cachedSession();
     if (c) { state.user = c.user; state.config = c.config; setOffline(true); }
   }
-  if (!PRINT && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  if (!PRINT && !STATIC && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   render();
 }
 
@@ -94,33 +100,36 @@ export async function trySync(verbose = false) {
   updateBadges();
 }
 window.addEventListener('online', async () => {
+  if (STATIC) return;
   if (state.offline) {
     try { const me = await get('/me'); if (me.user) { state.user = me.user; setCsrf(me.csrf); setOffline(false); await loadConfig(); toast('Connexion rétablie', 'success'); } } catch { return; }
   }
   trySync();
 });
-window.addEventListener('offline', () => { if (state.user) setOffline(true); });
+window.addEventListener('offline', () => { if (state.user && !STATIC) setOffline(true); });
 
 let renderId = 0;
+let renderedHash = null;
 export async function render() {
   const id = ++renderId;
-  const path = location.pathname.replace(/\/+$/, '') || '/';
+  renderedHash = location.hash;
+  const path = pagePath().replace(/\/+$/, '') || '/';
   const app = $('#app');
   if (leaveGuard) leaveGuard = null;
   if (path === '/installation') { const m = await import('./views/setup.js'); return m.default(app); }
   if (PRINT && state.user && /^\/rapports\/\d+$/.test(path)) {
     app.innerHTML = '<main id="main" class="print-mode"></main>';
     const m = await import('./views/report.js');
-    return m.default($('#main'), path.match(/(\d+)$/).slice(1), new URLSearchParams(location.search));
+    return m.default($('#main'), path.match(/(\d+)$/).slice(1), pageQuery());
   }
   if (!state.user) {
-    if (path !== '/login') history.replaceState({}, '', '/login?next=' + encodeURIComponent(path + location.search));
+    if (path !== '/login') setPageUrl('/login?next=' + encodeURIComponent(path + pageSearch()), { replace: true });
     const m = await import('./views/login.js');
     return m.default(app);
   }
-  if (path === '/login') { history.replaceState({}, '', '/'); return render(); }
+  if (path === '/login') { setPageUrl('/', { replace: true }); return render(); }
   if ((state.user.mustChangePassword || state.user.needs2fa) && path !== '/profil') {
-    history.replaceState({}, '', '/profil');
+    setPageUrl('/profil', { replace: true });
     toast(state.user.mustChangePassword ? 'Choisissez votre mot de passe personnel pour accéder à Report-dresser.'
       : 'La double authentification est obligatoire pour votre compte : activez-la pour continuer.', 'info', 6000);
     return render();
@@ -135,7 +144,7 @@ export async function render() {
     const m = await route[1]();
     if (id !== renderId) return;
     const params = path.match(route[0]).slice(1);
-    await m.default(main, params, new URLSearchParams(location.search));
+    await m.default(main, params, pageQuery());
     if (id === renderId) main.focus({ preventScroll: true });
   } catch (err) {
     console.error(err);
@@ -192,7 +201,7 @@ function shell(app, path) {
       ${navItem('/admin/modele', 'sheet', 'Modèle Excel', path)}
       ${navItem('/admin/securite', 'shield', 'Sécurité', path)}
       ${navItem('/admin/messagerie', 'bell', 'Mails & rappels', path)}
-      ${navItem('/admin/sauvegardes', 'hdd', 'Sauvegardes', path)}
+      ${STATIC ? '' : navItem('/admin/sauvegardes', 'hdd', 'Sauvegardes', path)}
       ${navItem('/admin/journal', 'history', "Journal d'activité", path)}
     </div>` : ''}`;
   $('#sidebar-foot').innerHTML = `
@@ -258,9 +267,100 @@ export async function afterLogin(user, csrf) {
   setOffline(false);
   await loadConfig();
   trySync();
-  const next = new URLSearchParams(location.search).get('next');
+  const next = pageQuery().get('next');
   if (user.mustChangePassword || user.needs2fa) return navigate('/profil', { replace: true });
   navigate(next && /^\/(?![\/\\])[^\\\s]*$/.test(next) ? next : '/', { replace: true });
+}
+
+// =================== version test statique ===================
+// Bandeau permanent, liens « #/… » ouvrables dans un nouvel onglet, fichiers
+// (photos, logos, certificats) lus dans le navigateur.
+function setupStatic() {
+  const bar = document.createElement('div');
+  bar.className = 'test-banner';
+  bar.setAttribute('role', 'note');
+  bar.innerHTML = `${icon('alert')}<span class="tb-text"><b>Version de test</b><span class="tb-long"> — les données restent uniquement dans ce navigateur, rien n'est envoyé sur internet.</span><span class="tb-short"> — données gardées dans ce navigateur</span></span>
+    <button class="btn small" id="test-tools">Données de test</button>`;
+  document.body.prepend(bar);
+  document.body.classList.add('has-test-banner');
+  bar.querySelector('#test-tools').onclick = testTools;
+  const fixLink = (a) => {
+    const h = a.getAttribute('href');
+    if (h.startsWith('/') && !/^\/(api|assets)(\/|$)/.test(h)) a.setAttribute('href', '#' + h);
+  };
+  const fix = (el) => {
+    if (el.matches('a[href^="/"]')) fixLink(el);
+    else if (el.matches('img[data-rd-src]')) loadLocalImage(el);
+    el.querySelectorAll('a[href^="/"]').forEach(fixLink);
+    el.querySelectorAll('img[data-rd-src]').forEach(loadLocalImage);
+  };
+  new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) fix(n); })
+    .observe(document.body, { childList: true, subtree: true });
+  // adresse modifiée à la main (ou lien #/… ouvert) : on affiche la page demandée
+  window.addEventListener('hashchange', () => { if (location.hash !== renderedHash) render(); });
+}
+async function testTools() {
+  const server = await localServer();
+  const choice = await modal({
+    title: 'Données de la version test',
+    body: `<p>Tout ce que vous saisissez (comptes, rapports, photos, classeur importé) est enregistré <b>uniquement dans ce navigateur</b>, sur cet appareil.</p>
+      <ul class="small"><li><b>Exporter</b> : télécharge une copie (fichier .zip) à transmettre ou à réimporter plus tard.</li>
+      <li><b>Importer</b> : remplace les données de ce navigateur par celles d'un export.</li>
+      <li><b>Tout effacer</b> : repart de zéro (création d'un nouveau compte administrateur).</li></ul>`,
+    actions: [
+      { label: 'Fermer', value: null },
+      { label: 'Tout effacer', kind: 'danger', value: 'reset' },
+      { label: 'Importer…', value: 'import' },
+      { label: 'Exporter', kind: 'primary', value: 'export' },
+    ],
+  });
+  try {
+    if (choice === 'export') download(await server.exportAll(), `report-dresser-test-${new Date().toISOString().slice(0, 10)}.zip`);
+    if (choice === 'reset') {
+      if (!(await confirmBox('Tout effacer', 'Comptes, rapports, photos et classeur importé seront supprimés de ce navigateur. Cette action est définitive.', 'Tout effacer', 'danger'))) return;
+      await server.resetAll();
+      location.replace(location.pathname);
+    }
+    if (choice === 'import') {
+      const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.zip,application/zip' });
+      input.onchange = async () => {
+        const f = input.files[0];
+        if (!f) return;
+        if (!(await confirmBox('Importer des données de test', `Les données actuelles de ce navigateur seront remplacées par celles de « ${f.name} ».`, 'Importer', 'danger'))) return;
+        try { await server.importAll(f); location.replace(location.pathname); } catch (err) { toast(err.message, 'error', 7000); }
+      };
+      input.click();
+    }
+  } catch (err) { toast(err.message, 'error', 7000); }
+}
+const blobUrls = new Map();
+async function localBlobUrl(url) {
+  if (!blobUrls.has(url)) blobUrls.set(url, localFile(url).then(async (r) => URL.createObjectURL(await r.blob())).catch((e) => { blobUrls.delete(url); throw e; }));
+  return blobUrls.get(url);
+}
+async function loadLocalImage(img) {
+  const url = img.dataset.rdSrc;
+  img.removeAttribute('data-rd-src');
+  try { img.src = await localBlobUrl(url); } catch { img.alt = img.alt || 'Image indisponible'; }
+}
+async function openLocalFile(url) {
+  try {
+    const res = await localFile(url);
+    const blob = await res.blob();
+    const m = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') || '');
+    const name = m ? decodeURIComponent(m[1]) : (/filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'fichier');
+    if (/download=1/.test(url) || !/^(image\/|application\/pdf)/.test(blob.type)) return download(blob, name);
+    window.open(URL.createObjectURL(blob), '_blank', 'noopener');
+  } catch (err) { toast(err.message, 'error'); }
+}
+function staticFailure(err) {
+  console.error(err);
+  $('#app').innerHTML = `<div class="auth single"><div class="auth-card wide">
+    <img class="auth-logo sm" src="/img/dresser-logo.png" alt="Dresser Utility Solutions">
+    <h2>La version test n'a pas pu démarrer</h2>
+    <p>${esc(err.message || String(err))}</p>
+    <p class="muted">Utilisez un navigateur récent (Chrome, Edge, Firefox ou Safari) et autorisez le stockage des données du site.</p>
+  </div></div>`;
 }
 
 export { api };

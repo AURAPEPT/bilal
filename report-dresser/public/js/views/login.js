@@ -1,4 +1,5 @@
 import { post, get } from '../api.js';
+import { pageQuery } from '../env.js';
 import { esc, icon } from '../util.js';
 import { afterLogin } from '../main.js';
 
@@ -41,7 +42,7 @@ export default function login(app) {
   </div>`;
   const form = app.querySelector('#login-form');
   const mfa = app.querySelector('#mfa-form');
-  const q = new URLSearchParams(location.search);
+  const q = pageQuery();
   if (q.get('sso_error')) { const er = app.querySelector('#login-error'); er.textContent = q.get('sso_error'); er.hidden = false; }
   get('/setup').then((s) => {
     if (!s.sso?.enabled) return;

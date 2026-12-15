@@ -7,3 +7,5 @@ data/
 *.db-wal
 *.db-shm
 .env
+# version test générée (publiée sur la branche GitHub Pages)
+dist-static/

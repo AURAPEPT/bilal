@@ -1,5 +1,6 @@
 // Historique des rapports : recherche et filtres
 import { get, api } from '../api.js';
+import { setPageUrl } from '../env.js';
 import { $, esc, icon, debounce, fmtDate, fmtPct, sanctionBadge, statusBadge, TYPE_LABELS, toast, download } from '../util.js';
 import { can, navigate } from '../main.js';
 
@@ -43,7 +44,7 @@ export default async function reports(main, params, query) {
   async function load(append = false) {
     if (!append) offset = 0;
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
-    history.replaceState({}, '', '/rapports' + (qs.toString() ? '?' + qs : ''));
+    setPageUrl('/rapports' + (qs.toString() ? '?' + qs : ''), { replace: true });
     qs.set('limit', PAGE); qs.set('offset', offset);
     if (!append) tbody.innerHTML = `<tr><td colspan="9"><div class="loader small"><span></span></div></td></tr>`;
     const r = await get('/reports?' + qs);

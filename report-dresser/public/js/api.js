@@ -1,4 +1,6 @@
 // Client HTTP de l'API (cookie de session + jeton CSRF)
+import { STATIC } from './env.js';
+
 let csrf = null;
 export const setCsrf = (t) => { csrf = t; };
 
@@ -15,8 +17,13 @@ export async function api(path, { method = 'GET', body, raw = false, headers = {
   if (body instanceof Blob || body instanceof ArrayBuffer) { opts.body = body; opts.headers['Content-Type'] = 'application/octet-stream'; }
   else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
   let res;
-  try { res = await fetch('/api' + path, opts); }
-  catch { throw new ApiError('Pas de connexion au serveur (hors ligne).', 0, { offline: true }); }
+  if (STATIC) {
+    try { res = await (await localServer()).handle('/api' + path, opts); }
+    catch (e) { throw new ApiError(`Version test : ${e.message || e}`, 0, { local: true }); }
+  } else {
+    try { res = await fetch('/api' + path, opts); }
+    catch { throw new ApiError('Pas de connexion au serveur (hors ligne).', 0, { offline: true }); }
+  }
   if (raw && res.ok) return res;
   let data = null;
   const ct = res.headers.get('Content-Type') || '';
@@ -31,3 +38,18 @@ export const get = (p) => api(p);
 export const post = (p, body) => api(p, { method: 'POST', body: body ?? {} });
 export const put = (p, body) => api(p, { method: 'PUT', body: body ?? {} });
 export const del = (p) => api(p, { method: 'DELETE' });
+
+// Version test statique : le serveur tourne dans la page (voir static/entry.js)
+let local = null;
+export function localServer() {
+  return (local ||= import('../local/server.js').then(async (m) => {
+    await m.start({ wasmUrl: new URL('../local/sql-wasm.wasm', import.meta.url).href });
+    return m;
+  }).catch((e) => { local = null; throw e; }));
+}
+// fichier servi par l'API (photo, logo, certificat) lu dans la version test
+export async function localFile(url) {
+  const res = await (await localServer()).handle(url);
+  if (!res.ok) throw new ApiError(`Fichier introuvable (${res.status})`, res.status);
+  return res;
+}

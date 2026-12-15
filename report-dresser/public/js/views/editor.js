@@ -1,5 +1,6 @@
 // Saisie / modification d'un rapport (équivalent de la feuille « Saisie »)
 import { get, post, put } from '../api.js';
+import { setPageUrl } from '../env.js';
 import { $, $$, esc, icon, toast, modal, debounce, fmtField, fmtPct, fmtDate, sanctionBadge } from '../util.js';
 import { state, navigate, can, setLeaveGuard, updateBadges } from '../main.js';
 import { queueDraft, outboxItem, dropDraft, syncedId, lookup } from '../offline.js';
@@ -330,7 +331,7 @@ export default async function editor(main, params, query) {
       else {
         const r = await post('/reports', body);
         report = { id: r.id };
-        history.replaceState({}, '', `/rapports/${r.id}/modifier`);
+        setPageUrl(`/rapports/${r.id}/modifier`, { replace: true });
       }
       if (localKey) { dropDraft(localKey); localKey = null; updateBadges(); }
       if (wasNew) showAttachments();
@@ -344,7 +345,7 @@ export default async function editor(main, params, query) {
         try {
           const fresh = !localKey;
           localKey = queueDraft({ key: localKey, reportId: report?.id, body });
-          if (fresh && !report) history.replaceState({}, '', `/rapports/nouveau?local=${encodeURIComponent(localKey)}`);
+          if (fresh && !report) setPageUrl(`/rapports/nouveau?local=${encodeURIComponent(localKey)}`, { replace: true });
           updateBadges();
           dirty = false;
           saveState.textContent = `Enregistré sur l'appareil à ${hhmm()} (hors ligne)`;

@@ -1,5 +1,6 @@
 // Photos et pièces jointes d'un rapport (galerie, envoi, légendes)
 import { api, get, put, del } from './api.js';
+import { fileSrc, fileHref } from './env.js';
 import { esc, icon, toast, confirmBox, fmtDateTime } from './util.js';
 
 const MAX_SIDE = 2000;
@@ -34,11 +35,11 @@ export async function mountAttachments(el, reportId, { editable = false } = {}) 
         ${editable ? `<label class="btn small primary">${icon('plus')}Ajouter<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden data-add></label>` : ''}</div>
       ${!list.length ? `<p class="muted small">${editable ? 'Ajoutez des photos (plaque signalétique, plombs, installation…) ou des PDF. Sur téléphone, le bouton ouvre directement l\'appareil photo.' : 'Aucune pièce jointe.'}</p>` : ''}
       ${imgs.length ? `<div class="gallery">${imgs.map((a) => `<figure data-id="${a.id}">
-        <a href="/api/attachments/${a.id}" target="_blank" rel="noopener"><img src="/api/attachments/${a.id}" alt="${esc(a.caption || a.name)}" loading="lazy"></a>
+        <a ${fileHref(`/api/attachments/${a.id}`)} target="_blank" rel="noopener"><img ${fileSrc(`/api/attachments/${a.id}`)} alt="${esc(a.caption || a.name)}" loading="lazy"></a>
         <figcaption>${editable ? `<input class="cap" value="${esc(a.caption || '')}" placeholder="Légende…" maxlength="300" data-cap="${a.id}">` : esc(a.caption || '')}
         <small class="muted">${esc(fmtSize(a.size))} · ${esc(a.author || '')}</small>
         ${editable ? `<button class="icon-btn danger" data-del="${a.id}" aria-label="Supprimer ${esc(a.name)}">${icon('trash')}</button>` : ''}</figcaption></figure>`).join('')}</div>` : ''}
-      ${files.length ? `<ul class="file-list">${files.map((a) => `<li>${icon('file')}<a href="/api/attachments/${a.id}?download=1">${esc(a.name)}</a>
+      ${files.length ? `<ul class="file-list">${files.map((a) => `<li>${icon('file')}<a ${fileHref(`/api/attachments/${a.id}?download=1`)}>${esc(a.name)}</a>
         <small class="muted">${esc(fmtSize(a.size))} · ${esc(fmtDateTime(a.created_at))}</small>
         ${editable ? `<button class="icon-btn danger" data-del="${a.id}" aria-label="Supprimer ${esc(a.name)}">${icon('trash')}</button>` : ''}</li>`).join('')}</ul>` : ''}
       <div class="upload-progress muted small" hidden></div>`;

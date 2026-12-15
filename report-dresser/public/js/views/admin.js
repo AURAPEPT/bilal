@@ -1,5 +1,6 @@
 // Administration : utilisateurs, paramètres & étalons, listes, modèle Excel, journal
 import { get, post, put, del, api } from '../api.js';
+import { STATIC, fileHref } from '../env.js';
 import { $, $$, esc, icon, toast, modal, confirmBox, fmtDate, fmtDateTime, ROLE_LABELS, download } from '../util.js';
 import { state, loadConfig, navigate } from '../main.js';
 
@@ -13,7 +14,7 @@ const TABS = [
   ['messagerie', 'bell', 'Mails & rappels'],
   ['sauvegardes', 'hdd', 'Sauvegardes'],
   ['journal', 'history', "Journal d'activité"],
-];
+].filter(([t]) => !STATIC || t !== 'sauvegardes');
 
 export default async function admin(main, params) {
   const tab = TABS.some(([t]) => t === params[0]) ? params[0] : 'utilisateurs';
@@ -257,7 +258,7 @@ async function certificates(body) {
     ${list.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Type</th><th>Étalon</th><th>N° certificat</th><th>Laboratoire</th><th>Étalonné le</th><th>Échéance</th><th>État</th><th>Fichier</th><th></th></tr></thead><tbody>
     ${list.map((c) => `<tr class="${c.current ? '' : 'inactive'}"><td>${esc(KINDS[c.kind])}</td><td class="mono">${esc(c.instrument)}</td><td class="mono">${esc(c.number || '')}</td><td>${esc(c.lab || '')}</td>
       <td>${esc(fmtDate(c.calibrated_on))}</td><td><b>${esc(fmtDate(c.valid_until))}</b></td><td>${st(c)}</td>
-      <td>${c.file_name ? `<a href="/api/certificates/${c.id}/file">${icon('download')}${esc(c.file_name)}</a>` : `<label class="btn small">${icon('upload')}Joindre<input type="file" accept="application/pdf,image/*" hidden data-file="${c.id}"></label>`}</td>
+      <td>${c.file_name ? `<a ${fileHref(`/api/certificates/${c.id}/file`)}>${icon('download')}${esc(c.file_name)}</a>` : `<label class="btn small">${icon('upload')}Joindre<input type="file" accept="application/pdf,image/*" hidden data-file="${c.id}"></label>`}</td>
       <td class="r"><button class="icon-btn danger" data-del="${c.id}" aria-label="Supprimer">${icon('trash')}</button></td></tr>`).join('')}
     </tbody></table></div>` : `<p class="muted">Aucun certificat enregistré.</p>`}
   </div>`;
@@ -313,6 +314,11 @@ async function security(body) {
   const usersList = await get('/admin/users');
   const active = usersList.filter((u) => u.active);
   const with2fa = active.filter((u) => u.totpEnabled).length;
+  if (STATIC) {
+    body.innerHTML = `<section class="card"><h3>${icon('shield')}Sécurité</h3>
+      <p class="muted">La double authentification et la connexion Microsoft ne sont disponibles que sur la version installée sur un serveur. Dans cette version test, les comptes servent uniquement à essayer les rôles (technicien, responsable, administrateur).</p></section>`;
+    return;
+  }
   body.innerHTML = `
   <div class="grid-2">
     <section class="card">
@@ -341,6 +347,11 @@ async function security(body) {
 
 // ---------------- mails & rappels ----------------
 async function mail(body) {
+  if (STATIC) {
+    body.innerHTML = `<section class="card"><h3>${icon('bell')}Mails & rappels</h3>
+      <p class="muted">L'envoi des rapports par mail et les rappels d'échéances automatiques ont besoin d'un serveur de messagerie : ils seront disponibles sur la version installée sur un serveur, pas dans cette version test. Les échéances restent visibles dans le tableau de bord et dans Appareils.</p></section>`;
+    return;
+  }
   const cfg = await loadConfig();
   const o = cfg.options;
   const m = await get('/admin/mail');
