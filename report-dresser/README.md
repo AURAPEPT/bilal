@@ -40,6 +40,7 @@ Variables d'environnement :
 | `PORT` | `3000` | Port HTTP |
 | `HOST` | `0.0.0.0` | Adresse d'écoute |
 | `DATA_DIR` | `./data` | Dossier des données : base `report-dresser.db`, `template.xlsm`, logos |
+| `SESSION_IDLE_HOURS` | `12` | Déconnexion automatique après ce nombre d'heures sans activité (session de 7 jours au plus) |
 
 ### Docker
 
@@ -56,6 +57,18 @@ docker logs report-dresser   # code d'installation
 - Sauvegardez régulièrement le dossier `DATA_DIR` (base SQLite + classeur modèle).
 - Le dossier `data/` et les fichiers `.xlsm` sont exclus du dépôt Git : **ne les commitez jamais**,
   ils contiennent des données de l'entreprise et des clients.
+
+## Sécurité
+
+- Mots de passe hachés (scrypt), 10 caractères minimum avec lettres et chiffres ; mot de passe provisoire
+  à changer obligatoirement (bloqué aussi côté serveur).
+- Session dans un cookie `HttpOnly` / `SameSite=Strict`, jeton anti-CSRF sur chaque modification,
+  expiration après inactivité, déconnexion des autres sessions au changement de mot de passe.
+- Limitation des tentatives de connexion (par compte et par adresse IP), échecs inscrits au journal.
+- En-têtes : CSP stricte (aucun script externe), anti-iframe, HSTS en HTTPS, `Cache-Control: no-store`
+  sur l'API.
+- Droits vérifiés sur le serveur pour chaque rapport ; rapports validés non modifiables.
+- Import du classeur réservé aux administrateurs, avec contrôle de la taille décompressée.
 
 ## Tests
 

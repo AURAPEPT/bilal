@@ -1,7 +1,7 @@
 // Mon profil : coordonnées, mot de passe, signature
 import { get, put, post } from '../api.js';
 import { $, esc, icon, toast, ROLE_LABELS } from '../util.js';
-import { state } from '../main.js';
+import { state, navigate } from '../main.js';
 
 export default async function profile(main) {
   const u = state.user;
@@ -59,9 +59,11 @@ export default async function profile(main) {
     if (fd.next !== fd.confirm) return toast('Les deux mots de passe ne correspondent pas.', 'error');
     try {
       await post('/me/password', { current: fd.current, next: fd.next });
+      const wasForced = state.user.mustChangePassword;
       state.user.mustChangePassword = false;
       e.target.reset();
       toast('Mot de passe modifié. Vos autres sessions ont été déconnectées.', 'success');
+      if (wasForced) navigate('/', { replace: true });
     } catch (err) { toast(err.message, 'error'); }
   });
 

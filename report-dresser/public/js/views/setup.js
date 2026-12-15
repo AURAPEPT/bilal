@@ -7,7 +7,7 @@ export default async function setup(app) {
   app.innerHTML = `
   <div class="auth single">
     <form class="auth-card wide" id="setup-form" novalidate>
-      <span class="brand-mark">R</span>
+      <img class="auth-logo sm" src="/img/dresser-logo.png" alt="Dresser Utility Solutions">
       <h2>Installation de Report-dresser</h2>
       <p class="muted">Créez le premier compte <b>administrateur</b>. Le code d'installation est affiché dans la console du serveur au démarrage.</p>
       <label class="field"><span>Code d'installation</span><input name="token" required autocomplete="off"></label>

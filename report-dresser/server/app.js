@@ -35,7 +35,13 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'same-origin');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    if (req.secure || req.headers['x-forwarded-proto'] === 'https') res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    // les réponses de l'API et les logos contiennent des données internes : jamais en cache partagé
+    if (req.path.startsWith('/api/') || req.path.startsWith('/assets/')) res.setHeader('Cache-Control', 'no-store');
     next();
   });
   app.use(sessionMiddleware(db));
@@ -67,7 +73,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
   api.post('/setup', (req, res) => {
     if (!needsSetup()) return fail(res, 409, 'Installation déjà effectuée.');
     const { token, username, password, fullName, code } = req.body || {};
-    if (token !== setupToken) return fail(res, 403, "Code d'installation invalide (il est affiché dans la console du serveur).");
+    if (!safeEqual(token, setupToken)) return fail(res, 403, "Code d'installation invalide (il est affiché dans la console du serveur).");
     const p = passwordProblem(password);
     if (p) return fail(res, 400, p);
     if (!username || !fullName || !code) return fail(res, 400, 'Identifiant, nom complet et nom imprimé sont obligatoires.');
@@ -85,6 +91,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     const u = db.prepare('SELECT * FROM users WHERE username = ?').get(String(username || '').trim());
     if (!u || !u.active || !verifyPassword(String(password || ''), u.password_hash)) {
       loginFailed(key);
+      audit(db, u?.id ?? null, 'login.fail', null, { username: String(username || '').slice(0, 80), ip: req.ip });
       return fail(res, 401, 'Identifiant ou mot de passe incorrect.');
     }
     loginSucceeded(key);
@@ -106,6 +113,14 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
 
   // ---------- à partir d'ici : connecté ----------
   api.use(requireAuth);
+  // mot de passe provisoire : seul le changement de mot de passe est autorisé
+  const PW_ALLOWED = new Set(['GET /config', 'GET /me', 'GET /me/signature', 'PUT /me', 'POST /me/password', 'POST /logout']);
+  api.use((req, res, next) => {
+    if (req.user.must_change_password && !PW_ALLOWED.has(`${req.method} ${req.path}`)) {
+      return fail(res, 403, 'Changez votre mot de passe provisoire avant de continuer (Mon profil).', { mustChangePassword: true });
+    }
+    next();
+  });
 
   api.get('/config', (req, res) => {
     const c = config();
@@ -603,3 +618,7 @@ function addDays(iso, n) { return new Date(Date.parse(iso) + n * 86400000).toISO
 function minDate(e) { return [e.nextVPE, e.nextCompteurVP].filter(Boolean).sort()[0] || ''; }
 
 function safeDecode(s) { try { return decodeURIComponent(s); } catch { return s; } }
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a ?? '')), y = Buffer.from(String(b ?? ''));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}

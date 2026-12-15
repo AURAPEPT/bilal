@@ -12,6 +12,7 @@ export function openDb(file) {
 }
 
 function migrate(db) {
+  const hasCol = (t, c) => db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c);
   db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY,
@@ -88,6 +89,7 @@ function migrate(db) {
     details TEXT
   );
   `);
+  if (!hasCol('sessions', 'last_seen')) db.exec('ALTER TABLE sessions ADD COLUMN last_seen TEXT');
 }
 
 export function getSetting(db, key, fallback = null) {

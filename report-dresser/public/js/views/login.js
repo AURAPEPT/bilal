@@ -7,8 +7,9 @@ export default function login(app) {
   <div class="auth">
     <div class="auth-art" aria-hidden="true">
       <div class="auth-art-inner">
-        <span class="brand-mark big">R</span>
-        <h1>Report<b>-dresser</b></h1>
+        <span class="logo-plate big"><img class="auth-logo" src="/img/dresser-logo.png" alt="Dresser Utility Solutions"></span>
+        <span class="auth-tag">Report-dresser</span>
+        <h1>Rapports de vérification DCVG</h1>
         <p>Vérifications des dispositifs de conversion de volume de gaz : saisie terrain, calcul d'incertitude, rapports, constats et historique des appareils.</p>
         <ul>
           <li>${icon('check')}Calculs identiques au logiciel VP VPE DCVG</li>
@@ -18,6 +19,7 @@ export default function login(app) {
       </div>
     </div>
     <form class="auth-card" id="login-form" novalidate>
+      <img class="auth-logo sm" src="/img/dresser-logo.png" alt="Dresser Utility Solutions">
       <h2>Connexion</h2>
       <p class="muted">Utilisez votre compte Report-dresser.</p>
       <label class="field"><span>Identifiant</span><input name="username" autocomplete="username" required autofocus></label>

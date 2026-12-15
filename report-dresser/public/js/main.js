@@ -63,6 +63,11 @@ export async function render() {
     return m.default(app);
   }
   if (path === '/login') { history.replaceState({}, '', '/'); return render(); }
+  if (state.user.mustChangePassword && path !== '/profil') {
+    history.replaceState({}, '', '/profil');
+    toast('Choisissez votre mot de passe personnel pour accéder à Report-dresser.', 'info');
+    return render();
+  }
   const route = routes.find(([re]) => re.test(path));
   shell(app, path);
   const main = $('#main');
@@ -93,7 +98,7 @@ function shell(app, path) {
     <div class="layout">
       <aside class="sidebar" id="sidebar">
         <a class="brand" href="/" aria-label="Report-dresser, accueil">
-          <span class="brand-mark">R</span><span class="brand-text">Report<b>-dresser</b></span>
+          <span class="logo-plate"><img class="brand-logo" src="/img/dresser-logo.png" alt="Dresser Utility Solutions" width="176" height="68"></span><span class="brand-app">Report</span>
         </a>
         <nav id="nav" aria-label="Navigation principale"></nav>
         <div class="sidebar-foot" id="sidebar-foot"></div>

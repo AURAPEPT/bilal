@@ -85,8 +85,20 @@ test('API : installation, droits, cycle de vie d\'un rapport', async (t) => {
   const tech1 = client(base);
   const l = await tech1.login('tech1', 'Provisoire123');
   assert.equal(l.data.user.mustChangePassword, true);
-  assert.equal((await tech1.get('/api/admin/users')).status, 403, 'technicien sans accès admin');
+  const blocked = await tech1.get('/api/reports');
+  assert.equal(blocked.status, 403, 'mot de passe provisoire : accès bloqué');
+  assert.equal(blocked.data.mustChangePassword, true);
   assert.equal((await tech1.post('/api/me/password', { current: 'Provisoire123', next: 'NouveauMdp456' })).status, 200);
+  assert.equal((await tech1.get('/api/admin/users')).status, 403, 'technicien sans accès admin');
+  assert.equal((await tech1.get('/api/reports')).status, 200);
+
+  // en-têtes de sécurité et pas de cache sur l'API
+  const h = await fetch(base + '/api/me');
+  assert.equal(h.headers.get('cache-control'), 'no-store');
+  assert.match(h.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.equal(h.headers.get('x-frame-options'), 'DENY');
+  // cookie mal formé : pas d'erreur serveur
+  assert.equal((await fetch(base + '/api/me', { headers: { Cookie: 'rd_session=%E0%A4%A' } })).status, 200);
 
   if (!hasTpl) return t.diagnostic('modèle absent : étapes rapport/Excel ignorées');
 
@@ -165,6 +177,7 @@ test('API : installation, droits, cycle de vie d\'un rapport', async (t) => {
   await admin.put('/api/admin/options', { techniciansSeeAll: false });
   const tech2 = client(base);
   await tech2.login('tech2', 'Provisoire123');
+  await tech2.post('/api/me/password', { current: 'Provisoire123', next: 'NouveauMdp789' });
   assert.equal((await tech2.get(`/api/reports/${id}`)).status, 404);
   assert.equal((await tech2.get('/api/reports')).data.total, 0);
   assert.equal((await tech2.post(`/api/reports/${nv.data.id}/cancel`, { reason: 'x' })).status, 403);
@@ -179,4 +192,5 @@ test('API : installation, droits, cycle de vie d\'un rapport', async (t) => {
 
   const audit = (await admin.get('/api/admin/audit')).data;
   assert.ok(audit.some((a) => a.action === 'report.validate'));
+  assert.ok(audit.some((a) => a.action === 'login.fail'), 'échecs de connexion journalisés');
 });

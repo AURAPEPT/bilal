@@ -31,6 +31,11 @@ export class Workbook {
   static async load(buffer) {
     const wb = new Workbook();
     wb.zip = await JSZip.loadAsync(buffer);
+    // protection contre les archives piégées (« zip bomb ») : 300 Mo décompressés au plus
+    let total = 0;
+    for (const f of Object.values(wb.zip.files)) total += f._data?.uncompressedSize || 0;
+    if (total > 300 * 1024 * 1024) throw new Error('Classeur trop volumineux une fois décompressé.');
+    if (!wb.zip.file('xl/workbook.xml')) throw new Error("Ce fichier n'est pas un classeur Excel.");
     wb.workbookXml = await wb.zip.file('xl/workbook.xml').async('string');
     const rels = await wb.zip.file('xl/_rels/workbook.xml.rels').async('string');
     const relMap = {};

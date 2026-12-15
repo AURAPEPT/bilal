@@ -5,6 +5,9 @@ import { esc, fmtNum, fmtPct, fmtDate } from './util.js';
 import { FIELD, ANOMALIES_022, typeTitle } from '/shared/schema.js';
 import { parseNumber, serialToDate } from '/shared/calc.js';
 
+// Logo du modèle importé, sinon logo Dresser fourni avec l'application
+const logoImg = (ctx) => `<img src="${ctx.logo ? '/assets/logo' : '/img/dresser-logo.png'}" alt="Dresser Utility Solutions">`;
+
 // Valeur « Données » d'un champ : saisie typée ou valeur calculée figée
 function makeGetter(r) {
   const S = r.computed?.S || {};
@@ -34,7 +37,7 @@ const monthYear = (iso) => {
 function header(r, ctx, title, { extraRight = '' } = {}) {
   const g = makeGetter(r);
   return `<div class="d-head">
-    <div class="d-logo">${ctx.logo ? '<img src="/assets/logo" alt="Logo">' : `<div class="d-logo-txt">${esc(r.refs.organisme?.nom || '')}</div>`}</div>
+    <div class="d-logo">${logoImg(ctx)}</div>
     <div class="d-addr">${esc(r.refs.adresseEntete || r.refs.organisme?.adresse || '')}</div>
     <div class="d-dates">
       <div><span>Date de la vérification :</span><b>${esc(fmtDate(r.inputs.C7))}</b></div>
@@ -260,7 +263,7 @@ export function ficheGrdf(r, ctx) {
   const vbSim = (parseNumber(r.inputs.C99) || 0) - (parseNumber(r.inputs.C98) || 0);
   const zbz = parseNumber(r.inputs.C92) ? (parseNumber(r.inputs.C36) || 0) / parseNumber(r.inputs.C92) : '';
   return `<article class="a4 doc">${watermark(r)}
-    <div class="d-head"><div class="d-logo">${ctx.logo ? '<img src="/assets/logo" alt="Logo">' : ''}</div><div></div>
+    <div class="d-head"><div class="d-logo">${logoImg(ctx)}</div><div></div>
       <div class="d-dates"><div><span>Date de la vérification :</span><b>${esc(fmtDate(r.inputs.C7))}</b></div><div><span>Date d'émission :</span><b>${esc(fmtDate(r.emission_date || new Date().toISOString().slice(0, 10)))}</b></div></div></div>
     <h2 class="d-h2">FICHE MOUVEMENT LIÉE AU CONSTAT DE ${esc(typeTitle(r.computed?.code))}</h2>
     <p class="center">N° : <b>${esc(g('C2'))}</b></p>
@@ -300,7 +303,7 @@ export function for022(r, ctx) {
   return `<article class="a4 doc letter">${watermark(r)}
     <div class="d-letter-head">
       <div><dl class="d-dl"><dt>Nom :</dt><dd>${esc(r.technician?.code || '')}</dd><dt>Adresse :</dt><dd>${esc(r.refs.adresseEntete || '')}</dd><dt>Portable :</dt><dd>${esc(r.technician?.phone || '')}</dd></dl></div>
-      <div class="d-logo">${ctx.logo ? '<img src="/assets/logo" alt="Logo">' : ''}</div>
+      <div class="d-logo">${logoImg(ctx)}</div>
     </div>
     <div class="d-letter-to"><dl class="d-dl"><dt>A :</dt><dd>${esc(a.region ? 'DREETS ' + a.region : '')}</dd><dt>Mail :</dt><dd>${esc(dreets ? dreets[1] : '')}</dd></dl>
       <p>Le : ${esc(fmtDate(r.inputs.C7))}</p></div>
@@ -326,7 +329,7 @@ export function for119(r, ctx) {
   const g = makeGetter(r);
   const b = r.extra?.for119 || {};
   return `<article class="a4 doc">${watermark(r)}
-    <div class="d-head"><div class="d-logo">${ctx.logo ? '<img src="/assets/logo" alt="Logo">' : ''}</div><h2 class="d-h2">Fiche d'ajournement de VPE DCVG</h2><div></div></div>
+    <div class="d-head"><div class="d-logo">${logoImg(ctx)}</div><h2 class="d-h2">Fiche d'ajournement de VPE DCVG</h2><div></div></div>
     <p class="right">N° de GI : <b>${t(g('C9'))}</b></p>
     <dl class="d-dl wide"><dt>Délivré à :</dt><dd>${t(g('C3'))}</dd><dt>Nom du détenteur :</dt><dd>${t(g('C8'))}</dd><dt>Lieu de vérification :</dt><dd>${t(g('C6'))}</dd><dt>Nature de la vérification :</dt><dd>${esc(b.nature || r.inputs.B11 || '')}</dd></dl>
     <dl class="d-dl wide d-box"><dt>Type d'instrument :</dt><dd>Dispositif de Conversion de Volume de Gaz</dd><dt>Nombre d'instrument :</dt><dd>1</dd>
@@ -352,7 +355,7 @@ export function ficheGrt(r, ctx) {
   const bypass = typeof S.C102 === 'number' ? S.C102 : null;
   const dIdx = (parseNumber(r.inputs.C127) || 0) - (parseNumber(r.inputs.C120) || 0);
   return `<article class="a4 doc">${watermark(r)}
-    <div class="d-head"><div class="d-logo">${ctx.logo ? '<img src="/assets/logo" alt="Logo">' : ''}</div><h2 class="d-h2">Fiche d'intervention sur un DCVG de type PTZ</h2><div></div></div>
+    <div class="d-head"><div class="d-logo">${logoImg(ctx)}</div><h2 class="d-h2">Fiche d'intervention sur un DCVG de type PTZ</h2><div></div></div>
     <div class="d-band">ORGANISME VÉRIFICATEUR</div>
     <div class="d-grid2"><dl class="d-dl"><dt>Organisme vérificateur :</dt><dd>DRESSER</dd></dl><dl class="d-dl"><dt>Date de la vérification :</dt><dd>${esc(fmtDate(r.inputs.C7))}</dd></dl></div>
     <div class="d-band">LOCALISATION</div>

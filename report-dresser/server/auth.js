@@ -3,6 +3,8 @@
 import crypto from 'node:crypto';
 
 const SESSION_DAYS = 7;
+// Déconnexion automatique après une période sans activité (heures)
+const IDLE_HOURS = Number(process.env.SESSION_IDLE_HOURS || 12);
 export const COOKIE = 'rd_session';
 
 export function hashPassword(pw) {
@@ -27,7 +29,7 @@ export function createSession(db, userId) {
   const token = crypto.randomBytes(32).toString('base64url');
   const csrf = crypto.randomBytes(24).toString('base64url');
   const expires = new Date(Date.now() + SESSION_DAYS * 86400000).toISOString();
-  db.prepare('INSERT INTO sessions(token, user_id, csrf, expires_at) VALUES (?, ?, ?, ?)').run(hashToken(token), userId, csrf, expires);
+  db.prepare('INSERT INTO sessions(token, user_id, csrf, expires_at, last_seen) VALUES (?, ?, ?, ?, ?)').run(hashToken(token), userId, csrf, expires, new Date().toISOString());
   db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(new Date().toISOString());
   return { token, csrf, expires };
 }
@@ -41,7 +43,8 @@ function parseCookies(header) {
   const out = {};
   for (const part of String(header || '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    try { out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim()); } catch { /* cookie mal formé : ignoré */ }
   }
   return out;
 }
@@ -51,12 +54,20 @@ export function sessionMiddleware(db) {
     const token = parseCookies(req.headers.cookie)[COOKIE];
     req.user = null;
     if (token) {
-      const row = db.prepare(`SELECT s.csrf, s.expires_at, u.* FROM sessions s JOIN users u ON u.id = s.user_id
-        WHERE s.token = ?`).get(hashToken(token));
-      if (row && row.expires_at > new Date().toISOString() && row.active) {
+      const h = hashToken(token);
+      const row = db.prepare(`SELECT s.csrf, s.expires_at, s.last_seen, u.* FROM sessions s JOIN users u ON u.id = s.user_id
+        WHERE s.token = ?`).get(h);
+      const now = Date.now();
+      const idle = row && row.last_seen && now - Date.parse(row.last_seen) > IDLE_HOURS * 3600000;
+      if (row && idle) db.prepare('DELETE FROM sessions WHERE token = ?').run(h);
+      else if (row && row.expires_at > new Date(now).toISOString() && row.active) {
         req.user = row;
         req.sessionToken = token;
         req.csrf = row.csrf;
+        // mise à jour de l'activité au plus une fois par minute
+        if (!row.last_seen || now - Date.parse(row.last_seen) > 60000) {
+          db.prepare('UPDATE sessions SET last_seen = ? WHERE token = ?').run(new Date(now).toISOString(), h);
+        }
       }
     }
     next();
@@ -90,8 +101,13 @@ export const hasRole = (user, role) => !!user && RANK[user.role] >= RANK[role];
 
 // Limitation simple des tentatives de connexion (mémoire)
 const attempts = new Map();
+// Limite aussi le nombre total d'échecs par adresse IP (essais sur plusieurs comptes)
+const ipFails = new Map();
+const ipKey = (key) => key.split('|')[0];
 export function loginThrottle(key) {
   const now = Date.now();
+  const ip = ipFails.get(ipKey(key));
+  if (ip && now - ip.first < 15 * 60000 && ip.n >= 30) return Math.ceil((ip.first + 15 * 60000 - now) / 1000);
   const a = attempts.get(key) || { n: 0, until: 0, first: now };
   if (a.until > now) return Math.ceil((a.until - now) / 1000);
   return 0;
@@ -103,6 +119,13 @@ export function loginFailed(key) {
   a.n++;
   if (a.n >= 5) a.until = now + Math.min(15 * 60000, 30000 * 2 ** (a.n - 5));
   attempts.set(key, a);
+  const k = ipKey(key);
+  let ip = ipFails.get(k);
+  if (!ip || now - ip.first > 15 * 60000) ip = { n: 0, first: now };
+  ip.n++;
+  ipFails.set(k, ip);
+  if (attempts.size > 10000) for (const [x, v] of attempts) if (now - v.first > 15 * 60000 && v.until < now) attempts.delete(x);
+  if (ipFails.size > 10000) for (const [x, v] of ipFails) if (now - v.first > 15 * 60000) ipFails.delete(x);
 }
 export function loginSucceeded(key) { attempts.delete(key); }
 
