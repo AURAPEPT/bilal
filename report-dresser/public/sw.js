@@ -1,9 +1,9 @@
 // Service worker Report-dresser : l'interface reste disponible sans réseau.
 // Les données (/api) ne sont JAMAIS mises en cache par le service worker.
-const CACHE = 'rd-shell-v1';
+const CACHE = 'rd-shell-v2';
 const SHELL = [
   '/', '/index.html', '/css/app.css', '/favicon.svg', '/img/dresser-logo.png',
-  '/js/main.js', '/js/api.js', '/js/util.js', '/js/docs.js', '/js/offline.js', '/js/attachments.js',
+  '/js/main.js', '/js/api.js', '/js/util.js', '/js/docs.js', '/js/offline.js', '/js/attachments.js', '/js/picker.js',
   '/js/views/admin.js', '/js/views/clients.js', '/js/views/dashboard.js', '/js/views/editor.js', '/js/views/equipment-detail.js',
   '/js/views/equipment.js', '/js/views/login.js', '/js/views/profile.js', '/js/views/report.js', '/js/views/reports.js', '/js/views/setup.js',
   '/shared/schema.js', '/shared/calc.js',

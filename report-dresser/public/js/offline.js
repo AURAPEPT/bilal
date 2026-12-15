@@ -20,8 +20,23 @@ export function cachedSession() {
   // au-delà de 30 jours sans connexion, on redemande une connexion en ligne
   return s && s.user && Date.now() - s.at < 30 * 86400000 ? s : null;
 }
+// Listes de choix (clients, appareils) : dernière version connue, pour la saisie sans réseau
+const K_LOOKUP = 'rd.lookup.';
+export async function lookup(name, fetcher) {
+  try {
+    const d = await fetcher();
+    write(K_LOOKUP + name, d);
+    return d;
+  } catch (e) {
+    const c = e.status === 0 ? read(K_LOOKUP + name, null) : null;
+    if (c) return c;
+    throw e;
+  }
+}
+
 export function clearCache({ outbox: alsoOutbox = false } = {}) {
   localStorage.removeItem(K_SESSION);
+  for (const k of Object.keys(localStorage)) if (k.startsWith(K_LOOKUP)) localStorage.removeItem(k);
   if (alsoOutbox) { localStorage.removeItem(K_OUTBOX); localStorage.removeItem(K_SYNCED); }
 }
 

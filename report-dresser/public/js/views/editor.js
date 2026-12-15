@@ -2,7 +2,8 @@
 import { get, post, put } from '../api.js';
 import { $, $$, esc, icon, toast, modal, debounce, fmtField, fmtPct, fmtDate, sanctionBadge } from '../util.js';
 import { state, navigate, can, setLeaveGuard, updateBadges } from '../main.js';
-import { queueDraft, outboxItem, dropDraft, syncedId } from '../offline.js';
+import { queueDraft, outboxItem, dropDraft, syncedId, lookup } from '../offline.js';
+import { attachPicker, listPicker, matches } from '../picker.js';
 import { mountAttachments } from '../attachments.js';
 import { SECTIONS, FIELD, PRESSURE_READINGS, TEMP_READINGS, TYPES_VERIF, CHECK_LABELS, CHECK_MESSAGES, ANOMALIES_022 } from '/shared/schema.js';
 import { compute, isErr, errCode } from '/shared/calc.js';
@@ -92,24 +93,15 @@ export default async function editor(main, params, query) {
       ${SECTIONS.map(renderSection).join('')}
       ${renderAnnexes()}
       <section class="card sec" id="sec-photos" data-sec="photos"><div id="attach-zone"></div></section>
-      ${datalists()}
     </form>
     <aside class="live" id="live" aria-live="polite"></aside>
   </div>`;
 
-  function datalists() {
-    const out = [];
-    for (const f of Object.values(FIELD)) {
-      if (f.type !== 'combo' || out.some((x) => x.includes(`id="dl-${f.list}"`))) continue;
-      let opts = '';
-      if (f.list === 'approbations' && lists.approbationGroups) {
-        opts = lists.approbationGroups.flatMap((g) => g.items.map((v) => `<option value="${esc(v)}" label="${esc(g.group)}"></option>`)).join('');
-      } else if (f.list === 'checksums' && lists.checksumGroups) {
-        opts = lists.checksumGroups.flatMap((g) => g.items.map((v) => `<option value="${esc(v)}" label="${esc(g.group)}"></option>`)).join('');
-      } else opts = (lists[f.list] || []).map((v) => `<option value="${esc(v)}"></option>`).join('');
-      out.push(`<datalist id="dl-${f.list}">${opts}</datalist>`);
-    }
-    return out.join('');
+  // valeurs d'une liste du classeur (avec leur groupe pour les CET et checksums)
+  function listValues(name) {
+    if (name === 'approbations' && lists.approbationGroups) return lists.approbationGroups.flatMap((g) => g.items.map((v) => ({ value: String(v), group: g.group })));
+    if (name === 'checksums' && lists.checksumGroups) return lists.checksumGroups.flatMap((g) => g.items.map((v) => ({ value: String(v), group: g.group })));
+    return lists[name] || [];
   }
 
   function fieldHtml(f) {
@@ -125,7 +117,7 @@ export default async function editor(main, params, query) {
       const opts = f.options || lists[f.list] || [];
       control = `<select name="${f.key}" id="f-${f.key}"><option value=""></option>${opts.map((o) => `<option ${String(o) === String(v) ? 'selected' : ''}>${esc(o)}</option>`).join('')}${v && !opts.map(String).includes(String(v)) ? `<option selected>${esc(v)}</option>` : ''}</select>`;
     } else if (f.type === 'combo') {
-      control = `<input name="${f.key}" id="f-${f.key}" list="dl-${f.list}" value="${esc(v)}">`;
+      control = `<input name="${f.key}" id="f-${f.key}" data-list="${f.list}" value="${esc(v)}">`;
     } else if (f.type === 'date') {
       control = `<input type="date" name="${f.key}" id="f-${f.key}" value="${esc(v)}" min="1950-01-01" max="2100-12-31">`;
     } else if (f.type === 'textarea') {
@@ -190,10 +182,9 @@ export default async function editor(main, params, query) {
       </details>
       <details class="annex" ${b.cause ? 'open' : ''}><summary>Fiche d'ajournement de VPE DCVG — FOR SCE 119</summary>
         <div class="field-grid">
-          <label class="field w-lg"><span class="lbl">Identification de la cause</span><input list="dl-ajournement" data-x="for119.cause" value="${esc(b.cause || '')}"></label>
+          <label class="field w-lg"><span class="lbl">Identification de la cause</span><input data-list="ajournement" data-x="for119.cause" value="${esc(b.cause || '')}"></label>
           <label class="field full"><span class="lbl">Commentaires</span><textarea rows="2" data-x="for119.commentaires">${esc(b.commentaires || '')}</textarea></label>
         </div>
-        <datalist id="dl-ajournement">${(lists.ajournement || []).map((v) => `<option value="${esc(v)}"></option>`).join('')}</datalist>
       </details>
       <details class="annex" ${g.agence ? 'open' : ''}><summary>Fiche d'intervention GRT (DCVG de type PTZ)</summary>
         <div class="field-grid">
@@ -490,6 +481,80 @@ export default async function editor(main, params, query) {
     e.preventDefault();
     $(`#sec-${a.dataset.sec}`, main).scrollIntoView({ behavior: 'smooth', block: 'start' });
   }));
+
+  // ---------- listes déroulantes : client, appareils, listes du classeur ----------
+  for (const el of $$('[data-list]', form)) listPicker(el, listValues(el.dataset.list));
+  const cache = {};
+  const getList = (name, url) => (cache[name] ||= lookup(name, () => get(url)).catch((e) => { cache[name] = null; throw e; }));
+  const sameClient = (a, b) => !!a && !!b && String(a).trim().toUpperCase() === String(b).trim().toUpperCase();
+  function setValues(obj) {
+    for (const [k, v] of Object.entries(obj)) {
+      if (v === undefined || v === null || v === '') continue;
+      inputs[k] = v;
+      const el = $(`[name="${k}"]`, form);
+      if (!el) continue;
+      if (el.tagName === 'SELECT' && ![...el.options].some((o) => o.value === String(v))) el.append(new Option(v, v));
+      el.value = v;
+    }
+    dirty = true;
+    saveState.textContent = 'Modifications non enregistrées';
+    recalc();
+    autosave();
+  }
+
+  // Client (demandeur) : clients déjà connus dans Report-dresser, ou un nouveau
+  const c3 = $('#f-C3', form);
+  if (c3) attachPicker(c3, {
+    load: async (q) => (await getList('clients', '/clients')).rows.filter((c) => matches(q, c.name, c.address, ...c.sites)),
+    text: (c) => c.name,
+    render: (c) => `<b>${esc(c.name)}</b><br><small class="muted">${[
+      c.address ? esc(c.address) + (c.departement ? ` (${esc(c.departement)})` : '') : '',
+      `${c.equipment.length} appareil(s)`, `${c.reports} rapport(s)`,
+    ].filter(Boolean).join(' · ')}</small>`,
+    onPick: (c) => {
+      setValues({ C4: c.address, C5: c.departement });
+      const n = c.equipment.length;
+      if (n) toast(`${n} appareil(s) connu(s) chez ${c.name} : ils sont proposés en premier dans le n° de série du DCVG.`, 'info', 5000);
+    },
+    empty: 'Client inconnu : continuez la saisie, il sera ajouté avec le rapport',
+  });
+
+  // DCVG : appareils déjà vérifiés ; le choix reprend leur fiche (comme « Reprendre un appareil existant »)
+  async function equipment(kind, q) {
+    const all = await getList('eq-' + kind, `/equipment?kind=${kind}`);
+    let rows = all.rows;
+    if (all.total > all.rows.length && q) { try { rows = (await get(`/equipment?kind=${kind}&q=${encodeURIComponent(q)}`)).rows; } catch { /* hors ligne : liste locale */ } }
+    return rows.filter((e) => matches(q, e.serial, e.ident, e.fabricant, e.client, e.site, e.pdc, e.linked));
+  }
+  const c32 = $('#f-C32', form);
+  if (c32) attachPicker(c32, {
+    load: async (q) => {
+      const rows = await equipment('dcvg', q);
+      const client = $('#f-C3', form)?.value;
+      return [...rows.filter((e) => sameClient(e.client, client)), ...rows.filter((e) => !sameClient(e.client, client))];
+    },
+    text: (e) => e.serial,
+    render: (e) => `<b class="mono">${esc(e.serial)}</b> <span class="muted">${esc([e.fabricant, e.ident].filter(Boolean).join(' '))}</span>${sameClient(e.client, $('#f-C3', form)?.value) ? ' <span class="tag">ce client</span>' : ''}
+      <br><small class="muted">${esc(e.client || '')}${e.site ? ' — ' + esc(e.site) : ''}${e.lastDate ? ' · dernier rapport ' + esc(fmtDate(e.lastDate)) : ''}</small>`,
+    onPick: (e) => { if (e.lastReportId) applyPrefill(e.lastReportId).catch((err) => toast(err.message, 'error')); },
+    empty: 'Appareil jamais vérifié : continuez la saisie de son identification',
+    hint: 'Choisir un appareil reprend son identification, son client et son site depuis son dernier rapport.',
+  });
+
+  // Compteur associé
+  const c59 = $('#f-C59', form);
+  if (c59) attachPicker(c59, {
+    load: async (q) => {
+      const rows = await equipment('compteur', q);
+      const dcvg = $('#f-C32', form)?.value;
+      return [...rows.filter((e) => dcvg && e.linked === dcvg), ...rows.filter((e) => !dcvg || e.linked !== dcvg)];
+    },
+    text: (e) => e.serial,
+    render: (e) => `<b class="mono">${esc(e.serial)}</b> <span class="muted">${esc([e.fabricant, e.ident].filter(Boolean).join(' '))}${e.calibre ? ' · ' + esc(e.calibre) : ''}</span>
+      <br><small class="muted">${esc(e.client || '')}${e.site ? ' — ' + esc(e.site) : ''}${e.linked ? ' · DCVG ' + esc(e.linked) : ''}</small>`,
+    onPick: (e) => setValues({ C57: e.ident, C58: e.fabricant, C61: e.calibre }),
+    empty: 'Compteur jamais rencontré : continuez la saisie',
+  });
 
   recalc();
   showAttachments();
