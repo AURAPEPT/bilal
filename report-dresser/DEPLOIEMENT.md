@@ -1,11 +1,16 @@
-# Mettre Report-dresser en ligne sur un VPS
+# Mettre Report-dresser en ligne : VPS loué ou serveur à vous
 
-Ce guide installe le site sur un serveur loué (VPS) avec :
+Ce guide installe le site sur un serveur loué (VPS) ou sur un serveur Linux que vous avez déjà, par
+exemple chez vous (voir **[Variante : votre propre serveur](#variante--votre-propre-serveur-chez-vous)**).
+L'installation met en place :
 
 - **Docker** : l'application tourne dans un conteneur, avec le Chromium qui fabrique les PDF ;
 - **Caddy** : le certificat HTTPS est obtenu et renouvelé tout seul (Let's Encrypt) ;
 - un **pare-feu** qui n'ouvre que SSH (22), HTTP (80) et HTTPS (443) ;
-- les **mises à jour de sécurité** automatiques d'Ubuntu.
+- les **mises à jour de sécurité** automatiques du système.
+
+Sur un serveur déjà en service, le script ne touche ni aux programmes existants ni à leurs mises à
+jour, et il demande avant d'activer le pare-feu.
 
 Durée : environ 30 minutes, dont la plus grande partie est l'attente de la commande et du DNS.
 
@@ -13,7 +18,7 @@ Tout ce qui est dans le dossier `deploy/` est prêt à l'emploi :
 
 | Fichier | Rôle |
 |---|---|
-| `installer-serveur.sh` | installe tout sur un Ubuntu 24.04 neuf ; le relancer met le site à jour |
+| `installer-serveur.sh` | installe tout sur un VPS Ubuntu 24.04 neuf ou sur un serveur Debian, Ubuntu ou Raspberry Pi OS 64 bits ; le relancer met le site à jour |
 | `docker-compose.yml` | l'application + Caddy, les données dans des volumes Docker |
 | `Caddyfile` | HTTPS automatique devant l'application |
 | `.env.example` | modèle des réglages (domaine, mail…) ; le vrai `.env` reste sur le serveur |
@@ -31,6 +36,105 @@ Tout ce qui est dans le dossier `deploy/` est prêt à l'emploi :
 
 Aucun abonnement n'est nécessaire en plus du serveur. Les limites des offres gratuites (nombre de mails
 par jour, etc.) peuvent changer : vérifiez-les au moment de l'inscription.
+
+Avec votre propre serveur, l'hébergement ne coûte rien de plus que l'électricité : voir la variante
+ci-dessous.
+
+---
+
+## Variante : votre propre serveur (chez vous)
+
+Un serveur Linux qui tourne déjà chez vous peut héberger le site, avec le même script. C'est gratuit,
+mais un serveur à la maison demande plus de précautions qu'un VPS. Lisez cette partie en entier, puis
+suivez les étapes 3 à 11 en remplaçant les étapes 1 et 2 par ce qui suit.
+
+### Avant tout : l'accord de l'entreprise
+
+Les rapports contiennent des données des clients et les données personnelles des techniciens. Au sens
+du RGPD, c'est l'entreprise qui en est responsable : c'est elle qui décide pourquoi et comment elles
+sont traitées. Les héberger chez un salarié plutôt que chez un hébergeur professionnel est donc **sa
+décision**. Obtenez l'accord écrit de la direction ou du service informatique avant d'y mettre de vraies
+données.
+
+### Ce qu'il faut
+
+| Condition | Pourquoi |
+|---|---|
+| Linux **64 bits** : Debian 12 ou 13, Ubuntu 24.04, Raspberry Pi OS **64 bits**. `dpkg --print-architecture` doit afficher `amd64` ou `arm64` | Docker ne publie plus de nouvelles versions majeures pour Raspberry Pi OS 32 bits |
+| 2 Go de RAM et 10 Go libres conseillés | fabrication des PDF ; l'image Docker pèse 1,6 Go |
+| Serveur allumé 24 h/24 | sinon le site est coupé |
+| Une adresse **IPv4 publique non partagée** | sinon le serveur est injoignable depuis internet (voir ci-dessous) |
+| Fibre conseillée | les pages, les PDF et les photos partent par le débit montant de la box |
+| Ports 80 et 443 libres sur le serveur | Caddy en a besoin pour le HTTPS ; le script vérifie et s'arrête sinon |
+
+**L'adresse IPv4 est-elle partagée ?** Certains opérateurs partagent une même adresse IPv4 entre
+plusieurs abonnés. Dans ce cas, le site ne peut pas être joint de l'extérieur.
+
+- Dans l'interface de la box, regardez l'adresse IPv4 « internet » (WAN). Si elle est comprise entre
+  `100.64.0.0` et `100.127.255.255`, elle est partagée par l'opérateur (CGNAT).
+- **Freebox** : Free peut partager une adresse publique en répartissant les ports entre abonnés. Dans
+  Freebox OS (État de la Freebox › Internet), une plage de ports réduite, au lieu de 0 à 65535, indique
+  une adresse partagée. Demandez alors une adresse dédiée dans l'espace abonné : **Ma Freebox ›
+  Demandez une adresse IP V4 fixe full-stack**, puis redémarrez la Freebox 30 minutes après. La page
+  d'aide de Free n'indique pas de prix : vérifiez dans votre espace abonné. En cas de déménagement, il
+  faut refaire la demande.
+- **Box 4G/5G** : l'adresse est souvent partagée. Renseignez-vous auprès de l'opérateur.
+
+### Régler la box
+
+1. **Adresse locale fixe** : réservez une adresse IP locale au serveur (bail DHCP statique), par
+   exemple `192.168.1.20`. À la fin de l'installation, le script affiche l'adresse locale du serveur.
+2. **Redirection de ports** : redirigez vers cette adresse les ports **80 (TCP)** et **443 (TCP, et
+   UDP si la box le permet)**, et rien d'autre.
+   - N'utilisez pas l'option **DMZ** de la box : elle envoie **tous** les ports vers le serveur.
+   - Ne redirigez pas le port 22 (SSH) : administrez le serveur depuis la maison.
+
+### Nom de domaine et adresse IP qui change
+
+Selon l'opérateur, l'adresse IPv4 de la box peut changer, par exemple après une coupure.
+
+- **DuckDNS, conseillé ici** : créez l'adresse comme à l'étape 2 B, avec l'adresse IPv4 publique de
+  la box. Quand le domaine saisi se termine par `.duckdns.org`, le script demande le **jeton (token)**
+  de votre compte DuckDNS. Le serveur met ensuite à jour l'adresse IP tout seul, toutes les 5 minutes.
+  Le jeton est rangé dans `/etc/report-dresser/duckdns.curl`, lisible par root seulement.
+- **Sous-domaine de l'entreprise** : avec un enregistrement `A` si l'adresse de la box ne change
+  jamais. Sinon, le service informatique peut créer un enregistrement `CNAME` de
+  `report.votre-entreprise.fr` vers votre adresse DuckDNS : le site garde le nom de l'entreprise et
+  l'adresse IP se met à jour toute seule. Saisissez alors le nom de l'entreprise dans le script.
+
+### Installer
+
+Comme à l'étape 3, depuis le serveur (en SSH depuis un PC de la maison, ou directement). Sur un serveur
+déjà en service, le script :
+
+- ne met pas à jour le système et ne touche pas aux programmes existants : faites vous-même
+  `sudo apt update && sudo apt upgrade` régulièrement ;
+- demande avant d'activer le pare-feu `ufw`, en listant les ports qui seraient bloqués. **Répondez non
+  si vous n'êtes pas sûr** : la box protège déjà le serveur, à condition de ne rediriger que 80 et 443.
+  Si `ufw` est déjà actif, le script y ajoute seulement les ports 80 et 443 ;
+- s'arrête **avant toute modification** si les ports 80 ou 443 sont déjà utilisés, par exemple par
+  un autre site ou par l'interface web d'un logiciel. Il faut alors arrêter ce programme ou le passer sur
+  un autre port. Faire cohabiter les deux derrière un même serveur web est possible, mais ce guide ne le
+  couvre pas.
+
+Sur un Raspberry Pi, la première construction de l'application prend nettement plus de temps.
+
+### Vérifier depuis l'extérieur
+
+Testez le site depuis un téléphone en 4G/5G, **Wi-Fi coupé**. Certaines box n'arrivent pas à ouvrir leur
+propre adresse publique depuis le réseau de la maison, alors que le site fonctionne pour tout le monde à
+l'extérieur.
+
+### Les risques à accepter
+
+- **Coupure** de courant, de la box ou d'internet : le site est injoignable. Les techniciens gardent la
+  consultation et les brouillons hors ligne, envoyés au retour de la connexion. Un onduleur évite
+  l'arrêt brutal du serveur lors d'une micro-coupure.
+- **Sécurité** : le serveur est dans votre réseau personnel. Tenez-le à jour, ne redirigez que 80 et
+  443 et, si la box le permet, placez-le sur un réseau séparé (réseau invité ou VLAN).
+- **Sauvegardes** : il n'y a pas de sauvegarde d'hébergeur. Une copie doit sortir de la maison (vol,
+  incendie, panne de disque) : voir l'étape 8, en remplaçant `ubuntu@ADRESSE_DU_VPS` par
+  `votre-utilisateur@ADRESSE_LOCALE`. Sur un Raspberry Pi, un SSD est préférable à la carte microSD.
 
 ---
 
@@ -94,7 +198,7 @@ Le changement prend de quelques minutes à quelques heures. Pour vérifier depui
 Connectez-vous au serveur, depuis PowerShell (Windows) ou le Terminal (Mac) :
 
 ```bash
-ssh ubuntu@ADRESSE_DU_VPS        # ou root@… selon l'hébergeur
+ssh ubuntu@ADRESSE_DU_VPS        # ou root@… selon l'hébergeur ; chez vous : l'adresse locale
 ```
 
 Puis lancez :
@@ -257,6 +361,12 @@ L'ancienne base n'est pas supprimée : elle est gardée à côté sous le nom
   l'identifiant, le mot de passe ou SMTP AUTH désactivé côté Microsoft (étape 5).
 - **Un technicien ne reçoit pas son code** : vérifiez l'adresse dans sa fiche, ses courriers
   indésirables, puis **Administration › Mails & rappels** (historique des envois et erreurs).
+- **Le script s'arrête : « ports 80 ou 443 déjà utilisés »** : un autre programme du serveur les
+  occupe. Rien n'a été installé : voir la variante « votre propre serveur ».
+- **Serveur chez vous, le site ne répond pas de l'extérieur** : vérifiez l'adresse IPv4 non partagée et
+  la redirection des ports 80 et 443, en testant depuis un téléphone en 4G/5G. Pour DuckDNS :
+  `sudo /usr/local/sbin/report-dresser-duckdns && echo OK` met à jour l'adresse tout de suite, et
+  `journalctl -t report-dresser-duckdns` affiche les échecs.
 - **Pare-feu** : `ufw` n'autorise que 22, 80 et 443. Docker contourne `ufw` pour les ports qu'il
   publie : c'est pourquoi seul Caddy publie des ports, et l'application n'est pas joignable
   directement. N'ajoutez pas de `ports:` au service `app`.
@@ -269,4 +379,5 @@ L'ancienne base n'est pas supprimée : elle est gardée à côté sous le nom
 - [ ] Mail de test reçu
 - [ ] Un compte technicien créé, code reçu, mot de passe choisi et connexion réussie
 - [ ] Une sauvegarde téléchargée et rangée hors du serveur
+- [ ] Serveur chez vous : accord écrit de l'entreprise, site testé en 4G/5G Wi-Fi coupé
 - [ ] Phase pilote avec un ou deux techniciens avant l'ouverture à tous

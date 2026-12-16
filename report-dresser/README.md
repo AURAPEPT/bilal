@@ -158,7 +158,8 @@ docker logs report-dresser   # code d'installation
 
 ### Mise en production
 
-Le guide pas à pas pour un VPS (Ubuntu 24.04, Docker, Caddy, sauvegardes) est dans
+Le guide pas à pas pour un VPS (Ubuntu 24.04, Docker, Caddy, sauvegardes) ou pour un serveur à vous,
+par exemple chez vous (Debian, Raspberry Pi OS 64 bits, adresse DuckDNS mise à jour toute seule), est dans
 **[DEPLOIEMENT.md](DEPLOIEMENT.md)** ; le script `deploy/installer-serveur.sh` fait l'installation.
 
 - Placez l'application derrière un reverse-proxy HTTPS (nginx, Caddy, IIS…) : le cookie de session
@@ -215,7 +216,7 @@ shared/    schéma des champs (cellules de « Saisie » / colonnes de « Donnée
 public/    interface (JavaScript natif, sans framework ni étape de build)
 static/    équivalents navigateur des modules Node pour la version test (GitHub Pages)
 scripts/   restauration d'une sauvegarde, fabrication de la version test
-deploy/    mise en production sur un VPS : Docker Compose, Caddy (HTTPS), script d'installation
+deploy/    mise en production (VPS ou serveur à vous) : Docker Compose, Caddy (HTTPS), script d'installation
 test/      tests node:test
 ```
 
