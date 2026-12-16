@@ -1,0 +1,2 @@
+# Réglages de production (mots de passe) : jamais dans git
+.env

@@ -1,0 +1,206 @@
+# Mettre Report-dresser en ligne sur un VPS
+
+Ce guide installe le site sur un serveur loué (VPS) avec :
+
+- **Docker** : l'application tourne dans un conteneur, avec le Chromium qui fabrique les PDF ;
+- **Caddy** : le certificat HTTPS est obtenu et renouvelé tout seul (Let's Encrypt) ;
+- un **pare-feu** qui n'ouvre que SSH (22), HTTP (80) et HTTPS (443) ;
+- les **mises à jour de sécurité** automatiques d'Ubuntu.
+
+Durée : environ 30 minutes, dont la plus grande partie est l'attente de la commande et du DNS.
+
+Tout ce qui est dans le dossier `deploy/` est prêt à l'emploi :
+
+| Fichier | Rôle |
+|---|---|
+| `installer-serveur.sh` | installe tout sur un Ubuntu 24.04 neuf ; le relancer met le site à jour |
+| `docker-compose.yml` | l'application + Caddy, les données dans des volumes Docker |
+| `Caddyfile` | HTTPS automatique devant l'application |
+| `.env.example` | modèle des réglages (domaine, mail…) ; le vrai `.env` reste sur le serveur |
+
+---
+
+## 1. Commander le serveur
+
+Il faut au minimum :
+
+- **Système** : Ubuntu 24.04 LTS ;
+- **Taille** : 2 vCPU, 2 Go de RAM et 20 Go de disque suffisent. Sur nos essais, l'application consomme
+  environ 280 Mo pendant la fabrication d'un PDF et l'image Docker pèse 1,6 Go. Prendre 4 Go de RAM
+  laisse de la marge ;
+- **Emplacement** : un datacenter **en France** ou dans l'UE, conseillé pour des données clients (RGPD).
+
+Hébergeur conseillé : **OVHcloud**, gamme VPS, en choisissant un datacenter en France. Vérifiez sur la
+page de commande les caractéristiques exactes et le prix de l'offre, qui changent régulièrement.
+
+Pendant la commande :
+
+1. Choisissez l'image **Ubuntu 24.04**.
+2. Si on vous le propose, ajoutez votre **clé SSH**. Sinon, le mot de passe root ou `ubuntu` arrive par
+   mail.
+3. Notez l'**adresse IPv4** du serveur.
+
+## 2. Nom de domaine
+
+Le site a besoin d'une adresse, par exemple `report.votre-entreprise.fr`. Dans la zone DNS du domaine
+(chez OVHcloud, Gandi, ou le service informatique de l'entreprise), créez un enregistrement :
+
+| Type | Nom | Valeur |
+|---|---|---|
+| `A` | `report` | l'adresse IPv4 du VPS |
+
+Le changement prend de quelques minutes à quelques heures. Pour vérifier depuis un PC :
+`nslookup report.votre-entreprise.fr`. La réponse doit être l'adresse du VPS.
+
+> Le certificat HTTPS ne peut être obtenu qu'une fois le DNS en place **et** les ports 80 et 443
+> ouverts. Le script ouvre les ports. Si vous lancez l'installation trop tôt, ce n'est pas grave :
+> Caddy réessaie tout seul.
+
+## 3. Installer
+
+Connectez-vous au serveur, depuis PowerShell (Windows) ou le Terminal (Mac) :
+
+```bash
+ssh ubuntu@ADRESSE_DU_VPS        # ou root@… selon l'hébergeur
+```
+
+Puis lancez :
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/AURAPEPT/bilal/claude/gracious-pascal-yphy7h/report-dresser/deploy/installer-serveur.sh -o installer.sh
+sudo bash installer.sh
+```
+
+Le script vous demande le nom de domaine. Il installe tout et démarre le site, ce qui prend quelques
+minutes la première fois. À la fin, il affiche :
+
+```
+Report-dresser est démarré : https://report.votre-entreprise.fr
+Première installation : le code à saisir sur le site est :
+code d'installation = XXXXXXXX-XXX
+```
+
+Notez ce code. Pour le retrouver plus tard :
+
+```bash
+cd /opt/report-dresser/report-dresser/deploy && sudo docker compose logs app | grep "code d'installation"
+```
+
+## 4. Premier démarrage sur le site
+
+1. Ouvrez `https://report.votre-entreprise.fr`, saisissez le **code d'installation** et créez le
+   compte **administrateur**. Choisissez un mot de passe long et unique.
+2. Dans **Administration › Modèle Excel**, déposez `Logiciel_VP_VPe_Dcvg_Version_16_SM.xlsm`. Les listes,
+   les étalons et les logos sont importés.
+3. Dans **Administration › Utilisateurs**, créez les comptes des techniciens. Le site affiche un mot de
+   passe provisoire à transmettre à chacun, qui devra le changer à sa première connexion.
+4. Conseillé : activez la **double authentification** sur le compte administrateur (menu **Mon profil**).
+
+## 5. Envoi des mails (rapports, rappels)
+
+Sans réglage, le site fonctionne mais n'envoie pas de mails. Pour les activer, éditez les réglages sur
+le serveur :
+
+```bash
+sudo nano /opt/report-dresser/report-dresser/deploy/.env
+```
+
+Renseignez `SMTP_URL` et `MAIL_FROM`. Deux possibilités :
+
+- **Office 365 de l'entreprise** :
+  `smtp://rapports%40votre-entreprise.fr:MOTDEPASSE@smtp.office365.com:587`.
+  Attention : Microsoft désactive par défaut, **fin décembre 2026**, l'envoi SMTP par identifiant et
+  mot de passe pour les tenants existants. L'administrateur Microsoft 365 peut le réactiver pour la
+  boîte d'envoi. À voir avec le service informatique.
+- **Un service d'envoi**, par exemple Brevo (français, offre gratuite limitée en nombre de mails par
+  jour) : `smtp://IDENTIFIANT:CLE_SMTP@smtp-relay.brevo.com:587`. Il faut déclarer le domaine
+  d'expédition chez le service (enregistrements SPF/DKIM) pour que les mails n'arrivent pas en spam.
+
+Dans l'adresse, un `@` contenu dans l'identifiant s'écrit `%40`.
+
+Puis redémarrez et testez :
+
+```bash
+cd /opt/report-dresser/report-dresser/deploy && sudo docker compose up -d
+```
+
+Sur le site : **Administration › Mails & rappels › Envoyer un mail de test**.
+
+> Le fichier `.env` contient des mots de passe : il reste **sur le serveur** (droits 600) et ne doit
+> jamais être envoyé sur GitHub.
+
+## 6. Mettre à jour le site
+
+Relancez simplement le script. Il récupère la dernière version du code, reconstruit l'application et la
+redémarre sans toucher aux données :
+
+```bash
+sudo bash installer.sh
+```
+
+Les données, c'est-à-dire la base, le modèle, les logos, les photos et les sauvegardes, sont dans le
+volume Docker `report-dresser_app-data`. Elles ne sont pas effacées par une mise à jour.
+
+## 7. Sauvegardes
+
+L'application fait chaque nuit, à 2 h heure de Paris (`BACKUP_HOUR`), une sauvegarde complète. Elle la
+**rouvre pour la contrôler** et garde les 14 dernières (`BACKUP_KEEP`). Le résultat est visible dans
+**Administration › Sauvegardes**, où l'on peut aussi lancer une sauvegarde et la télécharger.
+
+**Ces sauvegardes sont sur le même serveur.** Si le VPS est perdu, elles le sont aussi. Il faut donc
+en garder une copie ailleurs, au choix :
+
+- télécharger régulièrement une sauvegarde depuis **Administration › Sauvegardes** et la ranger sur le
+  réseau de l'entreprise ;
+- ou copier toutes les sauvegardes sur un PC, avec ces trois commandes lancées depuis le PC :
+
+  ```bash
+  ssh ubuntu@ADRESSE_DU_VPS "cd /opt/report-dresser/report-dresser/deploy && sudo docker compose exec -T app tar czf - -C /data backups > ~/rd-sauvegardes.tgz && chmod 600 ~/rd-sauvegardes.tgz"
+  scp ubuntu@ADRESSE_DU_VPS:rd-sauvegardes.tgz .
+  ssh ubuntu@ADRESSE_DU_VPS "rm ~/rd-sauvegardes.tgz"
+  ```
+
+- en plus, si l'hébergeur propose une option de **sauvegarde automatique du VPS**, elle protège tout le
+  serveur.
+
+Une sauvegarde contient toutes les données des clients : rangez-la dans un endroit protégé.
+
+## 8. Restaurer une sauvegarde
+
+```bash
+cd /opt/report-dresser/report-dresser/deploy
+sudo docker compose stop app
+sudo docker compose run --rm --no-deps app npm run restore --silent                        # liste
+sudo docker compose run --rm --no-deps app npm run restore --silent -- 2026-12-16_020000    # restaure
+sudo docker compose start app
+```
+
+L'ancienne base n'est pas supprimée : elle est gardée à côté sous le nom
+`report-dresser.db.avant-restauration-…`.
+
+## 9. En cas de problème
+
+| Commande (dans `/opt/report-dresser/report-dresser/deploy`) | Utilité |
+|---|---|
+| `sudo docker compose ps` | état des services (`healthy` = l'application répond) |
+| `sudo docker compose logs -f app` | journal de l'application |
+| `sudo docker compose logs -f caddy` | journal HTTPS (certificat, DNS) |
+| `sudo docker compose restart` | redémarrer |
+
+- **Le site ne s'ouvre pas en HTTPS** : vérifiez que le DNS pointe bien sur le VPS (étape 2), puis
+  regardez `docker compose logs caddy`. Les ports 80 et 443 doivent aussi être ouverts dans le
+  pare-feu de l'hébergeur s'il en propose un.
+- **Les mails ne partent pas** : le message d'erreur s'affiche lors du mail de test. En général, c'est
+  l'identifiant, le mot de passe ou SMTP AUTH désactivé côté Microsoft (étape 5).
+- **Pare-feu** : `ufw` n'autorise que 22, 80 et 443. Docker contourne `ufw` pour les ports qu'il
+  publie : c'est pourquoi seul Caddy publie des ports, et l'application n'est pas joignable
+  directement. N'ajoutez pas de `ports:` au service `app`.
+
+## 10. Avant d'ouvrir aux utilisateurs
+
+- [ ] Site accessible en `https://`, cadenas valide
+- [ ] Compte administrateur avec double authentification
+- [ ] Modèle Excel importé, un rapport test validé, PDF et Excel vérifiés
+- [ ] Mail de test reçu
+- [ ] Une sauvegarde téléchargée et rangée hors du serveur
+- [ ] Phase pilote avec un ou deux techniciens avant l'ouverture à tous

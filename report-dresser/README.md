@@ -114,6 +114,7 @@ Variables d'environnement :
 | `BACKUP_HOUR` | `2` | Heure de la sauvegarde automatique (`BACKUP_DISABLED=1` pour la couper) |
 | `CHROMIUM_PATH` | détection automatique | Navigateur Chromium utilisé pour fabriquer les PDF (déjà inclus dans l'image Docker) |
 | `INTERNAL_URL` | `http://127.0.0.1:PORT` | Adresse à laquelle le serveur se joint lui-même pour fabriquer les PDF |
+| `TRUST_PROXY` | `loopback` | Reverse-proxy dont on accepte l'en-tête `X-Forwarded-For` (adresse IP réelle des visiteurs). Derrière Caddy dans Docker : `loopback,uniquelocal` (déjà réglé dans `deploy/`) |
 
 ### Connexion Microsoft (Entra ID)
 
@@ -143,6 +144,9 @@ npm run restore -- 2026-12-15_020000  # restaure ; l'ancienne base est conservé
 ```
 ### Docker
 
+Pour un serveur de production, utilisez plutôt le kit `deploy/` (application + HTTPS automatique) :
+voir **[DEPLOIEMENT.md](DEPLOIEMENT.md)**. Pour un essai rapide :
+
 ```bash
 docker build -t report-dresser .
 docker run -d -p 3000:3000 -v report-dresser-data:/data --name report-dresser report-dresser
@@ -150,6 +154,9 @@ docker logs report-dresser   # code d'installation
 ```
 
 ### Mise en production
+
+Le guide pas à pas pour un VPS (Ubuntu 24.04, Docker, Caddy, sauvegardes) est dans
+**[DEPLOIEMENT.md](DEPLOIEMENT.md)** ; le script `deploy/installer-serveur.sh` fait l'installation.
 
 - Placez l'application derrière un reverse-proxy HTTPS (nginx, Caddy, IIS…) : le cookie de session
   est marqué `Secure` dès que la requête arrive en HTTPS.
@@ -200,6 +207,7 @@ shared/    schéma des champs (cellules de « Saisie » / colonnes de « Donnée
 public/    interface (JavaScript natif, sans framework ni étape de build)
 static/    équivalents navigateur des modules Node pour la version test (GitHub Pages)
 scripts/   restauration d'une sauvegarde, fabrication de la version test
+deploy/    mise en production sur un VPS : Docker Compose, Caddy (HTTPS), script d'installation
 test/      tests node:test
 ```
 

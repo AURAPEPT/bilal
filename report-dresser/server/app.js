@@ -31,7 +31,8 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
 
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 'loopback');
+  // derrière un reverse-proxy (Caddy, nginx…) dans Docker : TRUST_PROXY=loopback,uniquelocal
+  app.set('trust proxy', process.env.TRUST_PROXY || 'loopback');
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
