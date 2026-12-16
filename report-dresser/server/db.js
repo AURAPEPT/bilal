@@ -91,7 +91,7 @@ function migrate(db) {
   `);
   if (!hasCol('sessions', 'last_seen')) db.exec('ALTER TABLE sessions ADD COLUMN last_seen TEXT');
   const addCol = (t, c, def) => { if (!hasCol(t, c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`); };
-  // double authentification (TOTP) et connexion Microsoft (OIDC)
+  // double authentification (TOTP) ; sso_subject : ancienne connexion Microsoft, inutilisée
   addCol('users', 'totp_secret', 'TEXT');
   addCol('users', 'totp_enabled', 'INTEGER NOT NULL DEFAULT 0');
   addCol('users', 'totp_recovery', 'TEXT');
@@ -126,9 +126,19 @@ function migrate(db) {
     created_by INTEGER REFERENCES users(id),
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
+  -- codes « mot de passe oublié » envoyés par mail (seule l'empreinte est gardée)
+  CREATE TABLE IF NOT EXISTS password_resets (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    tries INTEGER NOT NULL DEFAULT 0,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
   CREATE TABLE IF NOT EXISTS emails (
     id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL,               -- rapport, rappel, test
+    kind TEXT NOT NULL,               -- rapport, rappel, test, mot-de-passe
     report_id INTEGER REFERENCES reports(id) ON DELETE SET NULL,
     recipients TEXT NOT NULL,
     subject TEXT NOT NULL,

@@ -1,6 +1,6 @@
 // node:crypto (version test) : empreintes, HMAC et scrypt en JavaScript pur
 // (@noble/hashes), aléa du navigateur. Le chiffrement AES (secrets de double
-// authentification) et la vérification de signatures (SSO) ne sont pas fournis.
+// authentification) et la vérification de signatures ne sont pas fournis.
 import { Buffer } from 'buffer';
 import { sha256, sha512 } from '@noble/hashes/sha2.js';
 import { sha1 } from '@noble/hashes/legacy.js';
@@ -36,6 +36,15 @@ export function randomBytes(n) {
   return b;
 }
 export const randomUUID = () => globalThis.crypto.randomUUID();
+// entier aléatoire dans [min, max[ (tirage sans biais)
+export function randomInt(min, max) {
+  if (max === undefined) { max = min; min = 0; }
+  const range = max - min;
+  const limit = Math.floor(0x100000000 / range) * range;
+  const v = new Uint32Array(1);
+  do globalThis.crypto.getRandomValues(v); while (v[0] >= limit);
+  return min + (v[0] % range);
+}
 export function scryptSync(pw, salt, keylen, o = {}) {
   return Buffer.from(scrypt(bytes(pw), bytes(salt), {
     N: o.N ?? o.cost ?? 16384, r: o.r ?? o.blockSize ?? 8, p: o.p ?? o.parallelization ?? 1, dkLen: keylen,
@@ -54,5 +63,5 @@ export const createPublicKey = unavailable('Clé publique');
 export const verify = unavailable('Vérification de signature');
 
 export default {
-  createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual, createCipheriv, createDecipheriv, createPublicKey, verify,
+  createHash, createHmac, randomBytes, randomUUID, randomInt, scryptSync, timingSafeEqual, createCipheriv, createDecipheriv, createPublicKey, verify,
 };

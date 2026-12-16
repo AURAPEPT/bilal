@@ -89,17 +89,19 @@ cd /opt/report-dresser/report-dresser/deploy && sudo docker compose logs app | g
 ## 4. Premier démarrage sur le site
 
 1. Ouvrez `https://report.votre-entreprise.fr`, saisissez le **code d'installation** et créez le
-   compte **administrateur**. Choisissez un mot de passe long et unique.
+   compte **administrateur** avec votre adresse mail : c'est elle qui sert à se connecter. Choisissez un
+   mot de passe long et unique.
 2. Dans **Administration › Modèle Excel**, déposez `Logiciel_VP_VPe_Dcvg_Version_16_SM.xlsm`. Les listes,
    les étalons et les logos sont importés.
-3. Dans **Administration › Utilisateurs**, créez les comptes des techniciens. Le site affiche un mot de
-   passe provisoire à transmettre à chacun, qui devra le changer à sa première connexion.
-4. Conseillé : activez la **double authentification** sur le compte administrateur (menu **Mon profil**).
+3. Conseillé : activez la **double authentification** sur le compte administrateur (menu **Mon profil**).
 
-## 5. Envoi des mails (rapports, rappels)
+Ne créez pas encore les comptes des techniciens : il faut d'abord régler l'envoi des mails (étape 5).
 
-Sans réglage, le site fonctionne mais n'envoie pas de mails. Pour les activer, éditez les réglages sur
-le serveur :
+## 5. Envoi des mails (indispensable pour les comptes)
+
+Les mails servent à envoyer à chacun le **code qui lui permet de créer son mot de passe**, ainsi que les
+rapports aux clients et les rappels. Sans ce réglage, les techniciens ne peuvent pas créer leur mot de
+passe. Éditez les réglages sur le serveur :
 
 ```bash
 sudo nano /opt/report-dresser/report-dresser/deploy/.env
@@ -129,7 +131,20 @@ Sur le site : **Administration › Mails & rappels › Envoyer un mail de test**
 > Le fichier `.env` contient des mots de passe : il reste **sur le serveur** (droits 600) et ne doit
 > jamais être envoyé sur GitHub.
 
-## 6. Mettre à jour le site
+## 6. Créer les comptes
+
+1. **Administration › Utilisateurs › Nouvel utilisateur** : nom, nom imprimé sur les rapports,
+   **adresse mail** et rôle. Il n'y a pas de mot de passe à saisir : le compte apparaît « En attente ».
+2. Prévenez la personne. Sur la page de connexion, elle clique sur **« Première connexion ou mot de
+   passe oublié ? »** et saisit son adresse mail.
+3. Elle reçoit un **code à 6 chiffres**, valable 15 minutes. Elle le saisit avec le mot de passe de son
+   choix, puis se connecte avec son adresse mail. Le compte passe « Actif ».
+
+En cas d'oubli, le même bouton sert à choisir un nouveau mot de passe. Si l'envoi de mails est en
+panne, l'administrateur peut dépanner : fiche de l'utilisateur › **Dépannage : définir un mot de passe
+provisoire**. La personne devra le changer à sa connexion.
+
+## 7. Mettre à jour le site
 
 Relancez simplement le script. Il récupère la dernière version du code, reconstruit l'application et la
 redémarre sans toucher aux données :
@@ -141,7 +156,7 @@ sudo bash installer.sh
 Les données, c'est-à-dire la base, le modèle, les logos, les photos et les sauvegardes, sont dans le
 volume Docker `report-dresser_app-data`. Elles ne sont pas effacées par une mise à jour.
 
-## 7. Sauvegardes
+## 8. Sauvegardes
 
 L'application fait chaque nuit, à 2 h heure de Paris (`BACKUP_HOUR`), une sauvegarde complète. Elle la
 **rouvre pour la contrôler** et garde les 14 dernières (`BACKUP_KEEP`). Le résultat est visible dans
@@ -165,7 +180,7 @@ en garder une copie ailleurs, au choix :
 
 Une sauvegarde contient toutes les données des clients : rangez-la dans un endroit protégé.
 
-## 8. Restaurer une sauvegarde
+## 9. Restaurer une sauvegarde
 
 ```bash
 cd /opt/report-dresser/report-dresser/deploy
@@ -178,7 +193,7 @@ sudo docker compose start app
 L'ancienne base n'est pas supprimée : elle est gardée à côté sous le nom
 `report-dresser.db.avant-restauration-…`.
 
-## 9. En cas de problème
+## 10. En cas de problème
 
 | Commande (dans `/opt/report-dresser/report-dresser/deploy`) | Utilité |
 |---|---|
@@ -192,15 +207,18 @@ L'ancienne base n'est pas supprimée : elle est gardée à côté sous le nom
   pare-feu de l'hébergeur s'il en propose un.
 - **Les mails ne partent pas** : le message d'erreur s'affiche lors du mail de test. En général, c'est
   l'identifiant, le mot de passe ou SMTP AUTH désactivé côté Microsoft (étape 5).
+- **Un technicien ne reçoit pas son code** : vérifiez l'adresse dans sa fiche, ses courriers
+  indésirables, puis **Administration › Mails & rappels** (historique des envois et erreurs).
 - **Pare-feu** : `ufw` n'autorise que 22, 80 et 443. Docker contourne `ufw` pour les ports qu'il
   publie : c'est pourquoi seul Caddy publie des ports, et l'application n'est pas joignable
   directement. N'ajoutez pas de `ports:` au service `app`.
 
-## 10. Avant d'ouvrir aux utilisateurs
+## 11. Avant d'ouvrir aux utilisateurs
 
 - [ ] Site accessible en `https://`, cadenas valide
 - [ ] Compte administrateur avec double authentification
 - [ ] Modèle Excel importé, un rapport test validé, PDF et Excel vérifiés
 - [ ] Mail de test reçu
+- [ ] Un compte technicien créé, code reçu, mot de passe choisi et connexion réussie
 - [ ] Une sauvegarde téléchargée et rangée hors du serveur
 - [ ] Phase pilote avec un ou deux techniciens avant l'ouverture à tous

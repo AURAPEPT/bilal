@@ -17,7 +17,8 @@ B.from = function from(v, enc, ...rest) {
 
 export const Buffer = B;
 export const process = {
-  env: {},
+  // version test : pas de mail, le code « mot de passe oublié » est affiché à l'écran
+  env: { REPORT_DRESSER_VERSION_TEST: '1' },
   platform: 'browser',
   versions: {},
   argv: [],

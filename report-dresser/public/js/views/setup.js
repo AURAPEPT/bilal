@@ -17,7 +17,7 @@ export default async function setup(app) {
         <label class="field"><span>Nom complet</span><input name="fullName" required placeholder="Prénom Nom"></label>
         <label class="field"><span>Nom imprimé sur les rapports</span><input name="code" required placeholder="ex. J.DUPONT"></label>
       </div>
-      <label class="field"><span>Identifiant de connexion</span><input name="username" required autocomplete="username"></label>
+      <label class="field"><span>Adresse mail (sert à se connecter)</span><input name="email" type="email" required autocomplete="username" autocapitalize="off" spellcheck="false"></label>
       <label class="field"><span>Mot de passe (10 caractères min., lettres et chiffres)</span><input name="password" type="password" required autocomplete="new-password"></label>
       <div class="form-error" role="alert" hidden></div>
       <button class="btn primary block">Créer le compte administrateur</button>

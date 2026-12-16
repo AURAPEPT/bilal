@@ -19,6 +19,10 @@ export function verifyPassword(pw, stored) {
   const got = crypto.scryptSync(pw, Buffer.from(s, 'base64'), expected.length, { N: 16384, r: 8, p: 1 });
   return crypto.timingSafeEqual(expected, got);
 }
+// compte créé par un administrateur, en attente : l'utilisateur crée son mot de passe
+// avec un code reçu par mail (« Mot de passe oublié ? »)
+export const NO_PASSWORD = '!';
+export const hasPassword = (u) => String(u?.password_hash || '').startsWith('scrypt$');
 export function passwordProblem(pw) {
   if (typeof pw !== 'string' || pw.length < 10) return 'Le mot de passe doit contenir au moins 10 caractères.';
   if (!/[a-zA-Z]/.test(pw) || !/\d/.test(pw)) return 'Le mot de passe doit contenir des lettres et des chiffres.';
@@ -133,7 +137,7 @@ export function publicUser(u) {
   if (!u) return null;
   return {
     id: u.id, username: u.username, fullName: u.full_name, code: u.code, title: u.title, phone: u.phone, email: u.email,
-    role: u.role, active: !!u.active, mustChangePassword: !!u.must_change_password, hasSignature: !!u.signature, totpEnabled: !!u.totp_enabled, ssoLinked: !!u.sso_subject,
+    role: u.role, active: !!u.active, mustChangePassword: !!u.must_change_password, hasSignature: !!u.signature, totpEnabled: !!u.totp_enabled, hasPassword: hasPassword(u),
     lastLogin: u.last_login, createdAt: u.created_at,
   };
 }

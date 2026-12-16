@@ -23,6 +23,7 @@ function getTransport() {
 }
 
 const EMAIL = /^[^\s@<>()[\]\\,;:"]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)+$/;
+export const isEmail = (s) => typeof s === 'string' && s.length <= 254 && EMAIL.test(s);
 // Liste d'adresses saisie par l'utilisateur -> tableau validé (adresses simples uniquement)
 export function parseRecipients(input, max = 20) {
   const list = (Array.isArray(input) ? input : String(input || '').split(/[,;\s]+/))

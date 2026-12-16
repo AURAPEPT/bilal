@@ -15,8 +15,8 @@ légère (parc d'appareils, échéances).
 | Export Excel | Pour chaque rapport, le classeur d'origine est régénéré : mêmes feuilles, formules, mises en page, images et macros ; les saisies sont écrites dans « Saisie », la ligne du rapport dans « Données » et Excel recalcule tout à l'ouverture. Export de la base complète (tous les rapports validés) pour les responsables. |
 | Cycle de vie | Brouillon → validé (figé, signé, date d'émission) → nouvelle version « annule et remplace » ; annulation motivée par un responsable. Numéro de document unique parmi les rapports validés. |
 | GMAO | Fiche par appareil (DCVG ou compteur) : identification, historique, courbe d'erreur ± incertitude, prochaine VPE (+12 mois) et prochaine VP compteur, alertes à 60 jours. Recherche par n° de série, client, site ou n° de rapport. |
-| Comptes | Rôles **technicien**, **responsable**, **administrateur** ; mot de passe provisoire à changer à la première connexion ; signature dessinée ou importée ; journal d'activité. |
-| Connexion | Double authentification (codes à 6 chiffres d'une application type Microsoft Authenticator, codes de secours), facultative ou imposée ; connexion avec les comptes Microsoft de l'entreprise (Entra ID). |
+| Comptes | Rôles **technicien**, **responsable**, **administrateur**. L'administrateur crée chaque compte avec l'**adresse mail** de la personne ; elle choisit elle-même son mot de passe grâce à un **code à 6 chiffres reçu par mail** (« Première connexion ou mot de passe oublié ? »). Signature dessinée ou importée ; journal d'activité. |
+| Connexion | Adresse mail + mot de passe ; double authentification (codes à 6 chiffres d'une application type Google Authenticator, codes de secours), facultative ou imposée. |
 | Photos | Photos et PDF joints au rapport (plaque, plombs, installation…) : prise de vue directe sur téléphone, réduction automatique avant envoi, galerie dans le rapport. |
 | PDF & mail | PDF généré par le serveur (une page A4 par document) et envoi au client depuis le rapport ou à la validation ; adresses mémorisées par client ; historique des envois. |
 | Rappels | Mail quotidien des nouvelles échéances (VPE DCVG, VP compteur, certificats d'étalonnage, validité des moyens) aux responsables et aux techniciens concernés. |
@@ -39,8 +39,9 @@ Le lien de l'application est **privé** (accessible seulement à votre compte Gi
 saisies restent dans le codespace et ne sont pas envoyées sur le dépôt (`data/` et `*.xlsm` sont
 exclus). Arrêtez ou supprimez le codespace depuis https://github.com/codespaces après le test : le
 quota gratuit d'un compte personnel est de 120 h de calcul par mois, consommées 2 fois plus vite avec
-la machine de base à 2 cœurs. L'envoi de mails et la connexion Microsoft ne sont pas configurés dans
-ce mode de test.
+la machine de base à 2 cœurs. L'envoi de mails n'est pas configuré dans ce mode de test : pour donner
+un mot de passe à un compte de test, utilisez le dépannage « mot de passe provisoire » dans
+**Administration › Utilisateurs › Modifier**.
 
 ## Version test en ligne (GitHub Pages, sans serveur)
 
@@ -63,7 +64,9 @@ Limites de cette version :
 - les comptes et mots de passe ne protègent rien (tout est dans le navigateur) : utilisez des mots de
   passe de test ;
 - pas d'envoi de mail, de rappels, de PDF serveur (utilisez **Imprimer** › Enregistrer en PDF), de
-  double authentification, de connexion Microsoft ni de sauvegardes serveur ;
+  double authentification ni de sauvegardes serveur ;
+- « Première connexion ou mot de passe oublié ? » fonctionne, mais le code s'affiche à l'écran au lieu
+  d'être envoyé par mail ;
 - le classeur importé par un testeur reste sur son ordinateur ; il n'est jamais publié.
 
 Fabriquer et publier la version test :
@@ -101,14 +104,11 @@ Variables d'environnement :
 | `HOST` | `0.0.0.0` | Adresse d'écoute |
 | `DATA_DIR` | `./data` | Dossier des données : base `report-dresser.db`, `template.xlsm`, logos |
 | `SESSION_IDLE_HOURS` | `12` | Déconnexion automatique après ce nombre d'heures sans activité (session de 7 jours au plus) |
-| `PUBLIC_URL` | — | Adresse publique du site (ex. `https://report.dresser.fr`) : liens des mails, connexion Microsoft |
+| `PUBLIC_URL` | — | Adresse publique du site (ex. `https://report.dresser.fr`) : liens dans les mails |
 | `APP_SECRET_KEY` | fichier `DATA_DIR/secret.key` | Clé qui chiffre les secrets de double authentification en base (générée automatiquement sinon) |
-| `SMTP_URL` | — | Serveur d'envoi, ex. `smtp://utilisateur:motdepasse@smtp.office365.com:587` (sans lui : pas de mails) |
+| `SMTP_URL` | — | Serveur d'envoi, ex. `smtp://utilisateur:motdepasse@smtp.office365.com:587`. **Indispensable** pour que les utilisateurs reçoivent le code qui leur permet de créer leur mot de passe |
 | `MAIL_FROM` | — | Expéditeur, ex. `Report-dresser <rapports@dresser.fr>` |
 | `REMINDER_HOUR` | `7` | Heure d'envoi des rappels d'échéances (à activer dans Administration › Mails & rappels) |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | — | Connexion Microsoft (voir ci-dessous) |
-| `OIDC_LABEL` | `Se connecter avec Microsoft` | Texte du bouton |
-| `OIDC_AUTO_CREATE` | — | `technicien` : crée automatiquement un compte technicien à la première connexion Microsoft (sinon l'adresse doit déjà exister) |
 | `BACKUP_DIR` | `DATA_DIR/backups` | Dossier des sauvegardes — idéalement un autre disque ou un partage réseau |
 | `BACKUP_KEEP` | `14` | Nombre de sauvegardes conservées |
 | `BACKUP_HOUR` | `2` | Heure de la sauvegarde automatique (`BACKUP_DISABLED=1` pour la couper) |
@@ -116,18 +116,21 @@ Variables d'environnement :
 | `INTERNAL_URL` | `http://127.0.0.1:PORT` | Adresse à laquelle le serveur se joint lui-même pour fabriquer les PDF |
 | `TRUST_PROXY` | `loopback` | Reverse-proxy dont on accepte l'en-tête `X-Forwarded-For` (adresse IP réelle des visiteurs). Derrière Caddy dans Docker : `loopback,uniquelocal` (déjà réglé dans `deploy/`) |
 
-### Connexion Microsoft (Entra ID)
+### Comptes et mots de passe
 
-1. Portail Azure › **Microsoft Entra ID › Inscriptions d'applications › Nouvelle inscription** :
-   type « Web », URI de redirection `https://<votre-site>/api/auth/oidc/callback`.
-2. Dans **Certificats et secrets**, créez un secret client.
-3. Définissez `OIDC_ISSUER=https://login.microsoftonline.com/<ID du tenant>/v2.0`, `OIDC_CLIENT_ID`,
-   `OIDC_CLIENT_SECRET` et `PUBLIC_URL`, puis redémarrez.
-4. Renseignez l'adresse mail Microsoft de chaque utilisateur dans **Administration › Utilisateurs** :
-   à la première connexion, le compte Microsoft est associé au compte Report-dresser qui a cette adresse.
+1. L'administrateur crée le compte dans **Administration › Utilisateurs › Nouvel utilisateur** : nom,
+   nom imprimé, **adresse mail**, rôle. Aucun mot de passe n'est saisi : le compte est « En attente ».
+2. La personne ouvre le site, clique sur **« Première connexion ou mot de passe oublié ? »** et saisit
+   son adresse mail.
+3. Elle reçoit un **code à 6 chiffres** (valable 15 minutes, une seule utilisation, 5 essais au plus),
+   le saisit avec le mot de passe de son choix, puis se connecte avec son adresse mail.
 
-Le protocole est OpenID Connect standard (code + PKCE, signature du jeton vérifiée) : un autre
-fournisseur (Google Workspace, Okta…) fonctionne de la même façon.
+Le même parcours sert en cas d'oubli. L'envoi de mails (`SMTP_URL`) doit donc être configuré avant
+d'ouvrir les comptes. En dépannage (mails en panne), l'administrateur peut définir un mot de passe
+provisoire dans la fiche de l'utilisateur ; il devra être changé à la connexion.
+
+Seul un administrateur peut modifier l'adresse mail d'un compte. Les comptes créés avant ce
+fonctionnement gardent leur identifiant, qui reste accepté à la connexion à côté de l'adresse mail.
 
 ### Sauvegarde et restauration
 
@@ -166,8 +169,12 @@ Le guide pas à pas pour un VPS (Ubuntu 24.04, Docker, Caddy, sauvegardes) est d
 
 ## Sécurité
 
-- Mots de passe hachés (scrypt), 10 caractères minimum avec lettres et chiffres ; mot de passe provisoire
-  à changer obligatoirement (bloqué aussi côté serveur).
+- Mots de passe hachés (scrypt), 10 caractères minimum avec lettres et chiffres ; chacun choisit le sien,
+  l'administrateur ne le connaît jamais.
+- Code « mot de passe oublié » : 6 chiffres tirés au hasard, seule son empreinte (HMAC) est gardée en
+  base ; valable 15 minutes, une seule fois, annulé après 5 codes faux ; un code par minute et 5 par
+  heure au plus pour une adresse ; même réponse que l'adresse existe ou non ; toutes les sessions du
+  compte sont fermées quand le mot de passe change.
 - Session dans un cookie `HttpOnly` / `SameSite=Strict`, jeton anti-CSRF sur chaque modification,
   expiration après inactivité, déconnexion des autres sessions au changement de mot de passe.
 - Limitation des tentatives de connexion (par compte et par adresse IP), échecs inscrits au journal.
@@ -193,7 +200,8 @@ REPORT_DRESSER_TEMPLATE=/chemin/vers/Logiciel_VP_VPe_Dcvg_Version_16_SM.xlsm npm
 - `test/app.test.js` déroule l'API : installation, droits, création, validation, doublon de numéro,
   export Excel, nouvelle version, GMAO, visibilité entre techniciens, annulation, export de la base.
 - `test/features.test.js` : double authentification (vecteurs RFC 6238, codes de secours, politique),
-  connexion Microsoft contre un fournisseur OIDC simulé (jeton signé, émetteur falsifié, état rejoué),
+  comptes créés par adresse mail et code « mot de passe oublié » (code faux, expiré, réutilisé, annulé
+  après 5 erreurs, adresse inconnue, changement d'adresse),
   pièces jointes, certificats, rappels, PDF (si Chromium est présent), envoi par mail (transport
   simulé), sauvegarde, rotation et restauration.
 

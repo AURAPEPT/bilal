@@ -8,8 +8,9 @@ import { openDb, getSetting, setSetting, audit, tx } from './db.js';
 import { createFeatures } from './features.js';
 import {
   hashPassword, verifyPassword, passwordProblem, createSession, destroySession, sessionMiddleware, setSessionCookie,
-  clearSessionCookie, requireAuth, requireRole, hasRole, loginThrottle, loginFailed, loginSucceeded, publicUser,
+  clearSessionCookie, requireAuth, requireRole, hasRole, loginThrottle, loginFailed, loginSucceeded, publicUser, NO_PASSWORD,
 } from './auth.js';
+import { isEmail } from './mailer.js';
 import { importTemplate, exportReport, exportDatabase } from './template.js';
 import { computeReport, sanitizeInputs, summaryOf, validationProblems, nextVersionLabel } from './reports.js';
 import { COPY_KEYS } from '../shared/schema.js';
@@ -70,6 +71,8 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
   // liste des clients proposés à la saisie (« Nom du demandeur ») : GRDF par défaut
   const clientDirectory = () => getSetting(db, 'clientDirectory', null) ?? [{ name: 'GRDF', address: '', departement: '' }];
   const fail = (res, status, error, extra = {}) => res.status(status).json({ error, ...extra });
+  // adresse déjà utilisée par un autre compte (comme adresse ou comme identifiant)
+  const emailTaken = (email, exceptId = 0) => !!db.prepare('SELECT id FROM users WHERE (lower(email) = ? OR username = ?) AND id <> ?').get(email, email, exceptId);
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
   const features = createFeatures({
     db, app, api, dataDir, templatePath, log, fail, wrap, config, userById, canView, canEdit, parseReport, visibilityClause,
@@ -77,16 +80,19 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
   });
 
   // ---------- installation / session ----------
-  api.get('/setup', (req, res) => res.json({ needsSetup: needsSetup(), sso: features.ssoInfo() }));
+  api.get('/setup', (req, res) => res.json({ needsSetup: needsSetup() }));
   api.post('/setup', (req, res) => {
     if (!needsSetup()) return fail(res, 409, 'Installation déjà effectuée.');
-    const { token, username, password, fullName, code } = req.body || {};
+    const { token, password, fullName, code } = req.body || {};
+    const email = normEmail(req.body?.email);
     if (!safeEqual(token, setupToken)) return fail(res, 403, "Code d'installation invalide (il est affiché dans la console du serveur).");
     const p = passwordProblem(password);
     if (p) return fail(res, 400, p);
-    if (!username || !fullName || !code) return fail(res, 400, 'Identifiant, nom complet et nom imprimé sont obligatoires.');
-    const info = db.prepare('INSERT INTO users(username, password_hash, full_name, code, role) VALUES (?, ?, ?, ?, ?)')
-      .run(String(username).trim(), hashPassword(password), String(fullName).trim(), String(code).trim(), 'admin');
+    if (!fullName || !code) return fail(res, 400, 'Nom complet et nom imprimé sont obligatoires.');
+    if (!isEmail(email)) return fail(res, 400, 'Adresse mail invalide.');
+    // l'adresse mail sert d'identifiant de connexion
+    const info = db.prepare('INSERT INTO users(username, password_hash, full_name, code, email, role) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(email, hashPassword(password), String(fullName).trim(), String(code).trim(), email, 'admin');
     audit(db, Number(info.lastInsertRowid), 'setup');
     res.json({ ok: true });
   });
@@ -96,11 +102,14 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     const key = `${req.ip}|${String(username || '').toLowerCase()}`;
     const wait = loginThrottle(key);
     if (wait) return fail(res, 429, `Trop de tentatives. Réessayez dans ${wait} s.`);
-    const u = db.prepare('SELECT * FROM users WHERE username = ?').get(String(username || '').trim());
+    // adresse mail, ou identifiant des comptes créés avant le passage à l'adresse mail
+    const ident = String(username || '').trim();
+    const u = db.prepare('SELECT * FROM users WHERE username = ?').get(ident)
+      || (ident.includes('@') ? db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(ident.toLowerCase()) : null);
     if (!u || !u.active || !verifyPassword(String(password || ''), u.password_hash)) {
       loginFailed(key);
       audit(db, u?.id ?? null, 'login.fail', null, { username: String(username || '').slice(0, 80), ip: req.ip });
-      return fail(res, 401, 'Identifiant ou mot de passe incorrect.');
+      return fail(res, 401, 'Adresse mail ou mot de passe incorrect.');
     }
     loginSucceeded(key);
     // double authentification : le mot de passe seul ne suffit pas
@@ -111,7 +120,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     const s = createSession(db, u.id, method);
     db.prepare("UPDATE users SET last_login = datetime('now') WHERE id = ?").run(u.id);
     setSessionCookie(req, res, s.token, s.expires);
-    audit(db, u.id, method === 'sso' ? 'login.sso' : 'login');
+    audit(db, u.id, 'login');
     if (res.redirectAfterLogin) return res.redirect(303, res.redirectAfterLogin);
     res.json({ user: userJson(u, method), csrf: s.csrf });
   }
@@ -119,11 +128,11 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
   const RANK2 = { technicien: 1, responsable: 2, admin: 3 };
   function needs2fa(u, method) {
     // « interne » : session éphémère du navigateur qui fabrique un PDF pour un utilisateur déjà autorisé
-    if (method === 'sso' || method === 'interne' || u.totp_enabled) return false;
+    if (method === 'interne' || u.totp_enabled) return false;
     const pol = config().options.require2fa || 'aucun';
     return pol === 'tous' || (pol === 'responsables' && RANK2[u.role] >= 2);
   }
-  const userJson = (u, method) => ({ ...publicUser(u), needs2fa: needs2fa(u, method), sso: method === 'sso' });
+  const userJson = (u, method) => ({ ...publicUser(u), needs2fa: needs2fa(u, method) });
   api.post('/logout', (req, res) => {
     destroySession(db, req.sessionToken);
     clearSessionCookie(res);
@@ -143,7 +152,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     'GET /me/2fa/setup', 'POST /me/2fa/enable']);
   api.use((req, res, next) => {
     const free = PW_ALLOWED.has(`${req.method} ${req.path}`);
-    if (req.user.must_change_password && !['sso', 'interne'].includes(req.user.session_method) && !free) {
+    if (req.user.must_change_password && req.user.session_method !== 'interne' && !free) {
       return fail(res, 403, 'Changez votre mot de passe provisoire avant de continuer (Mon profil).', { mustChangePassword: true });
     }
     if (needs2fa(req.user, req.user.session_method) && !free) {
@@ -165,9 +174,10 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     });
   });
 
+  // l'adresse mail (identifiant de connexion et envoi des codes) n'est modifiable que par un administrateur
   api.put('/me', (req, res) => {
-    const { phone, email, title } = req.body || {};
-    db.prepare('UPDATE users SET phone = ?, email = ?, title = ? WHERE id = ?').run(phone ?? null, email ?? null, title ?? null, req.user.id);
+    const { phone, title } = req.body || {};
+    db.prepare('UPDATE users SET phone = ?, title = ? WHERE id = ?').run(phone ?? null, title ?? null, req.user.id);
     res.json({ user: publicUser(userById(req.user.id)) });
   });
   api.post('/me/password', (req, res) => {
@@ -530,33 +540,42 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
   admin.use(requireRole('admin'));
 
   admin.get('/users', (req, res) => res.json(db.prepare('SELECT * FROM users ORDER BY active DESC, full_name').all().map(publicUser)));
+  // Création à partir de l'adresse mail, sans mot de passe : la personne crée le sien
+  // avec un code reçu par mail (« Mot de passe oublié ? » sur la page de connexion).
   admin.post('/users', (req, res) => {
-    const { username, fullName, code, title, phone, email, role, password } = req.body || {};
-    if (!username || !fullName || !code) return fail(res, 400, 'Identifiant, nom complet et nom imprimé sont obligatoires.');
+    const { fullName, code, title, phone, role } = req.body || {};
+    const email = normEmail(req.body?.email);
+    if (!fullName?.trim() || !code?.trim()) return fail(res, 400, 'Nom complet et nom imprimé sont obligatoires.');
+    if (!isEmail(email)) return fail(res, 400, 'Adresse mail invalide.');
     if (!['technicien', 'responsable', 'admin'].includes(role)) return fail(res, 400, 'Rôle invalide.');
-    const p = passwordProblem(password);
-    if (p) return fail(res, 400, p);
-    try {
-      const info = db.prepare(`INSERT INTO users(username, password_hash, full_name, code, title, phone, email, role, must_change_password)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`).run(String(username).trim(), hashPassword(password), fullName.trim(), code.trim(), title || null, phone || null, email || null, role);
-      audit(db, req.user.id, 'user.create', null, { username });
-      res.json({ id: Number(info.lastInsertRowid) });
-    } catch (e) {
-      if (/UNIQUE/.test(e.message)) return fail(res, 409, 'Cet identifiant existe déjà.');
-      throw e;
-    }
+    if (emailTaken(email)) return fail(res, 409, 'Un compte existe déjà avec cette adresse mail.');
+    const info = db.prepare(`INSERT INTO users(username, password_hash, full_name, code, title, phone, email, role)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(email, NO_PASSWORD, fullName.trim(), code.trim(), title || null, phone || null, email, role);
+    audit(db, req.user.id, 'user.create', null, { email });
+    res.json({ id: Number(info.lastInsertRowid) });
   });
   admin.put('/users/:id', (req, res) => {
     const u = userById(+req.params.id);
     if (!u) return fail(res, 404, 'Utilisateur introuvable.');
-    const { fullName, code, title, phone, email, role, active, password } = req.body || {};
+    const { fullName, code, title, phone, email: email0, role, active, password } = req.body || {};
     if (role && !['technicien', 'responsable', 'admin'].includes(role)) return fail(res, 400, 'Rôle invalide.');
     if (u.id === req.user.id && (role && role !== 'admin' || active === false)) return fail(res, 400, 'Vous ne pouvez pas retirer vos propres droits administrateur.');
-    db.prepare('UPDATE users SET full_name = ?, code = ?, title = ?, phone = ?, email = ?, role = ?, active = ? WHERE id = ?')
-      .run(fullName ?? u.full_name, code ?? u.code, title ?? u.title, phone ?? u.phone, email ?? u.email, role ?? u.role, active === undefined ? u.active : active ? 1 : 0, u.id);
+    const email = email0 === undefined ? u.email : normEmail(email0);
+    if (email !== u.email) {
+      if (!email) return fail(res, 400, "L'adresse mail est obligatoire : elle sert à se connecter et à recevoir les codes.");
+      if (!isEmail(email)) return fail(res, 400, 'Adresse mail invalide.');
+      if (emailTaken(email, u.id)) return fail(res, 409, 'Un compte existe déjà avec cette adresse mail.');
+    }
+    const pwProblem = password ? passwordProblem(password) : null;
+    if (pwProblem) return fail(res, 400, pwProblem);
+    // l'identifiant suit l'adresse mail (comptes créés à partir de l'adresse)
+    const username = u.username.toLowerCase() === String(u.email || '').toLowerCase() ? email : u.username;
+    db.prepare('UPDATE users SET username = ?, full_name = ?, code = ?, title = ?, phone = ?, email = ?, role = ?, active = ? WHERE id = ?')
+      .run(username, fullName ?? u.full_name, code ?? u.code, title ?? u.title, phone ?? u.phone, email, role ?? u.role, active === undefined ? u.active : active ? 1 : 0, u.id);
+    // nouvelle adresse : les codes envoyés à l'ancienne ne valent plus
+    if (email !== u.email) db.prepare('UPDATE password_resets SET used = 1 WHERE user_id = ?').run(u.id);
+    // dépannage (envoi de mails en panne) : mot de passe provisoire, à changer à la connexion
     if (password) {
-      const p = passwordProblem(password);
-      if (p) return fail(res, 400, p);
       db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?').run(hashPassword(password), u.id);
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
     }
@@ -688,6 +707,7 @@ function addDays(iso, n) { return new Date(Date.parse(iso) + n * 86400000).toISO
 function minDate(e) { return [e.nextVPE, e.nextCompteurVP].filter(Boolean).sort()[0] || ''; }
 
 function safeDecode(s) { try { return decodeURIComponent(s); } catch { return s; } }
+const normEmail = (v) => String(v ?? '').trim().toLowerCase();
 function safeEqual(a, b) {
   const x = Buffer.from(String(a ?? '')), y = Buffer.from(String(b ?? ''));
   return x.length === y.length && crypto.timingSafeEqual(x, y);

@@ -1,11 +1,10 @@
-// Fonctions complémentaires : double authentification, connexion Microsoft
-// (fournisseur OIDC simulé), pièces jointes, étalons, sauvegarde + test de
-// restauration, envoi par mail (transport simulé), PDF et rappels.
+// Fonctions complémentaires : double authentification, comptes créés par adresse
+// mail et mot de passe choisi avec un code reçu par mail, pièces jointes, étalons,
+// sauvegarde + test de restauration, envoi par mail (transport simulé), PDF et rappels.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
@@ -75,40 +74,9 @@ test('TOTP : vecteurs RFC 6238 et anti-rejeu', () => {
   assert.throws(() => unseal(crypto.randomBytes(32), seal(key, 'secret')));
 });
 
-test('Sécurité et services : 2FA, Microsoft, pièces jointes, étalons, sauvegarde, mail, PDF, rappels', async (t) => {
+test('Sécurité et services : 2FA, comptes et codes par mail, pièces jointes, étalons, sauvegarde, mail, PDF, rappels', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-feat-'));
-  // fournisseur d'identité simulé (OIDC)
-  const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' };
-  let idp;
-  const codes = new Map();
-  const idpServer = http.createServer((req, res) => {
-    const u = new URL(req.url, idp);
-    const json = (o, st = 200) => { res.writeHead(st, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
-    if (u.pathname === '/.well-known/openid-configuration') return json({ issuer: idp, authorization_endpoint: idp + '/authorize', token_endpoint: idp + '/token', jwks_uri: idp + '/jwks' });
-    if (u.pathname === '/jwks') return json({ keys: [jwk] });
-    if (u.pathname === '/token') {
-      let b = '';
-      req.on('data', (c) => { b += c; });
-      req.on('end', () => {
-        const p = new URLSearchParams(b);
-        const c = codes.get(p.get('code'));
-        if (!c || p.get('client_secret') !== 'sec' || crypto.createHash('sha256').update(p.get('code_verifier')).digest('base64url') !== c.challenge) return json({ error: 'invalid_grant' }, 400);
-        const now = Math.floor(Date.now() / 1000);
-        const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-        const head = enc({ alg: 'RS256', kid: 'k1', typ: 'JWT' });
-        const body = enc({ iss: c.iss ?? idp, aud: 'client-1', sub: c.sub, email: c.email, name: 'Tech Microsoft', iat: now, exp: now + 300, nonce: c.nonce });
-        const sig = crypto.sign('RSA-SHA256', Buffer.from(`${head}.${body}`), privateKey).toString('base64url');
-        json({ id_token: `${head}.${body}.${sig}`, token_type: 'Bearer' });
-      });
-      return;
-    }
-    res.writeHead(404); res.end();
-  });
-  await new Promise((r) => idpServer.listen(0, '127.0.0.1', r));
-  idp = `http://127.0.0.1:${idpServer.address().port}`;
-
-  const env = { SMTP_URL: 'json', MAIL_FROM: 'Report-dresser <rapports@exemple.fr>', OIDC_ISSUER: idp, OIDC_CLIENT_ID: 'client-1', OIDC_CLIENT_SECRET: 'sec', BACKUP_KEEP: '3' };
+  const env = { SMTP_URL: 'json', MAIL_FROM: 'Report-dresser <rapports@exemple.fr>', BACKUP_KEEP: '3' };
   const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
   Object.assign(process.env, env);
   const errors = [];
@@ -118,23 +86,34 @@ test('Sécurité et services : 2FA, Microsoft, pièces jointes, étalons, sauveg
   app.locals.selfUrl = base;
   t.after(async () => {
     await closePdf();
-    server.close(); idpServer.close(); db.close();
+    server.close(); db.close();
     for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     delete process.env.PUBLIC_URL;
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
   const admin = client(base);
-  await admin.post('/api/setup', { token: setupToken, username: 'admin', password: 'Motdepasse123', fullName: 'Admin Test', code: 'A.TEST' });
-  assert.equal((await admin.login('admin', 'Motdepasse123')).status, 200);
-  assert.equal((await admin.get('/api/setup')).data.sso.enabled, true);
+  await admin.post('/api/setup', { token: setupToken, email: 'admin@exemple.fr', password: 'Motdepasse123', fullName: 'Admin Test', code: 'A.TEST' });
+  assert.equal((await admin.login('admin@exemple.fr', 'Motdepasse123')).status, 200);
+  assert.equal((await admin.get('/api/setup')).data.sso, undefined, 'plus de connexion Microsoft');
+  assert.equal((await admin.get('/api/auth/oidc/start')).status, 404);
+  // code reçu par mail (l'envoi se fait en arrière-plan)
+  async function codeFor(email) {
+    for (let i = 0; i < 100 && !sentForTests.some((m) => m.to === email); i++) await new Promise((r) => setTimeout(r, 20));
+    const m = sentForTests.filter((x) => x.to === email).at(-1);
+    assert.ok(m, `code envoyé à ${email}`);
+    const code = m.text.match(/: (\d{6})\n/)[1];
+    assert.ok(m.html.includes(code) && m.text.includes(`adresse mail : ${email}`));
+    return code;
+  }
+  const other = (code) => (code === '000000' ? '111111' : '000000');
 
   // ---------- double authentification ----------
   const setup = await admin.get('/api/me/2fa/setup');
   assert.equal(setup.status, 200);
   assert.match(setup.data.qr, /^data:image\/png;base64,/);
   const secret = setup.data.secret.replace(/\s/g, '');
-  const stored = db.prepare('SELECT totp_secret FROM users WHERE username = ?').get('admin').totp_secret;
+  const stored = db.prepare('SELECT totp_secret FROM users WHERE username = ?').get('admin@exemple.fr').totp_secret;
   assert.ok(stored.startsWith('v1.') && !stored.includes(secret), 'secret chiffré en base');
   assert.equal((await admin.post('/api/me/2fa/enable', { code: '000000' })).status, 400);
   const step = currentStep();
@@ -143,26 +122,48 @@ test('Sécurité et services : 2FA, Microsoft, pièces jointes, étalons, sauveg
   assert.equal(en.data.recoveryCodes.length, 8);
 
   const a2 = client(base);
-  const l1 = await a2.login('admin', 'Motdepasse123');
+  const l1 = await a2.login('admin@exemple.fr', 'Motdepasse123');
   assert.equal(l1.data.mfaRequired, true, 'le mot de passe seul ne suffit plus');
   assert.equal(l1.data.user, undefined);
   assert.equal((await a2.get('/api/me')).data.user, null, 'aucune session avant le 2e facteur');
   assert.equal((await a2.post('/api/login/mfa', { mfaToken: l1.data.mfaToken, code: totpAt(secret, step) })).status, 401, 'code déjà utilisé : refusé');
   const okRec = await a2.post('/api/login/mfa', { mfaToken: l1.data.mfaToken, code: en.data.recoveryCodes[0].toLowerCase() });
   assert.equal(okRec.status, 200, 'code de secours accepté');
-  const l2 = await a2.login('admin', 'Motdepasse123');
+  const l2 = await a2.login('admin@exemple.fr', 'Motdepasse123');
   assert.equal((await a2.post('/api/login/mfa', { mfaToken: l2.data.mfaToken, code: en.data.recoveryCodes[0] })).status, 401, 'code de secours à usage unique');
   for (let i = 0; i < 4; i++) await a2.post('/api/login/mfa', { mfaToken: l2.data.mfaToken, code: '111111' });
   assert.equal((await a2.post('/api/login/mfa', { mfaToken: l2.data.mfaToken, code: en.data.recoveryCodes[1] })).data.restart, true, 'jeton invalidé après 5 échecs');
 
-  // politique : 2FA obligatoire pour les responsables
+  // ---------- compte créé avec l'adresse mail, mot de passe choisi avec un code reçu par mail ----------
   await admin.refresh();
-  const resp = await admin.post('/api/admin/users', { username: 'resp', fullName: 'Resp Test', code: 'R.TEST', role: 'responsable', password: 'Provisoire123', email: 'resp@exemple.fr' });
+  sentForTests.length = 0;
+  const resp = await admin.post('/api/admin/users', { email: 'resp@exemple.fr', fullName: 'Resp Test', code: 'R.TEST', role: 'responsable' });
   assert.equal(resp.status, 200);
-  assert.equal((await admin.put('/api/admin/options', { require2fa: 'responsables' })).status, 200);
+  assert.equal((await admin.get('/api/admin/users')).data.find((u) => u.id === resp.data.id).hasPassword, false, 'compte en attente');
   const r1 = client(base);
-  await r1.login('resp', 'Provisoire123');
-  await r1.post('/api/me/password', { current: 'Provisoire123', next: 'Personnel1234' });
+  assert.equal((await r1.login('resp@exemple.fr', 'Personnel1234')).status, 401, 'pas encore de mot de passe');
+  assert.equal((await r1.post('/api/password/forgot', { email: 'pas-une-adresse' })).status, 400);
+  const unknown = await r1.post('/api/password/forgot', { email: 'inconnu@exemple.fr' });
+  assert.equal(unknown.status, 200, 'même réponse pour une adresse inconnue');
+  assert.deepEqual(Object.keys(unknown.data).sort(), ['minutes', 'ok']);
+  const fr = await r1.post('/api/password/forgot', { email: ' Resp@Exemple.fr ' });
+  assert.deepEqual(Object.keys(fr.data).sort(), ['minutes', 'ok'], 'le code ne transite que par mail');
+  const code1 = await codeFor('resp@exemple.fr');
+  assert.ok(!sentForTests.some((m) => m.to === 'inconnu@exemple.fr'));
+  assert.ok(!JSON.stringify(db.prepare('SELECT * FROM password_resets').all()).includes(code1), 'seule l\'empreinte du code est gardée');
+  assert.equal((await r1.post('/api/password/forgot', { email: 'resp@exemple.fr' })).status, 429, 'un code par minute au plus');
+  const reset = (c, email, code, password = 'Personnel1234') => c.post('/api/password/reset', { email, code, password });
+  assert.equal((await reset(r1, 'resp@exemple.fr', code1, 'court')).status, 400, 'règles du mot de passe');
+  assert.equal((await reset(r1, 'resp@exemple.fr', other(code1))).status, 400, 'code faux');
+  assert.equal((await reset(r1, 'inconnu@exemple.fr', code1)).status, 400, 'code lié au compte');
+  assert.equal((await reset(r1, 'resp@exemple.fr', `${code1.slice(0, 3)} ${code1.slice(3)}`)).status, 200, 'espace toléré dans le code');
+  assert.equal((await reset(r1, 'resp@exemple.fr', code1, 'Autre12345678')).status, 400, 'code à usage unique');
+  assert.equal((await r1.login('resp@exemple.fr', 'Personnel1234')).status, 200);
+  assert.equal((await r1.refresh()).data.user.mustChangePassword, false);
+  assert.ok((await admin.get('/api/admin/audit')).data.some((x) => x.action === 'password.reset'));
+
+  // politique : 2FA obligatoire pour les responsables
+  assert.equal((await admin.put('/api/admin/options', { require2fa: 'responsables' })).status, 200);
   const me = await r1.refresh();
   assert.equal(me.data.user.needs2fa, true);
   const blocked = await r1.get('/api/reports');
@@ -174,40 +175,30 @@ test('Sécurité et services : 2FA, Microsoft, pièces jointes, étalons, sauveg
   // réinitialisation par un admin
   assert.equal((await admin.post(`/api/admin/users/${resp.data.id}/reset-2fa`)).status, 200);
 
-  // ---------- connexion Microsoft (OIDC) ----------
-  const tech = await admin.post('/api/admin/users', { username: 'tech', fullName: 'Tech Test', code: 'T.TEST', role: 'technicien', password: 'Provisoire123', email: 'Tech@Exemple.fr' });
-  async function sso(c, { email, sub = 'sub-1', iss } = {}) {
-    const start = await c.get('/api/auth/oidc/start?next=/rapports');
-    assert.equal(start.status, 302);
-    const loc = new URL(start.headers.get('location'));
-    assert.equal(loc.origin + loc.pathname, idp + '/authorize');
-    assert.equal(loc.searchParams.get('code_challenge_method'), 'S256');
-    const code = crypto.randomBytes(8).toString('hex');
-    codes.set(code, { challenge: loc.searchParams.get('code_challenge'), nonce: loc.searchParams.get('nonce'), email, sub, iss });
-    return c.get(`/api/auth/oidc/callback?code=${code}&state=${encodeURIComponent(loc.searchParams.get('state'))}`);
-  }
+  // ---------- code expiré, code annulé après 5 erreurs, changement d'adresse ----------
+  const tech = await admin.post('/api/admin/users', { email: 'Tech@Exemple.fr', fullName: 'Tech Test', code: 'T.TEST', role: 'technicien' });
+  assert.equal(tech.status, 200);
+  assert.equal((await admin.post('/api/admin/users', { email: 'tech@exemple.fr', fullName: 'Doublon', code: 'D', role: 'technicien' })).status, 409, 'adresse déjà utilisée');
   const s1 = client(base);
-  const cb = await sso(s1, { email: 'tech@exemple.fr' });
-  assert.equal(cb.status, 303);
-  assert.equal(cb.headers.get('location'), '/rapports');
+  await s1.post('/api/password/forgot', { email: 'tech@exemple.fr' });
+  const code2 = await codeFor('tech@exemple.fr');
+  db.prepare("UPDATE password_resets SET expires_at = '2000-01-01T00:00:00.000Z' WHERE user_id = ?").run(tech.data.id);
+  assert.equal((await reset(s1, 'tech@exemple.fr', code2, 'Technicien123')).status, 400, 'code expiré');
+  db.prepare("UPDATE password_resets SET expires_at = '2999-01-01T00:00:00.000Z' WHERE user_id = ?").run(tech.data.id);
+  for (let i = 0; i < 5; i++) await reset(s1, 'tech@exemple.fr', other(code2), 'Technicien123');
+  assert.equal((await reset(s1, 'tech@exemple.fr', code2, 'Technicien123')).status, 400, 'code annulé après 5 erreurs');
+  // l'administrateur corrige l'adresse : l'identifiant suit, la personne demande un code à la nouvelle adresse
+  assert.equal((await admin.put(`/api/admin/users/${tech.data.id}`, { email: 'resp@exemple.fr' })).status, 409);
+  assert.equal((await admin.put(`/api/admin/users/${tech.data.id}`, { email: '' })).status, 400);
+  assert.equal((await admin.put(`/api/admin/users/${tech.data.id}`, { email: 'Tech.Test@exemple.fr' })).status, 200);
+  await s1.post('/api/password/forgot', { email: 'tech.test@exemple.fr' });
+  assert.equal((await reset(s1, 'tech.test@exemple.fr', await codeFor('tech.test@exemple.fr'), 'Technicien123')).status, 200);
+  assert.equal((await s1.login('tech@exemple.fr', 'Technicien123')).status, 401, 'ancienne adresse');
+  assert.equal((await s1.login('tech.test@exemple.fr', 'Technicien123')).status, 200);
   const sme = await s1.refresh();
-  assert.equal(sme.data.user.username, 'tech');
-  assert.equal(sme.data.user.sso, true);
-  assert.equal(sme.data.user.mustChangePassword, true);
-  assert.equal((await s1.get('/api/reports')).status, 200, 'mot de passe provisoire sans objet en connexion Microsoft');
-  // deuxième connexion : reconnu par l'identifiant Microsoft même si l'adresse change
-  const s2 = client(base);
-  assert.equal((await sso(s2, { email: 'autre@exemple.fr' })).status, 303);
-  assert.equal((await s2.refresh()).data.user.username, 'tech');
-  // inconnu, émetteur falsifié, état rejoué
-  const s3 = client(base);
-  const unk = await sso(s3, { email: 'inconnu@exemple.fr', sub: 'sub-2' });
-  assert.equal(unk.status, 302);
-  assert.match(unk.headers.get('location'), /^\/login\?sso_error=/);
-  assert.equal((await s3.get('/api/me')).data.user, null);
-  const bad = await sso(client(base), { email: 'tech@exemple.fr', iss: 'https://pirate.example' });
-  assert.match(bad.headers.get('location'), /sso_error=/);
-  assert.match((await s3.get('/api/auth/oidc/callback?code=x&state=invalide')).headers.get('location'), /sso_error=/);
+  assert.equal(sme.data.user.username, 'tech.test@exemple.fr');
+  assert.equal(sme.data.user.hasPassword, true);
+  assert.equal((await s1.get('/api/reports')).status, 200);
 
   // ---------- liste des clients ----------
   await admin.refresh();
@@ -239,7 +230,8 @@ test('Sécurité et services : 2FA, Microsoft, pièces jointes, étalons, sauveg
   assert.equal((await admin.get('/api/dashboard')).data.certificates.length, 1);
 
   // ---------- rappels ----------
-  await admin.put('/api/me', { email: 'admin@exemple.fr' });
+  await admin.put('/api/me', { email: 'pirate@exemple.fr', phone: '0102030405' });
+  assert.equal((await admin.get('/api/me')).data.user.email, 'admin@exemple.fr', 'adresse modifiable par un administrateur seulement');
   sentForTests.length = 0;
   const rem = await admin.post('/api/admin/reminders/run');
   assert.equal(rem.status, 200);
@@ -284,7 +276,7 @@ test('Sécurité et services : 2FA, Microsoft, pièces jointes, étalons, sauveg
       assert.equal(m.attachments[0].filename.endsWith('.pdf'), true);
       assert.ok(m.attachments[0].size > 1000);
       assert.ok(m.html.includes('Bonjour &lt;b&gt;test&lt;/b&gt;'), 'message échappé');
-      assert.equal(m.replyTo, 'Tech@Exemple.fr', 'le client répond au technicien');
+      assert.equal(m.replyTo, 'tech.test@exemple.fr', 'le client répond au technicien');
       assert.deepEqual((await s1.get(`/api/reports/${id}/email-defaults`)).data.to, ['client@exemple.fr', 'compta@exemple.fr'], 'adresses mémorisées pour ce client');
       assert.equal((await s1.post(`/api/reports/${id}/email`, { to: 'a@b' })).status, 400);
       // la session interne du navigateur PDF est supprimée
@@ -315,7 +307,7 @@ test('Sécurité et services : 2FA, Microsoft, pièces jointes, étalons, sauveg
   const { server: srv2, base: base2 } = await listen(r2.app);
   t.after(() => { srv2.close(); r2.db.close(); });
   const c2 = client(base2);
-  const l3 = await c2.login('admin', 'Motdepasse123');
+  const l3 = await c2.login('ADMIN@exemple.fr', 'Motdepasse123');
   assert.equal(l3.data.mfaRequired, true);
   const okr = await c2.post('/api/login/mfa', { mfaToken: l3.data.mfaToken, code: totpAt(secret, currentStep() + 1) });
   assert.equal(okr.status, 200, 'secret 2FA déchiffré après restauration');

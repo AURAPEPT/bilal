@@ -1,14 +1,13 @@
-// Fonctions complémentaires : double authentification, connexion Microsoft,
+// Fonctions complémentaires : double authentification, mot de passe oublié (code par mail),
 // photos et pièces jointes, certificats d'étalonnage, PDF, envoi par mail,
 // rappels d'échéances et sauvegardes automatiques.
 import crypto from 'node:crypto';
 import express from 'express';
 import QRCode from 'qrcode';
-import { audit, getSetting, setSetting } from './db.js';
-import { hasRole, verifyPassword, createSession, destroySession, COOKIE, hashPassword } from './auth.js';
+import { audit, getSetting, setSetting, tx } from './db.js';
+import { hasRole, verifyPassword, createSession, destroySession, COOKIE, hashPassword, passwordProblem } from './auth.js';
 import { newSecret, verifyTotp, otpauthUrl, newRecoveryCodes, hashRecovery, loadKey, seal, unseal } from './totp.js';
-import { oidcConfig, startLogin, finishLogin, claimEmail } from './oidc.js';
-import { mailEnabled, sendMail, parseRecipients, mailLayout, escHtml } from './mailer.js';
+import { mailEnabled, sendMail, parseRecipients, mailLayout, escHtml, isEmail } from './mailer.js';
 import { renderReportPdf, pdfEnabled } from './pdf.js';
 import { runBackup, listBackups, zipBackup } from './backup.js';
 
@@ -58,23 +57,46 @@ export function createFeatures(ctx) {
     return false;
   }
 
-  // =================== connexion Microsoft ===================
-  const ssoInfo = () => { const c = oidcConfig(); return c ? { enabled: true, label: c.label } : { enabled: false }; };
-  function findSsoUser(claims) {
-    const subject = crypto.createHash('sha256').update(`${claims.iss}|${claims.sub}`).digest('hex');
-    let u = db.prepare('SELECT * FROM users WHERE sso_subject = ?').get(subject);
-    const email = claimEmail(claims);
-    if (!u && email) u = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
-    if (!u && email && process.env.OIDC_AUTO_CREATE === 'technicien') {
-      const name = String(claims.name || email.split('@')[0]).slice(0, 80);
-      const code = name.split(/\s+/).map((p, i, a) => (i < a.length - 1 ? p[0] + '.' : p)).join('').toUpperCase().slice(0, 30);
-      const info = db.prepare(`INSERT INTO users(username, password_hash, full_name, code, email, role) VALUES (?, ?, ?, ?, ?, 'technicien')`)
-        .run(email, hashPassword(crypto.randomBytes(24).toString('base64url') + '1a'), name, code, email);
-      u = userById(Number(info.lastInsertRowid));
-      audit(db, u.id, 'user.create.sso', null, { email });
+  // =================== mot de passe oublié : code à 6 chiffres envoyé par mail ===================
+  // Sert aussi à la première connexion : l'administrateur crée le compte avec l'adresse mail,
+  // l'utilisateur choisit lui-même son mot de passe. Seule l'empreinte du code est enregistrée.
+  const RESET_MINUTES = 15;
+  const RESET_TRIES = 5;
+  // version test (site statique, sans mail) : le code est affiché à l'écran au lieu d'être envoyé
+  const showCodeOnScreen = () => process.env.REPORT_DRESSER_VERSION_TEST === '1' && !mailEnabled();
+  const resetHash = (userId, code) => crypto.createHmac('sha256', key).update(`reset|${userId}|${code}`).digest('base64url');
+  const sameHash = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+  const userByEmail = (email) => db.prepare('SELECT * FROM users WHERE lower(email) = ? AND active = 1').get(email);
+  const hits = new Map(); // clé -> heures des dernières demandes
+  function tooMany(k, max, ms) {
+    const now = Date.now();
+    const list = (hits.get(k) || []).filter((x) => now - x < ms);
+    const over = list.length >= max;
+    if (!over) list.push(now);
+    hits.set(k, list);
+    if (hits.size > 10000) for (const [x, v] of hits) if (!v.some((y) => now - y < 3600000)) hits.delete(x);
+    return over;
+  }
+  async function sendResetMail(u, code) {
+    const site = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
+    const subject = 'Report-dresser : votre code pour le mot de passe';
+    const text = `Bonjour ${u.full_name},\n\nVotre code pour créer ou changer votre mot de passe Report-dresser : ${code}\n\n`
+      + `Il est valable ${RESET_MINUTES} minutes et ne sert qu'une fois. Saisissez-le sur la page « Mot de passe oublié ? »${site ? ` (${site}/login)` : ''}.\n`
+      + `Votre identifiant de connexion est votre adresse mail : ${u.email}\n\n`
+      + "Si vous n'avez rien demandé, ignorez ce message : votre mot de passe actuel reste valable.";
+    const html = mailLayout('Votre code Report-dresser', `<p>Bonjour ${escHtml(u.full_name)},</p>
+<p>Voici votre code pour créer ou changer votre mot de passe Report-dresser :</p>
+<p style="font-size:28px;font-weight:bold;letter-spacing:6px;font-family:Consolas,monospace;margin:18px 0">${escHtml(code)}</p>
+<p>Il est valable <b>${RESET_MINUTES} minutes</b> et ne sert qu'une fois. Saisissez-le sur la page « Mot de passe oublié ? »${site ? ` de <a href="${escHtml(site)}/login">${escHtml(site)}</a>` : ''}.</p>
+<p>Votre identifiant de connexion est votre adresse mail : <b>${escHtml(u.email)}</b></p>
+<p style="color:#64748b">Si vous n'avez rien demandé, ignorez ce message : votre mot de passe actuel reste valable.</p>`);
+    try {
+      await sendMail({ to: [u.email], subject, text, html });
+      logMail('mot-de-passe', null, [u.email], subject, 'envoye', null, u.id);
+    } catch (e) {
+      logMail('mot-de-passe', null, [u.email], subject, 'erreur', e.message, u.id);
+      log.error?.(e);
     }
-    if (u && u.sso_subject !== subject) db.prepare('UPDATE users SET sso_subject = ? WHERE id = ?').run(subject, u.id);
-    return u ? userById(u.id) : null;
   }
 
   // =================== mails ===================
@@ -217,30 +239,63 @@ export function createFeatures(ctx) {
       ctx.openSession(req, res, userById(u.id), 'password');
     });
 
-    api.get('/auth/oidc/start', wrap(async (req, res) => {
-      const cfg = oidcConfig();
-      if (!cfg) return fail(res, 404, 'Connexion Microsoft non configurée.');
-      const next = String(req.query.next || '/');
-      // uniquement un chemin local (« //site » ou « /\\site » mèneraient ailleurs)
-      res.redirect(302, await startLogin(cfg, /^\/(?![\/\\])[^\\\s]*$/.test(next) ? next : '/'));
-    }));
-    api.get('/auth/oidc/callback', wrap(async (req, res) => {
-      const cfg = oidcConfig();
-      if (!cfg) return fail(res, 404, 'Connexion Microsoft non configurée.');
-      const back = (msg) => res.redirect(302, '/login?sso_error=' + encodeURIComponent(msg));
-      if (req.query.error) return back(String(req.query.error_description || req.query.error).slice(0, 200));
-      try {
-        const { claims, next } = await finishLogin(cfg, req.query);
-        const u = findSsoUser(claims);
-        if (!u) {
-          audit(db, null, 'login.fail', null, { sso: claimEmail(claims) });
-          return back(`Aucun compte Report-dresser n'est associé à ${claimEmail(claims) || 'ce compte'}. Demandez à un administrateur d'enregistrer cette adresse mail sur votre compte.`);
-        }
-        if (!u.active) return back('Ce compte est désactivé.');
-        res.redirectAfterLogin = next;
-        ctx.openSession(req, res, u, 'sso');
-      } catch (e) { log.error?.(e); back(e.message); }
-    }));
+    // 1) demande d'un code : même réponse que l'adresse existe ou non
+    api.post('/password/forgot', (req, res) => {
+      const email = String(req.body?.email || '').trim().toLowerCase();
+      if (!isEmail(email)) return fail(res, 400, 'Adresse mail invalide.');
+      if (!mailEnabled() && !showCodeOnScreen()) {
+        return fail(res, 503, "L'envoi de mails n'est pas encore configuré sur le serveur : demandez à un administrateur.");
+      }
+      if (tooMany(`ip|${req.ip}`, 30, 3600000) || tooMany(`mail|${email}`, 5, 3600000)) return fail(res, 429, 'Trop de demandes : réessayez dans une heure.');
+      if (tooMany(`mail1|${email}`, 1, 60000)) return fail(res, 429, "Un code vient d'être envoyé : attendez une minute avant d'en demander un autre.");
+      const out = { ok: true, minutes: RESET_MINUTES };
+      const u = userByEmail(email);
+      if (u) {
+        const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+        tx(db, () => {
+          db.prepare("DELETE FROM password_resets WHERE created_at < datetime('now', '-1 day')").run();
+          db.prepare('UPDATE password_resets SET used = 1 WHERE user_id = ? AND used = 0').run(u.id);
+          db.prepare('INSERT INTO password_resets(user_id, code_hash, expires_at) VALUES (?, ?, ?)')
+            .run(u.id, resetHash(u.id, code), new Date(Date.now() + RESET_MINUTES * 60000).toISOString());
+        });
+        audit(db, u.id, 'password.forgot', null, { ip: req.ip });
+        if (showCodeOnScreen()) out.testCode = code;
+        // envoi en arrière-plan : la réponse ne dépend pas de l'existence du compte
+        else sendResetMail(u, code).catch((e) => log.error?.(e));
+      } else {
+        audit(db, null, 'password.forgot', null, { email: email.slice(0, 120), unknown: true, ip: req.ip });
+        if (showCodeOnScreen()) out.testUnknown = true;
+      }
+      res.json(out);
+    });
+    // 2) code + nouveau mot de passe
+    api.post('/password/reset', (req, res) => {
+      const email = String(req.body?.email || '').trim().toLowerCase();
+      const code = String(req.body?.code || '').replace(/\D/g, '');
+      const pw = req.body?.password;
+      if (tooMany(`reset|${req.ip}`, 30, 3600000)) return fail(res, 429, 'Trop d’essais : réessayez dans une heure.');
+      const problem = passwordProblem(pw);
+      if (problem) return fail(res, 400, problem);
+      const BAD = 'Code incorrect ou expiré. Vérifiez le dernier mail reçu ou demandez un nouveau code.';
+      const u = isEmail(email) ? userByEmail(email) : null;
+      const r = u && db.prepare('SELECT * FROM password_resets WHERE user_id = ? AND used = 0 ORDER BY id DESC LIMIT 1').get(u.id);
+      if (!r || r.expires_at < new Date().toISOString()) return fail(res, 400, BAD);
+      if (code.length !== 6 || !sameHash(resetHash(u.id, code), r.code_hash)) {
+        const tries = r.tries + 1;
+        // au 5e code faux, le code est annulé : il faut en demander un nouveau
+        db.prepare('UPDATE password_resets SET tries = ?, used = ? WHERE id = ?').run(tries, tries >= RESET_TRIES ? 1 : 0, r.id);
+        audit(db, u.id, 'password.reset.fail', null, { ip: req.ip });
+        return fail(res, 400, BAD);
+      }
+      tx(db, () => {
+        db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?').run(hashPassword(pw), u.id);
+        db.prepare('UPDATE password_resets SET used = 1 WHERE user_id = ?').run(u.id);
+        // les sessions ouvertes ailleurs sont fermées
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+      });
+      audit(db, u.id, 'password.reset', null, { ip: req.ip });
+      res.json({ ok: true });
+    });
   }
 
   // =================== routes connectées ===================
@@ -499,11 +554,11 @@ export function createFeatures(ctx) {
     }));
   }
 
-  const capabilities = () => ({ mail: mailEnabled(), pdf: pdfEnabled(), sso: ssoInfo().enabled });
+  const capabilities = () => ({ mail: mailEnabled(), pdf: pdfEnabled() });
   const certAlerts = () => latestCertificates().filter((c) => c.valid_until <= addDays(today(), 45)).map((c) => ({ ...c, label: KIND_LABEL[c.kind] }));
 
   return {
-    startMfa, ssoInfo, registerPublic, registerAuthed, registerAdmin, capabilities, certAlerts,
+    startMfa, registerPublic, registerAuthed, registerAdmin, capabilities, certAlerts,
     jobs: { startScheduler, runReminders, runBackup: () => runBackup(db, dataDir, { reason: 'manuel' }) },
   };
 }
