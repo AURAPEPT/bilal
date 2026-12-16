@@ -5,6 +5,8 @@
 #   sudo bash installer.sh
 # Le script peut être relancé sans risque : il met à jour le code et redémarre l'application.
 set -euo pipefail
+# fichiers créés lisibles par tous mais modifiables par root seulement
+umask 022
 
 REPO="https://github.com/AURAPEPT/bilal.git"
 BRANCH="${BRANCH:-claude/gracious-pascal-yphy7h}"
@@ -58,9 +60,11 @@ fi
 if [ ! -f "$DEPLOY/.env" ]; then
   echo
   read -r -p "Nom de domaine du site (ex. report.mon-entreprise.fr) : " DOMAIN
-  [ -n "$DOMAIN" ] || { echo "Nom de domaine obligatoire."; exit 1; }
-  sed -e "s#^DOMAIN=.*#DOMAIN=$DOMAIN#" -e "s#^PUBLIC_URL=.*#PUBLIC_URL=https://$DOMAIN#" "$DEPLOY/.env.example" > "$DEPLOY/.env"
-  chmod 600 "$DEPLOY/.env"
+  # accepte aussi « https://report.exemple.fr/ » : on garde seulement le nom
+  DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"
+  [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "Nom de domaine invalide : « $DOMAIN »"; exit 1; }
+  # .env contiendra des mots de passe : lisible par root seulement
+  ( umask 077; sed -e "s#^DOMAIN=.*#DOMAIN=$DOMAIN#" -e "s#^PUBLIC_URL=.*#PUBLIC_URL=https://$DOMAIN#" "$DEPLOY/.env.example" > "$DEPLOY/.env" )
   echo "Réglages enregistrés dans $DEPLOY/.env (mail : à compléter plus tard, voir DEPLOIEMENT.md)."
 fi
 
