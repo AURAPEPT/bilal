@@ -18,6 +18,20 @@ Tout ce qui est dans le dossier `deploy/` est prêt à l'emploi :
 | `Caddyfile` | HTTPS automatique devant l'application |
 | `.env.example` | modèle des réglages (domaine, mail…) ; le vrai `.env` reste sur le serveur |
 
+## Ce que ça coûte : seul le serveur est payant
+
+| Poste | Coût | Solution |
+|---|---|---|
+| Serveur (VPS) | **payant**, le plus petit modèle suffit | OVHcloud, gamme VPS (étape 1) |
+| Logiciels | gratuit | Ubuntu, Docker, Caddy, Node.js : logiciels libres |
+| Certificat HTTPS (cadenas) | gratuit | Let's Encrypt, obtenu et renouvelé tout seul par Caddy |
+| Nom de domaine | gratuit | sous-domaine du domaine de l'entreprise, ou adresse gratuite DuckDNS (étape 2) |
+| Envoi des mails | gratuit | boîte Office 365 existante, compte Gmail dédié ou offre gratuite de Brevo (étape 5) |
+| Sauvegardes | gratuit | sauvegarde de nuit intégrée à l'application + copie téléchargée sur le réseau de l'entreprise (étape 8) |
+
+Aucun abonnement n'est nécessaire en plus du serveur. Les limites des offres gratuites (nombre de mails
+par jour, etc.) peuvent changer : vérifiez-les au moment de l'inscription.
+
 ---
 
 ## 1. Commander le serveur
@@ -30,8 +44,10 @@ Il faut au minimum :
   laisse de la marge ;
 - **Emplacement** : un datacenter **en France** ou dans l'UE, conseillé pour des données clients (RGPD).
 
-Hébergeur conseillé : **OVHcloud**, gamme VPS, en choisissant un datacenter en France. Vérifiez sur la
-page de commande les caractéristiques exactes et le prix de l'offre, qui changent régulièrement.
+Hébergeur conseillé : **OVHcloud**, gamme VPS, en choisissant un datacenter en France. Le plus petit
+modèle (VPS-1) suffit largement. Vérifiez sur la page de commande les caractéristiques exactes, le prix
+et le prix au renouvellement, qui changent régulièrement. Les options payantes proposées pendant la
+commande ne sont pas nécessaires.
 
 Pendant la commande :
 
@@ -40,17 +56,34 @@ Pendant la commande :
    mail.
 3. Notez l'**adresse IPv4** du serveur.
 
-## 2. Nom de domaine
+## 2. Nom de domaine (gratuit)
 
-Le site a besoin d'une adresse, par exemple `report.votre-entreprise.fr`. Dans la zone DNS du domaine
-(chez OVHcloud, Gandi, ou le service informatique de l'entreprise), créez un enregistrement :
+Le site a besoin d'une adresse. Deux solutions gratuites :
+
+**A. Un sous-domaine du domaine de l'entreprise (conseillé)**, par exemple `report.votre-entreprise.fr`.
+Il ne coûte rien de plus : demandez au service informatique d'ajouter dans la zone DNS du domaine cet
+enregistrement :
 
 | Type | Nom | Valeur |
 |---|---|---|
 | `A` | `report` | l'adresse IPv4 du VPS |
 
+**B. Une adresse gratuite DuckDNS**, par exemple `report-dresser.duckdns.org`, si un sous-domaine de
+l'entreprise n'est pas possible :
+
+1. Sur https://www.duckdns.org, connectez-vous avec un compte Google ou GitHub.
+2. Choisissez un nom (`report-dresser`…) et ajoutez-le.
+3. Dans la colonne de l'adresse IP, saisissez l'**adresse IPv4 du VPS** et enregistrez.
+
+Le certificat HTTPS gratuit fonctionne avec cette adresse. C'est un service gratuit tenu par des
+bénévoles, sans garantie : pour un outil d'entreprise, la solution A est plus sûre.
+
+> N'utilisez pas l'adresse technique fournie par OVHcloud (`vps-….vps.ovh.net`) : la limite de
+> certificats gratuits de Let's Encrypt est partagée entre tous les serveurs de ce domaine, le
+> certificat risque d'être refusé.
+
 Le changement prend de quelques minutes à quelques heures. Pour vérifier depuis un PC :
-`nslookup report.votre-entreprise.fr`. La réponse doit être l'adresse du VPS.
+`nslookup report.votre-entreprise.fr` (ou votre adresse DuckDNS). La réponse doit être l'adresse du VPS.
 
 > Le certificat HTTPS ne peut être obtenu qu'une fois le DNS en place **et** les ports 80 et 443
 > ouverts. Le script ouvre les ports. Si vous lancez l'installation trop tôt, ce n'est pas grave :
@@ -107,18 +140,32 @@ passe. Éditez les réglages sur le serveur :
 sudo nano /opt/report-dresser/report-dresser/deploy/.env
 ```
 
-Renseignez `SMTP_URL` et `MAIL_FROM`. Deux possibilités :
+Renseignez `SMTP_URL` et `MAIL_FROM`. Trois possibilités gratuites, de la plus professionnelle à la
+plus simple :
 
-- **Office 365 de l'entreprise** :
-  `smtp://rapports%40votre-entreprise.fr:MOTDEPASSE@smtp.office365.com:587`.
+- **Une boîte Office 365 de l'entreprise** (déjà payée par l'entreprise, rien en plus), par exemple
+  une boîte `rapports@…` :
+  `SMTP_URL=smtp://rapports%40votre-entreprise.fr:MOTDEPASSE@smtp.office365.com:587`
+  et `MAIL_FROM=Report-dresser <rapports@votre-entreprise.fr>`.
   Attention : Microsoft désactive par défaut, **fin décembre 2026**, l'envoi SMTP par identifiant et
-  mot de passe pour les tenants existants. L'administrateur Microsoft 365 peut le réactiver pour la
-  boîte d'envoi. À voir avec le service informatique.
-- **Un service d'envoi**, par exemple Brevo (français, offre gratuite limitée en nombre de mails par
-  jour) : `smtp://IDENTIFIANT:CLE_SMTP@smtp-relay.brevo.com:587`. Il faut déclarer le domaine
-  d'expédition chez le service (enregistrements SPF/DKIM) pour que les mails n'arrivent pas en spam.
+  mot de passe pour les tenants existants. L'administrateur Microsoft 365 peut le réactiver pour cette
+  boîte. À voir avec le service informatique.
+- **Un compte Gmail dédié**, gratuit, par exemple `report.dresser@gmail.com`. Google limite un compte
+  personnel à 500 mails par jour, ce qui suffit largement.
+  1. Créez le compte, puis activez la **validation en deux étapes** (compte Google › Sécurité).
+  2. Créez un **mot de passe d'application** (compte Google › Sécurité › Mots de passe des
+     applications) : un code de 16 caractères, à écrire sans espaces.
+  3. `SMTP_URL=smtp://report.dresser%40gmail.com:MOTDEPASSEAPPLI@smtp.gmail.com:587`
+     et `MAIL_FROM=Report-dresser <report.dresser@gmail.com>` (même adresse que le compte).
 
-Dans l'adresse, un `@` contenu dans l'identifiant s'écrit `%40`.
+  Les clients voient alors une adresse `@gmail.com` comme expéditeur.
+- **Brevo**, service d'envoi français, offre gratuite limitée à 300 mails par jour :
+  `smtp://IDENTIFIANT:CLE_SMTP@smtp-relay.brevo.com:587`. Pour que les mails n'arrivent pas en spam,
+  il faut déclarer le domaine d'expédition chez Brevo (enregistrements SPF/DKIM), ce qui demande un
+  domaine à vous (pas une adresse DuckDNS).
+
+Dans l'adresse, un `@` contenu dans l'identifiant s'écrit `%40`, et un caractère spécial du mot de
+passe (`@`, `:`, `/`, `#`…) doit aussi être encodé : l'exemple `.env.example` le rappelle.
 
 Puis redémarrez et testez :
 
@@ -175,8 +222,9 @@ en garder une copie ailleurs, au choix :
   ssh ubuntu@ADRESSE_DU_VPS "rm ~/rd-sauvegardes.tgz"
   ```
 
-- en plus, si l'hébergeur propose une option de **sauvegarde automatique du VPS**, elle protège tout le
-  serveur.
+- en plus, la **sauvegarde automatique du VPS** de l'hébergeur protège tout le serveur. Chez OVHcloud,
+  l'offre VPS annonce une sauvegarde automatique quotidienne incluse : vérifiez dans l'espace client
+  qu'elle est bien active. Les options de sauvegarde plus longues sont payantes et pas indispensables.
 
 Une sauvegarde contient toutes les données des clients : rangez-la dans un endroit protégé.
 
