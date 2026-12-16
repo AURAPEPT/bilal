@@ -8,7 +8,7 @@ export default async function profile(main) {
   const u = state.user;
   const { signature } = await get('/me/signature');
   main.innerHTML = `
-  <div class="page-head"><div><h1>Mon profil</h1><div class="sub muted">${esc(u.username)} · ${esc(ROLE_LABELS[u.role])}</div></div></div>
+  <div class="page-head"><div><h1>Mon profil</h1><div class="sub muted">${esc(u.email || u.username)} · ${esc(ROLE_LABELS[u.role])}</div></div></div>
   ${u.needs2fa && !u.mustChangePassword ? `<div class="banner warn">${icon('shield')}<span>La double authentification est obligatoire pour votre compte : configurez-la ci-dessous pour accéder à Report-dresser.</span></div>` : ''}
   ${u.mustChangePassword ? `<div class="banner warn">${icon('key')}<span>Votre mot de passe a été défini par un administrateur : choisissez un nouveau mot de passe personnel.</span></div>` : ''}
   <div class="grid-2">
@@ -19,7 +19,8 @@ export default async function profile(main) {
         <div class="kv"><span>Nom imprimé sur les rapports</span><b class="mono">${esc(u.code)}</b></div>
         <label class="field"><span class="lbl">Fonction</span><input name="title" value="${esc(u.title || '')}" placeholder="ex. Agent Technique d'Intervention"></label>
         <label class="field"><span class="lbl">Téléphone portable</span><input name="phone" value="${esc(u.phone || '')}" inputmode="tel"><small class="help">Imprimé sur le courrier d'anomalies (FOR SCE 022).</small></label>
-        <label class="field"><span class="lbl">E-mail</span><input name="email" type="email" value="${esc(u.email || '')}"></label>
+        <div class="kv"><span>Adresse mail (connexion)</span><b>${esc(u.email || '—')}</b></div>
+        <p class="muted small">L'adresse mail sert à vous connecter et à recevoir les codes de mot de passe : seul un administrateur peut la modifier.</p>
         <div><button class="btn primary">${icon('save')}Enregistrer</button></div>
       </form>
     </section>
@@ -126,10 +127,6 @@ function mountTfa(box, main) {
   const u = state.user;
   if (STATIC) {
     box.innerHTML = `<h3>${icon('shield')}Double authentification</h3><p class="muted small">Disponible uniquement sur la version installée sur un serveur (pas dans cette version test).</p>`;
-    return;
-  }
-  if (u.sso) {
-    box.innerHTML = `<h3>${icon('shield')}Double authentification</h3><p class="muted small">Vous êtes connecté avec votre compte Microsoft : la double authentification est gérée par Microsoft.${u.totpEnabled ? ' Elle reste aussi active pour la connexion par mot de passe.' : ''}</p>`;
     return;
   }
   if (u.totpEnabled) {

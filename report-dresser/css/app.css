@@ -553,10 +553,6 @@ output.computed.err { background: var(--ko-bg); border-color: #f1b7b7; color: va
 }
 
 /* ---- connexion : 2FA et Microsoft ---- */
-.or { display: flex; align-items: center; gap: 10px; color: var(--ink-3); font-size: 12.5px; }
-.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-.sso-btn { display: flex; align-items: center; justify-content: center; gap: 10px; background: #fff; border: 1px solid var(--line-2); color: var(--ink); font-weight: 600; }
-.sso-btn:hover { background: var(--blue-50); text-decoration: none; }
 .otp { font-size: 20px; letter-spacing: .25em; text-align: center; }
 .tfa-setup { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
 .tfa-setup .qr { border: 1px solid var(--line); border-radius: 8px; padding: 6px; background: #fff; }

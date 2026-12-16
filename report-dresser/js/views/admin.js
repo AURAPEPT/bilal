@@ -33,11 +33,12 @@ async function users(body) {
   body.innerHTML = `
   <div class="card">
     <div class="card-head"><h3>Comptes (${list.length})</h3><button class="btn primary" id="add">${icon('plus')}Nouvel utilisateur</button></div>
-    <div class="table-wrap"><table class="table"><thead><tr><th>Nom</th><th>Identifiant</th><th>Nom imprimé</th><th>Rôle</th><th>Signature</th><th>2FA</th><th>Dernière connexion</th><th>État</th><th></th></tr></thead><tbody>
-    ${list.map((u) => `<tr class="${u.active ? '' : 'inactive'}"><td><b>${esc(u.fullName)}</b><br><small class="muted">${esc(u.title || '')}</small></td><td class="mono">${esc(u.username)}</td><td class="mono">${esc(u.code)}</td>
+    <p class="muted small">Chaque compte est créé avec l'<b>adresse mail</b> de la personne. Elle crée ensuite son mot de passe elle-même : page de connexion › <b>« Première connexion ou mot de passe oublié ? »</b>, puis le code à 6 chiffres reçu par mail.${opts.capabilities?.mail ? '' : STATIC ? ' Dans cette version test, le code s\'affiche à l\'écran.' : ' <b class="txt-ko">L\'envoi de mails n\'est pas encore configuré sur le serveur : les codes ne peuvent pas partir.</b>'}</p>
+    <div class="table-wrap"><table class="table"><thead><tr><th>Nom</th><th>Adresse mail</th><th>Nom imprimé</th><th>Rôle</th><th>Signature</th><th>2FA</th><th>Dernière connexion</th><th>État</th><th></th></tr></thead><tbody>
+    ${list.map((u) => `<tr class="${u.active ? '' : 'inactive'}"><td><b>${esc(u.fullName)}</b><br><small class="muted">${esc(u.title || '')}</small></td><td class="small">${esc(u.email || u.username)}</td><td class="mono">${esc(u.code)}</td>
       <td><span class="tag role-${u.role}">${esc(ROLE_LABELS[u.role])}</span></td><td>${u.hasSignature ? icon('check', 'txt-ok') : '<span class="muted">—</span>'}</td>
-      <td>${u.totpEnabled ? '<span class="pill pill-valid">Active</span>' : '<span class="muted">—</span>'}${u.ssoLinked ? ' <span class="tag">Microsoft</span>' : ''}</td>
-      <td class="small">${esc(fmtDateTime(u.lastLogin))}</td><td>${u.active ? '<span class="pill pill-valid">Actif</span>' : '<span class="pill pill-cancel">Désactivé</span>'}</td>
+      <td>${u.totpEnabled ? '<span class="pill pill-valid">Active</span>' : '<span class="muted">—</span>'}</td>
+      <td class="small">${esc(fmtDateTime(u.lastLogin))}</td><td>${!u.active ? '<span class="pill pill-cancel">Désactivé</span>' : u.hasPassword ? '<span class="pill pill-valid">Actif</span>' : '<span class="pill pill-draft" title="La personne n\'a pas encore créé son mot de passe">En attente</span>'}</td>
       <td class="r"><button class="btn small" data-edit="${u.id}">${icon('edit')}Modifier</button></td></tr>`).join('')}
     </tbody></table></div>
   </div>
@@ -57,18 +58,17 @@ async function users(body) {
 
 function userForm(u, done) {
   const isNew = !u;
-  const genPw = () => { const a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ'; const d = '23456789'; const r = (s) => s[crypto.getRandomValues(new Uint32Array(1))[0] % s.length]; let p = ''; for (let i = 0; i < 9; i++) p += r(a); return p + r(d) + r(d) + r(d); };
   modal({
     title: isNew ? 'Nouvel utilisateur' : `Modifier ${u.fullName}`,
     body: `<form class="field-grid" id="uf">
       <label class="field w-md"><span class="lbl">Nom complet<i class="req">*</i></span><input name="fullName" value="${esc(u?.fullName || '')}" required></label>
       <label class="field w-sm"><span class="lbl">Nom imprimé<i class="req">*</i></span><input name="code" value="${esc(u?.code || '')}" placeholder="ex. SM.DUPONT" required></label>
-      <label class="field w-sm"><span class="lbl">Identifiant<i class="req">*</i></span><input name="username" value="${esc(u?.username || '')}" ${isNew ? '' : 'disabled'} autocomplete="off"></label>
+      <label class="field w-md"><span class="lbl">Adresse mail<i class="req">*</i></span><input name="email" type="email" value="${esc(u?.email || '')}" required autocomplete="off" autocapitalize="off" spellcheck="false"><small class="help">Sert à se connecter et à recevoir le code pour créer le mot de passe.</small></label>
       <label class="field w-sm"><span class="lbl">Rôle</span><select name="role">${Object.entries(ROLE_LABELS).map(([k, v]) => `<option value="${k}" ${(u?.role || 'technicien') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label class="field w-md"><span class="lbl">Fonction</span><input name="title" value="${esc(u?.title || '')}"></label>
       <label class="field w-sm"><span class="lbl">Téléphone</span><input name="phone" value="${esc(u?.phone || '')}"></label>
-      <label class="field w-md"><span class="lbl">E-mail</span><input name="email" type="email" value="${esc(u?.email || '')}"></label>
-      <label class="field w-md"><span class="lbl">${isNew ? 'Mot de passe provisoire<i class="req">*</i>' : 'Réinitialiser le mot de passe'}</span><input name="password" value="${isNew ? genPw() : ''}" autocomplete="off" class="mono" placeholder="${isNew ? '' : 'laisser vide pour ne pas changer'}"><small class="help">L'utilisateur devra le changer à sa première connexion.</small></label>
+      ${isNew ? '' : `<details class="full"><summary class="small">Dépannage : définir un mot de passe provisoire</summary>
+        <label class="field w-md"><span class="lbl">Mot de passe provisoire</span><input name="password" autocomplete="off" class="mono" placeholder="laisser vide pour ne pas changer"><small class="help">Seulement si l'envoi de mails ne fonctionne pas : la personne devra le changer à sa connexion. Sinon, elle utilise « Mot de passe oublié ? ».</small></label></details>`}
       ${isNew ? '' : `<label class="check full"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}><span>Compte actif</span></label>`}
       ${!isNew && u.totpEnabled ? `<div class="full banner info">${icon('shield')}<span>Double authentification active. Si l'utilisateur a perdu son téléphone et ses codes de secours : <button type="button" class="btn small" id="reset2fa">Réinitialiser la 2FA</button></span></div>` : ''}
     </form>`,
@@ -82,9 +82,9 @@ function userForm(u, done) {
       onClick: async (w) => {
         const f = w.querySelector('#uf');
         const d = Object.fromEntries(new FormData(f));
-        if (!isNew) { d.active = f.querySelector('[name=active]').checked; if (!d.password) delete d.password; delete d.username; }
+        if (!isNew) { d.active = f.querySelector('[name=active]').checked; if (!d.password) delete d.password; }
         if (isNew) await post('/admin/users', d); else await put(`/admin/users/${u.id}`, d);
-        toast(isNew ? `Compte créé. Communiquez le mot de passe provisoire : ${d.password}` : 'Utilisateur mis à jour', 'success', isNew ? 12000 : 3800);
+        toast(isNew ? `Compte créé pour ${d.email}. Prévenez la personne : sur la page de connexion, « Première connexion ou mot de passe oublié ? » pour recevoir son code.` : 'Utilisateur mis à jour', 'success', isNew ? 12000 : 3800);
         return true;
       },
     }],
@@ -226,8 +226,8 @@ const ACTIONS = {
   'signature.update': 'Signature modifiée', 'report.create': 'Rapport créé', 'report.update': 'Rapport modifié', 'report.delete': 'Brouillon supprimé',
   'report.validate': 'Rapport validé', 'report.newVersion': 'Nouvelle version', 'report.cancel': 'Rapport annulé', 'report.excel': 'Export Excel',
   'export.base': 'Export de la base', 'user.create': 'Utilisateur créé', 'user.update': 'Utilisateur modifié', 'refs.update': 'Paramètres modifiés',
-  'lists.update': 'Liste modifiée', 'template.import': 'Modèle importé', 'login.sso': 'Connexion Microsoft', '2fa.enable': '2FA activée', '2fa.disable': '2FA désactivée',
-  '2fa.reset': '2FA réinitialisée', '2fa.recovery': 'Code de secours utilisé', 'user.create.sso': 'Compte créé (Microsoft)', 'attachment.add': 'Pièce jointe ajoutée',
+  'lists.update': 'Liste modifiée', 'template.import': 'Modèle importé', 'password.forgot': 'Code de mot de passe demandé', 'password.reset': 'Mot de passe créé avec un code mail', 'password.reset.fail': 'Code de mot de passe erroné', '2fa.enable': '2FA activée', '2fa.disable': '2FA désactivée',
+  '2fa.reset': '2FA réinitialisée', '2fa.recovery': 'Code de secours utilisé', 'attachment.add': 'Pièce jointe ajoutée',
   'attachment.delete': 'Pièce jointe supprimée', 'report.pdf': 'PDF généré', 'report.email': 'Rapport envoyé par mail', 'certificate.add': 'Certificat ajouté',
   'certificate.delete': 'Certificat supprimé', 'reminders.run': 'Rappels envoyés', 'reminders.sent': 'Rappels automatiques', 'backup.run': 'Sauvegarde manuelle',
   'backup.download': 'Sauvegarde téléchargée', 'clients.import': 'Annuaire clients importé', 'backup.fail': 'ÉCHEC de sauvegarde', 'options.update': 'Options modifiées',
@@ -310,20 +310,19 @@ async function certificates(body) {
 async function security(body) {
   const cfg = await loadConfig();
   const o = cfg.options;
-  const setup = await get('/setup');
   const usersList = await get('/admin/users');
   const active = usersList.filter((u) => u.active);
   const with2fa = active.filter((u) => u.totpEnabled).length;
   if (STATIC) {
     body.innerHTML = `<section class="card"><h3>${icon('shield')}Sécurité</h3>
-      <p class="muted">La double authentification et la connexion Microsoft ne sont disponibles que sur la version installée sur un serveur. Dans cette version test, les comptes servent uniquement à essayer les rôles (technicien, responsable, administrateur).</p></section>`;
+      <p class="muted">La double authentification n'est disponible que sur la version installée sur un serveur. Dans cette version test, les comptes servent uniquement à essayer les rôles (technicien, responsable, administrateur) ; le code « mot de passe oublié » s'affiche à l'écran au lieu d'être envoyé par mail.</p></section>`;
     return;
   }
   body.innerHTML = `
   <div class="grid-2">
     <section class="card">
       <h3>${icon('shield')}Double authentification (2FA)</h3>
-      <p class="muted small">Code à 6 chiffres d'une application d'authentification (Microsoft Authenticator, Google Authenticator, FreeOTP…) demandé après le mot de passe. Les connexions Microsoft ne sont pas concernées : la 2FA est alors gérée par Microsoft.</p>
+      <p class="muted small">Code à 6 chiffres d'une application d'authentification (Google Authenticator, Microsoft Authenticator, FreeOTP…) demandé après le mot de passe.</p>
       <p><b>${with2fa}</b> / ${active.length} comptes actifs l'ont activée.</p>
       <fieldset class="radios">
         ${[['aucun', 'Facultative', 'chacun peut l\'activer dans son profil'], ['responsables', 'Obligatoire pour les responsables et administrateurs', ''], ['tous', 'Obligatoire pour tous', '']].map(([v, l, h]) =>
@@ -332,11 +331,11 @@ async function security(body) {
       <p class="muted small">Quand elle est obligatoire, les comptes concernés doivent la configurer à leur prochaine connexion avant d'accéder à l'application.</p>
     </section>
     <section class="card">
-      <h3><svg viewBox="0 0 21 21" width="16" height="16" aria-hidden="true"><path fill="#f25022" d="M1 1h9v9H1z"/><path fill="#7fba00" d="M11 1h9v9h-9z"/><path fill="#00a4ef" d="M1 11h9v9H1z"/><path fill="#ffb900" d="M11 11h9v9h-9z"/></svg>Connexion Microsoft (Entra ID)</h3>
-      ${setup.sso?.enabled ? `<p class="ok-line">${icon('check')}Activée : bouton « ${esc(setup.sso.label)} » sur la page de connexion.</p>
-        <p class="muted small">Un compte Microsoft est associé au compte Report-dresser qui a la <b>même adresse mail</b> (à renseigner dans Utilisateurs). ${usersList.filter((u) => u.ssoLinked).length} compte(s) déjà associé(s).</p>`
-      : `<p class="muted">Non configurée.</p>
-        <p class="small">Pour l'activer, l'administrateur du serveur enregistre une application dans Microsoft Entra ID (URI de redirection : <code>${esc(location.origin)}/api/auth/oidc/callback</code>) puis définit les variables d'environnement <code>OIDC_ISSUER</code>, <code>OIDC_CLIENT_ID</code>, <code>OIDC_CLIENT_SECRET</code> et <code>PUBLIC_URL</code>. Voir le README.</p>`}
+      <h3>${icon('key')}Comptes et mots de passe</h3>
+      <p class="muted small">Les comptes sont créés par un administrateur avec l'adresse mail de chaque personne (onglet Utilisateurs). Personne ne connaît le mot de passe des autres : chacun crée le sien avec un <b>code à 6 chiffres reçu par mail</b>, valable 15 minutes et utilisable une fois (5 essais au plus).</p>
+      ${cfg.capabilities?.mail ? `<p class="ok-line">${icon('check')}Envoi de mails configuré.</p>`
+    : `<p class="txt-ko"><b>Envoi de mails non configuré :</b> les codes ne peuvent pas être envoyés. L'administrateur du serveur doit renseigner <code>SMTP_URL</code> (voir le guide de déploiement).</p>`}
+      <p class="muted small">${usersList.filter((u) => u.active && !u.hasPassword).length} compte(s) actif(s) en attente de création du mot de passe.</p>
     </section>
   </div>`;
   body.addEventListener('change', async (e) => {
