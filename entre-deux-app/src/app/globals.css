@@ -1,0 +1,608 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   Entre-Deux — design tokens
+   Source de vérité visuelle. Doc : docs/DESIGN.md
+   --------------------------------------------------------------------------
+   Thème : sombre par défaut. Le thème clair s'applique si l'appareil le
+   préfère (prefers-color-scheme) ou si <html data-theme="light"> est posé.
+   <html data-theme="dark"> force le sombre. Les composants n'utilisent QUE
+   les tokens sémantiques ci-dessous (bg-surface, text-muted, …) : jamais de
+   couleur en dur, et la palette par défaut de Tailwind est désactivée.
+   Contrastes vérifiés (WCAG AA) : texte ≥ 4,5:1, bordures de champs ≥ 3:1.
+   ========================================================================== */
+
+/* Variantes `dark:` / `light:` alignées sur notre logique de thème
+   (à n'utiliser qu'en dernier recours : préfère les tokens). */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media not (prefers-color-scheme: light) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+}
+
+@custom-variant light {
+  &:where([data-theme="light"], [data-theme="light"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: light) {
+    &:where(:root:not([data-theme="dark"]), :root:not([data-theme="dark"]) *) {
+      @slot;
+    }
+  }
+}
+
+/* ---------- Thème sombre (défaut) : « nuit indigo » ---------- */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0e0d22;
+  --surface: #17163a;
+  --surface-2: #211f4b;
+  --surface-3: #2b2859;
+  --line: #2f2c60;
+  --line-strong: #736dae;
+  --ink: #f6f2ea;
+  --muted: #b4b0d8;
+  --overlay: rgb(6 5 20 / 0.72);
+
+  --accent: #ff5a46;
+  --accent-hover: #ff7360;
+  --accent-ink: #1a1033;
+  --accent-soft: #3c213c;
+  --accent-text: #ff8b7a;
+
+  --danger: #ff6b81;
+  --danger-hover: #ff8395;
+  --danger-ink: #1a1033;
+  --danger-soft: #3c2445;
+  --success: #4fe3a6;
+  --success-soft: #1d3a48;
+  --warning: #ffd84d;
+  --warning-soft: #3c353d;
+  --ring: #ffd84d;
+
+  /* Stickers : texte des badges « soft » = la couleur vive elle-même. */
+  --sun-soft: #3c353d;
+  --sun-ink: #ffd84d;
+  --mint-soft: #22374d;
+  --mint-ink: #5ee6b0;
+  --sky-soft: #29335a;
+  --sky-ink: #86cdff;
+  --lilac-soft: #322e5a;
+  --lilac-ink: #bfaeff;
+  --rose-soft: #3c2d51;
+  --rose-ink: #ffa6c9;
+  --tangerine-soft: #3c2e3f;
+  --tangerine-ink: #ffaa5c;
+
+  --elev-card: 0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 16px 40px -24px rgb(0 0 0 / 0.7);
+  --elev-pop: 0 0 0 1px var(--line), 0 24px 64px -16px rgb(0 0 0 / 0.75);
+  --sticker-shadow: rgb(0 0 0 / 0.6);
+  --glow: 0 10px 28px -8px rgb(255 90 70 / 0.55);
+}
+
+/* ---------- Thème clair : « papier crème » ---------- */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #fbf7f0;
+  --surface: #ffffff;
+  --surface-2: #f3eee5;
+  --surface-3: #e9e2d5;
+  --line: #e6dece;
+  --line-strong: #8a84ae;
+  --ink: #1d1b4b;
+  --muted: #57547c;
+  --overlay: rgb(29 27 75 / 0.45);
+
+  --accent: #ff5a46;
+  --accent-hover: #ff6e5c;
+  --accent-ink: #1d1b4b;
+  --accent-soft: #ffe8e5;
+  --accent-text: #b42c1a;
+
+  --danger: #b8193a;
+  --danger-hover: #a0132f;
+  --danger-ink: #ffffff;
+  --danger-soft: #f6e3e7;
+  --success: #0d7148;
+  --success-soft: #dcf5ea;
+  --warning: #7a5200;
+  --warning-soft: #fff3c6;
+  --ring: #1d1b4b;
+
+  --sun-soft: #fff3c6;
+  --sun-ink: #6b4e00;
+  --mint-soft: #cbf7e6;
+  --mint-ink: #0b6a45;
+  --sky-soft: #d8efff;
+  --sky-ink: #0a5689;
+  --lilac-soft: #ebe5ff;
+  --lilac-ink: #5136b8;
+  --rose-soft: #ffe3ee;
+  --rose-ink: #9c1d55;
+  --tangerine-soft: #ffe4cb;
+  --tangerine-ink: #934000;
+
+  --elev-card: 0 1px 2px rgb(29 27 75 / 0.05), 0 12px 32px -20px rgb(29 27 75 / 0.28);
+  --elev-pop: 0 0 0 1px var(--line), 0 24px 56px -16px rgb(29 27 75 / 0.32);
+  --sticker-shadow: #1d1b4b;
+  --glow: 0 10px 24px -10px rgb(255 90 70 / 0.65);
+}
+
+/* Même bloc que ci-dessus, appliqué quand l'appareil préfère le clair
+   et que rien n'est forcé. Garder les deux blocs synchronisés. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+
+    --bg: #fbf7f0;
+    --surface: #ffffff;
+    --surface-2: #f3eee5;
+    --surface-3: #e9e2d5;
+    --line: #e6dece;
+    --line-strong: #8a84ae;
+    --ink: #1d1b4b;
+    --muted: #57547c;
+    --overlay: rgb(29 27 75 / 0.45);
+
+    --accent: #ff5a46;
+    --accent-hover: #ff6e5c;
+    --accent-ink: #1d1b4b;
+    --accent-soft: #ffe8e5;
+    --accent-text: #b42c1a;
+
+    --danger: #b8193a;
+    --danger-hover: #a0132f;
+    --danger-ink: #ffffff;
+    --danger-soft: #f6e3e7;
+    --success: #0d7148;
+    --success-soft: #dcf5ea;
+    --warning: #7a5200;
+    --warning-soft: #fff3c6;
+    --ring: #1d1b4b;
+
+    --sun-soft: #fff3c6;
+    --sun-ink: #6b4e00;
+    --mint-soft: #cbf7e6;
+    --mint-ink: #0b6a45;
+    --sky-soft: #d8efff;
+    --sky-ink: #0a5689;
+    --lilac-soft: #ebe5ff;
+    --lilac-ink: #5136b8;
+    --rose-soft: #ffe3ee;
+    --rose-ink: #9c1d55;
+    --tangerine-soft: #ffe4cb;
+    --tangerine-ink: #934000;
+
+    --elev-card: 0 1px 2px rgb(29 27 75 / 0.05), 0 12px 32px -20px rgb(29 27 75 / 0.28);
+    --elev-pop: 0 0 0 1px var(--line), 0 24px 56px -16px rgb(29 27 75 / 0.32);
+    --sticker-shadow: #1d1b4b;
+    --glow: 0 10px 24px -10px rgb(255 90 70 / 0.65);
+  }
+}
+
+/* ---------- Constantes (identiques dans les deux thèmes) ---------- */
+:root {
+  /* Couleurs « sticker » vives : toujours avec du texte --sticker-ink. */
+  --sun: #ffd84d;
+  --mint: #5ee6b0;
+  --sky: #86cdff;
+  --lilac: #bfaeff;
+  --rose: #ffa6c9;
+  --tangerine: #ffaa5c;
+  --sticker-ink: #1d1b4b;
+
+  /* Coquille de l'app (utilisées par AppShell / PageHeader). */
+  --shell-topbar-h: 3.5rem;
+  --shell-tabbar-h: 4rem;
+}
+
+/* ==========================================================================
+   Tailwind : on remplace la palette par défaut par nos tokens sémantiques.
+   ========================================================================== */
+@theme {
+  --color-*: initial;
+}
+
+@theme inline {
+  --color-white: #ffffff;
+  --color-black: #000000;
+
+  /* Surfaces & texte */
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-overlay: var(--overlay);
+
+  /* Accent (corail) */
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
+
+  /* États */
+  --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger-soft: var(--danger-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-ring: var(--ring);
+
+  /* Stickers bruts */
+  --color-sun: var(--sun);
+  --color-mint: var(--mint);
+  --color-sky: var(--sky);
+  --color-lilac: var(--lilac);
+  --color-rose: var(--rose);
+  --color-tangerine: var(--tangerine);
+  --color-sticker-ink: var(--sticker-ink);
+
+  /* Catégories de posts : bg-tip (vif), bg-tip-soft + text-tip-ink (doux) */
+  --color-tip: var(--sun);
+  --color-tip-soft: var(--sun-soft);
+  --color-tip-ink: var(--sun-ink);
+  --color-discut: var(--sky);
+  --color-discut-soft: var(--sky-soft);
+  --color-discut-ink: var(--sky-ink);
+  --color-sortie: var(--mint);
+  --color-sortie-soft: var(--mint-soft);
+  --color-sortie-ink: var(--mint-ink);
+  --color-moral: var(--rose);
+  --color-moral-soft: var(--rose-soft);
+  --color-moral-ink: var(--rose-ink);
+
+  /* Contrats */
+  --color-interim: var(--tangerine);
+  --color-interim-soft: var(--tangerine-soft);
+  --color-interim-ink: var(--tangerine-ink);
+  --color-cdd: var(--lilac);
+  --color-cdd-soft: var(--lilac-soft);
+  --color-cdd-ink: var(--lilac-ink);
+  --color-cdi: var(--mint);
+  --color-cdi-soft: var(--mint-soft);
+  --color-cdi-ink: var(--mint-ink);
+  --color-alternance: var(--sky);
+  --color-alternance-soft: var(--sky-soft);
+  --color-alternance-ink: var(--sky-ink);
+  --color-saisonnier: var(--sun);
+  --color-saisonnier-soft: var(--sun-soft);
+  --color-saisonnier-ink: var(--sun-ink);
+
+  /* Typographie (variables posées par next/font dans app/layout.tsx) */
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: var(--font-bricolage), var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
+
+  /* Ombres (varient selon le thème) */
+  --shadow-card: var(--elev-card);
+  --shadow-pop: var(--elev-pop);
+  --shadow-glow: var(--glow);
+  --shadow-sticker: 3px 3px 0 0 var(--sticker-shadow);
+  --shadow-sticker-sm: 2px 2px 0 0 var(--sticker-shadow);
+}
+
+@theme {
+  /* Tailles de titres (font-display) */
+  --text-display: clamp(2.75rem, 1.4rem + 5.6vw, 5.5rem);
+  --text-display--line-height: 0.94;
+  --text-display--letter-spacing: -0.035em;
+  --text-display--font-weight: 800;
+  --text-title: clamp(1.5rem, 1.3rem + 0.8vw, 1.875rem);
+  --text-title--line-height: 1.1;
+  --text-title--letter-spacing: -0.02em;
+  --text-title--font-weight: 800;
+
+  /* Rayons généreux */
+  --radius-field: 0.875rem; /* champs de formulaire */
+  --radius-card: 1.5rem; /* cartes, posts */
+  --radius-sticker: 0.625rem; /* petits stickers / vignettes */
+
+  /* Largeurs de mise en page */
+  --container-feed: 40rem; /* colonne de contenu : 640 px */
+  --container-rail: 19rem; /* rail droit : 304 px */
+
+  /* Mouvement */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --animate-fade-in: fade-in 180ms var(--ease-out-soft) both;
+  --animate-pop-in: pop-in 240ms var(--ease-spring) both;
+  --animate-rise-in: rise-in 320ms var(--ease-out-soft) both;
+  --animate-sheet-in: sheet-in 340ms var(--ease-out-soft) both;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-wiggle: wiggle 520ms var(--ease-spring);
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.96);
+    }
+  }
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
+  @keyframes sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+  }
+  @keyframes shimmer {
+    from {
+      background-position: 150% 0;
+    }
+    to {
+      background-position: -50% 0;
+    }
+  }
+  @keyframes wiggle {
+    0%,
+    100% {
+      transform: rotate(0);
+    }
+    30% {
+      transform: rotate(-8deg) scale(1.08);
+    }
+    60% {
+      transform: rotate(6deg);
+    }
+  }
+}
+
+/* ==========================================================================
+   Base
+   ========================================================================== */
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    background-color: var(--bg);
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+    font-optical-sizing: auto;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background-color: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  /* Focus visible partout, même sur les éléments écrits à la main. */
+  :focus-visible {
+    outline: 3px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  /* Placeholders lisibles (contraste AA). */
+  ::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+
+  /* Pas de défilement de la page derrière une modale native ouverte. */
+  html:has(dialog[open]:modal) {
+    overflow: hidden;
+  }
+
+  /* <dialog> natif : on gère nous-mêmes positionnement et apparence. */
+  dialog {
+    color: inherit;
+  }
+  dialog::backdrop {
+    background-color: var(--overlay);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+  }
+  dialog[open]::backdrop {
+    animation: fade-in 180ms var(--ease-out-soft) both;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* ==========================================================================
+   Utilitaires maison
+   ========================================================================== */
+
+/* Fond translucide pour les barres collantes (en-têtes, barre d'onglets). */
+@utility glass {
+  background-color: color-mix(in oklab, var(--bg) 82%, transparent);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+}
+
+/* Lien dans un texte courant. */
+@utility link {
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in oklab, var(--accent-text) 40%, transparent);
+  transition: text-decoration-color 150ms;
+  &:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+/* Zone tactile minimale de 44 × 44 px autour d'un petit élément. */
+@utility tap-target {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Titre condensé et serré (hero, gros chiffres). */
+@utility display-tight {
+  font-family: var(--font-display);
+  font-variation-settings: "wdth" 84;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+
+/* Texte de bouton/onglet sans césure moche. */
+@utility text-nowrap-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Repli pour les navigateurs sans API Popover (Safari < 17) : DropdownMenu
+   pose data-open quand le menu est ouvert. */
+@supports not selector(:popover-open) {
+  [popover]:not([data-open]) {
+    display: none;
+  }
+  [popover][data-open] {
+    position: fixed;
+    z-index: 60;
+  }
+}
+
+/* ==========================================================================
+   Coquille de l'app (AppShell)
+   --shell-top / --shell-bottom : place prise par les barres mobiles (barre du
+   haut, barre d'onglets). 0 à partir de md (barre latérale) et en mode
+   immersif (<Page immersive>, ex. conversation ouverte sur mobile).
+   ========================================================================== */
+[data-app-shell] {
+  --shell-top: calc(var(--shell-topbar-h) + env(safe-area-inset-top));
+  --shell-bottom: calc(var(--shell-tabbar-h) + env(safe-area-inset-bottom));
+}
+[data-app-shell]:has([data-immersive]) {
+  --shell-top: 0px;
+  --shell-bottom: 0px;
+}
+/* Page immersive : pas de pied de page sous la zone plein écran. */
+[data-app-shell]:has([data-immersive]) [data-shell-footer] {
+  display: none;
+}
+@media (width >= 48rem) {
+  [data-app-shell] {
+    --shell-top: 0px;
+    --shell-bottom: 0px;
+  }
+}
+@media (width < 48rem) {
+  [data-app-shell]:has([data-immersive]) [data-shell-mobile-bar] {
+    display: none;
+  }
+  /* Toasts au-dessus de la barre d'onglets (ou du composeur en mode immersif). */
+  :root:has([data-app-shell]) {
+    --toast-offset: calc(var(--shell-tabbar-h) + 0.75rem);
+  }
+  :root:has([data-app-shell] [data-immersive]) {
+    --toast-offset: 5.5rem;
+  }
+}
+
+/* Focus jamais caché sous une barre collante (WCAG 2.4.11) : le navigateur
+   garde cette marge quand il fait défiler vers l'élément qui reçoit le focus
+   (et vers une ancre). */
+:root:has([data-public-header]) {
+  scroll-padding-top: 5rem;
+}
+:root:has([data-app-shell]) {
+  scroll-padding-top: calc(var(--shell-topbar-h) + env(safe-area-inset-top) + 0.75rem);
+  scroll-padding-bottom: calc(var(--shell-tabbar-h) + env(safe-area-inset-bottom) + 0.75rem);
+}
+:root:has([data-app-shell] [data-page-header="always"]) {
+  scroll-padding-top: calc(var(--shell-topbar-h) + env(safe-area-inset-top) + 8.5rem);
+}
+:root:has([data-app-shell] [data-immersive]) {
+  scroll-padding-top: 0.75rem;
+  scroll-padding-bottom: 0.75rem;
+}
+@media (width >= 48rem) {
+  :root:has([data-app-shell]) {
+    scroll-padding-top: 0.75rem;
+    scroll-padding-bottom: 0.75rem;
+  }
+  :root:has([data-app-shell] [data-page-header]) {
+    scroll-padding-top: 8.5rem;
+  }
+}
+
+/* Hauteur visible entre les barres de la coquille (pages plein écran :
+   conversation, carte…). Ex. <div className="flex h-shell flex-col">. */
+@utility h-shell {
+  height: calc(100dvh - var(--shell-top, 0px) - var(--shell-bottom, 0px));
+}
+@utility min-h-shell {
+  min-height: calc(100dvh - var(--shell-top, 0px) - var(--shell-bottom, 0px));
+}

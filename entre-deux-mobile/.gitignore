@@ -1,0 +1,41 @@
+# Dépendances
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Dossiers natifs générés (Continuous Native Generation : jamais commités)
+/ios
+/android
+
+# Tests
+coverage/
+
+# Variables d'environnement : seul .env.example est commité
+.env*
+!.env.example
+
+# Fichiers de signature et clés (jamais dans le dépôt)
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+
+# Metro
+.metro-health-check*
+
+# Journaux
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+
+# TypeScript
+*.tsbuildinfo
