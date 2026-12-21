@@ -3,6 +3,7 @@ import { api, get, post, setCsrf, setUnauthorizedHandler, localServer, localFile
 import { $, esc, icon, toast, debounce, sanctionBadge, fmtDate, ROLE_LABELS, download, confirmBox, modal } from './util.js';
 import { outbox, syncOutbox, cacheSession, cachedSession, clearCache } from './offline.js';
 import { STATIC, pagePath, pageQuery, pageSearch, setPageUrl } from './env.js';
+import { installApp, isInstalled } from './install.js';
 
 export const state = { user: null, config: null, offline: false };
 const RANK = { technicien: 1, responsable: 2, admin: 3 };
@@ -65,7 +66,8 @@ async function boot() {
     const c = cachedSession();
     if (c) { state.user = c.user; state.config = c.config; setOffline(true); }
   }
-  if (!PRINT && !STATIC && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  // service worker : installation comme application et interface disponible hors ligne
+  if (!PRINT && 'serviceWorker' in navigator) navigator.serviceWorker.register(STATIC ? 'sw.js' : '/sw.js').catch(() => {});
   render();
 }
 
@@ -209,7 +211,9 @@ function shell(app, path) {
       <span class="avatar">${esc(initials(u.fullName))}</span>
       <span class="me-text"><b>${esc(u.fullName)}</b><small>${esc(ROLE_LABELS[u.role])}</small></span>
     </a>
+    <button class="icon-btn" id="install-app" data-install-app title="Installer l'application" aria-label="Installer l'application" ${isInstalled() ? 'hidden' : ''}>${icon('download')}</button>
     <button class="icon-btn" id="logout" title="Se déconnecter" aria-label="Se déconnecter">${icon('logout')}</button>`;
+  $('#install-app').onclick = installApp;
   $('#logout').onclick = async () => {
     const n = outbox().length;
     if (n && !window.confirm(`${n} brouillon(s) enregistré(s) hors ligne ne sont pas encore synchronisés et seront perdus si vous vous déconnectez. Se déconnecter quand même ?`)) return;
