@@ -1,6 +1,7 @@
 import { post } from '../api.js';
 import { esc, icon } from '../util.js';
 import { afterLogin } from '../main.js';
+import { installApp, isInstalled } from '../install.js';
 
 export default function login(app) {
   app.innerHTML = `
@@ -28,6 +29,7 @@ export default function login(app) {
       <div class="form-error" id="login-error" role="alert" hidden></div>
       <button class="btn primary block" type="submit">Se connecter</button>
       <button class="btn ghost block" type="button" id="to-forgot">Première connexion ou mot de passe oublié ?</button>
+      <button class="btn ghost block" type="button" id="install-app" data-install-app ${isInstalled() ? 'hidden' : ''}>${icon('download')} Installer l'application sur cet appareil</button>
     </form>
     <form class="auth-card" id="forgot-form" novalidate hidden>
       <img class="auth-logo sm" src="/img/dresser-logo.png" alt="Dresser Utility Solutions">
@@ -85,6 +87,7 @@ export default function login(app) {
     fg.email.focus();
   };
   app.querySelector('#to-forgot').onclick = showForgot;
+  app.querySelector('#install-app').onclick = installApp;
   fg.querySelector('#fg-back').onclick = () => showLogin();
   // renvoi : on reste sur l'écran du code (le code déjà reçu reste utilisable si le renvoi est refusé)
   fg.querySelector('#fg-resend').onclick = async (e) => {

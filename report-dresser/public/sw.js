@@ -1,29 +1,35 @@
-// Service worker Report-dresser : l'interface reste disponible sans réseau.
-// Les données (/api) ne sont JAMAIS mises en cache par le service worker.
-const CACHE = 'rd-shell-v4';
-const SHELL = [
-  '/', '/index.html', '/css/app.css', '/favicon.svg', '/img/dresser-logo.png',
-  '/js/main.js', '/js/api.js', '/js/env.js', '/js/util.js', '/js/docs.js', '/js/offline.js', '/js/attachments.js', '/js/picker.js',
-  '/js/views/admin.js', '/js/views/clients.js', '/js/views/dashboard.js', '/js/views/editor.js', '/js/views/equipment-detail.js',
-  '/js/views/equipment.js', '/js/views/login.js', '/js/views/profile.js', '/js/views/report.js', '/js/views/reports.js', '/js/views/setup.js',
-  '/shared/schema.js', '/shared/calc.js',
+// Service worker Report-dresser : l'application s'installe sur l'appareil et l'interface reste
+// disponible sans réseau. Les données (/api) ne sont JAMAIS mises en cache par le service worker.
+// Les adresses sont relatives au dossier du service worker : le même fichier sert à la racine du
+// serveur et dans le sous-dossier de la version test.
+const CACHE = 'rd-shell-v5';
+const BASE = new URL('./', self.location).pathname;
+const FILES = [
+  '', 'index.html', 'manifest.webmanifest', 'css/app.css', 'favicon.svg', 'img/dresser-logo.png',
+  'img/icon-192.png', 'img/icon-512.png', 'img/icon-maskable-512.png', 'img/apple-touch-icon.png',
+  'js/main.js', 'js/api.js', 'js/env.js', 'js/util.js', 'js/docs.js', 'js/offline.js', 'js/attachments.js', 'js/picker.js', 'js/install.js',
+  'js/views/admin.js', 'js/views/clients.js', 'js/views/dashboard.js', 'js/views/editor.js', 'js/views/equipment-detail.js',
+  'js/views/equipment.js', 'js/views/login.js', 'js/views/profile.js', 'js/views/report.js', 'js/views/reports.js', 'js/views/setup.js',
+  'shared/schema.js', 'shared/calc.js',
+  /* fichiers propres à la version test */
 ];
+const SHELL = FILES.map((f) => BASE + f);
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('rd-shell-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== location.origin) return;
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/assets/')) return;
+  if (req.method !== 'GET' || url.origin !== location.origin || !url.pathname.startsWith(BASE)) return;
+  if (url.pathname.startsWith(BASE + 'api/') || url.pathname.startsWith(BASE + 'assets/')) return;
   // réseau d'abord (toujours la dernière version en ligne), cache en secours
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).catch(() => caches.match('/index.html')));
+    e.respondWith(fetch(req).catch(() => caches.match(BASE + 'index.html')));
     return;
   }
   e.respondWith(

@@ -22,6 +22,7 @@ légère (parc d'appareils, échéances).
 | Rappels | Mail quotidien des nouvelles échéances (VPE DCVG, VP compteur, certificats d'étalonnage, validité des moyens) aux responsables et aux techniciens concernés. |
 | Étalons | Historique des certificats d'étalonnage avec fichier joint, alerte 45 jours avant l'échéance, mise à jour des références utilisées dans les rapports. |
 | Hors ligne | L'interface reste utilisable sans réseau : un nouveau rapport saisi sur le terrain est gardé sur l'appareil puis envoyé automatiquement au retour de la connexion. |
+| Application | S'installe comme une application sur téléphone, tablette ou PC (icône sur l'écran d'accueil, plein écran) depuis le bouton « Installer l'application », sans magasin d'applications. |
 | Sauvegardes | Sauvegarde automatique chaque nuit avec **test de restauration**, rotation, téléchargement, restauration en une commande. |
 
 ## Tester sans serveur (GitHub Codespaces)

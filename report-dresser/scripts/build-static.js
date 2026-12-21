@@ -30,8 +30,8 @@ const shimPlugin = {
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 
-// 1. interface : public/ et shared/ (sans le service worker, inutile ici)
-fs.cpSync(path.join(ROOT, 'public'), OUT, { recursive: true, filter: (src) => path.basename(src) !== 'sw.js' });
+// 1. interface : public/ et shared/
+fs.cpSync(path.join(ROOT, 'public'), OUT, { recursive: true });
 fs.cpSync(path.join(ROOT, 'shared'), path.join(OUT, 'shared'), { recursive: true });
 
 // adresses absolues -> relatives (le site est servi dans un sous-dossier)
@@ -47,7 +47,20 @@ const indexFile = path.join(OUT, 'index.html');
 fs.writeFileSync(indexFile, fs.readFileSync(indexFile, 'utf8')
   .replace('<html lang="fr">', '<html lang="fr" data-static="1">')
   .replace('<title>Report-dresser</title>', '<title>Report-dresser — version test</title>\n  <meta name="robots" content="noindex, nofollow">')
+  .replace('<meta name="apple-mobile-web-app-title" content="Report-dresser">', '<meta name="apple-mobile-web-app-title" content="Report test">')
   .replace(/(href|src)="\/(?!\/)/g, '$1="'));
+
+// application installable : nom distinct de la future version officielle, et service worker qui garde
+// aussi le « serveur » du navigateur, pour que la version test s'ouvre sans réseau
+const manifestFile = path.join(OUT, 'manifest.webmanifest');
+const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+Object.assign(manifest, { name: 'Report-dresser (version test)', short_name: 'Report test' });
+fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + '\n');
+const swFile = path.join(OUT, 'sw.js');
+const MARK = '  /* fichiers propres à la version test */';
+const sw = fs.readFileSync(swFile, 'utf8');
+if (!sw.includes(MARK)) throw new Error('sw.js : repère des fichiers de la version test introuvable');
+fs.writeFileSync(swFile, sw.replace(MARK, "  'local/server.js', 'local/sql-wasm.wasm',"));
 
 // 2. « serveur » dans le navigateur
 await build({
