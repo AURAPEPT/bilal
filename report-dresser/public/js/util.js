@@ -106,7 +106,9 @@ export function modal({ title, body, actions = [], wide = false, onOpen }) {
     document.addEventListener('keydown', onKey);
     document.body.append(wrap);
     onOpen?.(wrap);
-    (wrap.querySelector('input, select, textarea, footer .btn.primary') || wrap.querySelector('button'))?.focus();
+    // écran tactile : pas de focus d'office sur un champ texte (le clavier s'ouvrirait)
+    const touch = window.matchMedia?.('(pointer: coarse)').matches;
+    if (!wrap.contains(document.activeElement)) (wrap.querySelector(touch ? '[autofocus], input[type=checkbox]:enabled, input[type=radio]:enabled, select:enabled, footer .btn.primary' : 'input:enabled, select:enabled, textarea:enabled, footer .btn.primary') || wrap.querySelector('button'))?.focus();
   });
 }
 export const confirmBox = (title, text, label = 'Confirmer', kind = 'primary') =>
@@ -159,6 +161,7 @@ const P = {
   chevron: '<path d="m9 18 6-6-6-6"/>',
   back: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
   menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+  keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14.5h8"/>',
   camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
   history: '<path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/>',
   key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/>',

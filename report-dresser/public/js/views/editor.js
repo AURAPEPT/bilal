@@ -378,7 +378,7 @@ export default async function editor(main, params, query) {
     const chk = $(`[data-chk="${id}"]`, form) || $(`[data-msg="${id}"]`, form);
     const field = chk?.closest('.field') || ($(`[data-out="C111"]`, form)?.closest('.field'));
     wizReveal(field);
-    if (field) { field.scrollIntoView({ behavior: 'smooth', block: 'center' }); field.classList.add('flash'); setTimeout(() => field.classList.remove('flash'), 1400); field.querySelector('input,select,textarea')?.focus({ preventScroll: true }); }
+    if (field) { field.scrollIntoView({ behavior: 'smooth', block: 'center' }); field.classList.add('flash'); setTimeout(() => field.classList.remove('flash'), 1400); if (!window.matchMedia?.('(pointer: coarse)').matches) field.querySelector('input,select,textarea')?.focus({ preventScroll: true }); }
   }
   for (const box of [$('#live', main), $('#wiz-verdict', form)]) box.addEventListener('click', (e) => {
     const a = e.target.closest('[data-goto]');
