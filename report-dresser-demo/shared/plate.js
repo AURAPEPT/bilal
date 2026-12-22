@@ -59,29 +59,35 @@ function readNum(s) {
   return /^0\d+$/.test(v) ? { v: '0.' + v.slice(1), fixed: true } : { v, fixed: false };
 }
 // n° déjà connu qui correspond à un n° lu imparfaitement : identique aux confusions de lecture
-// près (O/0, S/5, B/8…), ou à 1 caractère près (2 pour un n° de 10 caractères ou plus).
-// null si aucun, ou si plusieurs n° connus sont aussi proches l'un que l'autre.
+// près (O/0, S/5, B/8…), ou avec seulement des caractères perdus ou en trop (lecture qui saute
+// un des zéros d'une suite, bord de case lu comme un caractère…) : 1 au plus, 2 pour un n° de
+// 10 caractères ou plus. Un chiffre différent n'est jamais toléré : deux appareils d'une même
+// série ont souvent des n° qui ne diffèrent que d'un chiffre.
+// null si aucun, ou si plusieurs n° connus conviennent.
 export function nearSerial(read, known) {
   const a = fold(read);
   if (a.length < 6) return null;
   const max = a.length >= 10 ? 2 : 1;
-  let best = null, bestD = Infinity, tie = false;
+  const hits = new Map();
   for (const s of known || []) {
     const b = fold(s);
-    if (!b || Math.abs(a.length - b.length) > max) continue;
-    const d = distance(a, b);
-    if (d < bestD) { best = s; bestD = d; tie = false; } else if (d === bestD && fold(s) !== fold(best)) tie = true;
+    if (!b) continue;
+    const d = Math.abs(a.length - b.length);
+    if (d > max) continue;
+    if (b === a || (d && (a.length < b.length ? within(a, b) : within(b, a)))) {
+      const prev = hits.get(b);
+      if (!prev || d < prev.distance) hits.set(b, { serial: String(s), distance: d });
+    }
   }
-  return best !== null && bestD <= max && !tie ? { serial: String(best), distance: bestD } : null;
+  if (!hits.size) return null;
+  const best = [...hits.values()].sort((x, y) => x.distance - y.distance);
+  return best.length === 1 || best[0].distance < best[1].distance ? best[0] : null;
 }
-function distance(a, b) {
-  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const cur = [i];
-    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    prev = cur;
-  }
-  return prev[b.length];
+// a se lit dans b en sautant des caractères de b
+function within(a, b) {
+  let i = 0;
+  for (const c of b) if (c === a[i]) i++;
+  return i === a.length;
 }
 // unités de volume, y compris les lectures abîmées de « m³ » (m, mw, md)
 const VOL = '(M3|M³|DM3|DM³|L|M|MW|MD)(?![A-Z0-9])';
