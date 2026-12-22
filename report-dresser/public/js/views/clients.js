@@ -1,5 +1,5 @@
 // Clients (demandeurs) et sites
-import { get, put } from '../api.js';
+import { get, put, readFile } from '../api.js';
 import { setPageUrl } from '../env.js';
 import { $, esc, icon, debounce, fmtDate, modal, toast } from '../util.js';
 import { can } from '../main.js';
@@ -60,7 +60,8 @@ async function importDialog() {
       w.querySelector('#cl-file').addEventListener('change', async (e) => {
         const f = e.target.files[0];
         if (!f) return;
-        const buf = await f.arrayBuffer();
+        let buf;
+        try { buf = await readFile(f); } catch (err) { e.target.value = ''; toast(err.message, 'error', 8000); return; }
         let txt = new TextDecoder('utf-8').decode(buf);
         if (txt.includes('�')) txt = new TextDecoder('windows-1252').decode(buf); // CSV enregistré par Excel
         ta.value = txt;

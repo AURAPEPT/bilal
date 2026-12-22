@@ -1,5 +1,5 @@
 // Report-dresser — routeur et mise en page
-import { api, get, post, setCsrf, setUnauthorizedHandler, localServer, localFile } from './api.js';
+import { api, get, post, setCsrf, setUnauthorizedHandler, localServer, localFile, readFile } from './api.js';
 import { $, esc, icon, toast, debounce, sanctionBadge, fmtDate, ROLE_LABELS, download, confirmBox, modal } from './util.js';
 import { outbox, syncOutbox, cacheSession, cachedSession, clearCache } from './offline.js';
 import { STATIC, pagePath, pageQuery, pageSearch, setPageUrl } from './env.js';
@@ -330,8 +330,10 @@ async function testTools() {
       input.onchange = async () => {
         const f = input.files[0];
         if (!f) return;
+        let data;
+        try { data = await readFile(f); } catch (err) { toast(err.message, 'error', 8000); return; }
         if (!(await confirmBox('Importer des données de test', `Les données actuelles de ce navigateur seront remplacées par celles de « ${f.name} ».`, 'Importer', 'danger'))) return;
-        try { await server.importAll(f); location.replace(location.pathname); } catch (err) { toast(err.message, 'error', 7000); }
+        try { await server.importAll(data); location.replace(location.pathname); } catch (err) { toast(err.message, 'error', 7000); }
       };
       input.click();
     }

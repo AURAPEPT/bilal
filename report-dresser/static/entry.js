@@ -188,7 +188,7 @@ export async function exportAll() {
 // remplace les données de ce navigateur par un export
 export async function importAll(file) {
   let zip;
-  try { zip = await JSZip.loadAsync(await file.arrayBuffer()); } catch { throw new Error('Fichier illisible : choisissez un export de la version test (.zip).'); }
+  try { zip = await JSZip.loadAsync(file instanceof Blob ? await file.arrayBuffer() : file); } catch { throw new Error('Fichier illisible : choisissez un export de la version test (.zip).'); }
   const m = zip.file(MANIFEST);
   const meta = m && JSON.parse(await m.async('string'));
   if (meta?.kind !== 'test-data' || !zip.file('report-dresser.db')) throw new Error("Ce fichier n'est pas un export de la version test de Report-dresser.");
