@@ -110,7 +110,9 @@ test('n° déjà connu malgré une lecture imparfaite', () => {
   const known = ['SC0900000123', 'AB12345678', 'AB12345679'];
   assert.deepEqual(nearSerial('5C0900000123', known), { serial: 'SC0900000123', distance: 0 }); // S lu 5
   assert.deepEqual(nearSerial('SC090000123', known), { serial: 'SC0900000123', distance: 1 }); // un 0 perdu
-  assert.equal(nearSerial('AB1234567X', known), null); // deux n° connus aussi proches
+  assert.equal(nearSerial('AB1234567X', known), null); // un caractère différent : jamais rapproché
+  assert.equal(nearSerial('AB1234567', known), null); // deux n° connus conviennent
+  assert.equal(nearSerial('2346101777', ['2346100877', '2346101778']), null); // n° voisins d'une même série
   assert.equal(nearSerial('ZZ99999999', known), null);
   assert.equal(nearSerial('SC09', known), null);
 });
