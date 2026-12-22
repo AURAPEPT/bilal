@@ -1,5 +1,5 @@
 // Administration : utilisateurs, paramètres & étalons, listes, modèle Excel, journal
-import { get, post, put, del, api } from '../api.js';
+import { get, post, put, del, api, readFile } from '../api.js';
 import { STATIC, fileHref } from '../env.js';
 import { $, $$, esc, icon, toast, modal, confirmBox, fmtDate, fmtDateTime, ROLE_LABELS, download } from '../util.js';
 import { state, loadConfig, navigate } from '../main.js';
@@ -186,7 +186,7 @@ async function template(body) {
     ${m ? `<div class="kv"><span>Modèle actuel</span><b>${esc(m.name)} — ${(m.size / 1024).toFixed(0)} Ko</b></div><div class="kv"><span>Importé le</span><b>${esc(fmtDateTime(m.uploadedAt))} par ${esc(m.by)}</b></div>` : `<div class="banner warn">${icon('alert')}<span>Aucun modèle importé : l'application n'est pas utilisable tant que le classeur n'est pas chargé.</span></div>`}
     <div class="drop" id="drop" tabindex="0">
       ${icon('upload')}<p><b>Déposez le fichier .xlsm ici</b> ou cliquez pour le choisir</p>
-      <input type="file" id="file" accept=".xlsm,.xlsx" hidden>
+      <input type="file" id="file" hidden>
     </div>
     ${m ? `<fieldset class="radio-row"><legend>À l'import d'un nouveau modèle :</legend>
       <label class="check"><input type="radio" name="mode" value="all" checked><span>remplacer les listes et paramètres par ceux du classeur</span></label>
@@ -199,6 +199,9 @@ async function template(body) {
     <p class="small muted">Le classeur et les données (base SQLite) sont stockés uniquement sur le serveur, dans le dossier <code>data/</code>, jamais dans le dépôt de code. Les signatures présentes dans le classeur ne sont pas importées : chaque utilisateur dépose la sienne depuis son profil.</p>
   </section>`;
   const drop = $('#drop', body), file = $('#file', body);
+  // Sur téléphone, le filtre par extension (.xlsm) peut griser le classeur dans le sélecteur
+  // de fichiers : on n'y filtre pas, le contenu est vérifié après le choix.
+  if (!matchMedia('(pointer: coarse)').matches) file.accept = '.xlsm,.xlsx';
   drop.onclick = () => file.click();
   drop.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') file.click(); };
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
@@ -207,18 +210,28 @@ async function template(body) {
   file.onchange = () => { const f = file.files[0]; file.value = ''; if (f) upload(f); };
   $('#dl', body)?.addEventListener('click', async () => { const r = await api('/admin/template', { raw: true }); download(await r.blob(), m.name || 'modele.xlsm'); });
   async function upload(f) {
-    if (!/\.xls[mx]$/i.test(f.name)) return toast('Fichier .xlsm attendu', 'error');
+    const res = $('#import-res', body);
+    const fail = (msg) => { res.innerHTML = `<div class="banner error">${icon('alert')}<span>${esc(msg)}<br><small>Fichier reçu : « ${esc(f.name || 'sans nom')} », ${esc(fmtKo(f.size))}${f.type ? `, ${esc(f.type)}` : ''}.</small></span></div>`; res.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
     const mode = $('[name=mode]:checked', body)?.value || 'all';
-    $('#import-res', body).innerHTML = '<div class="loader small"><span></span></div>';
+    res.innerHTML = '<div class="loader small"><span></span></div>';
+    // lu tout de suite (sur téléphone, le fichier peut ne plus être lisible plus tard)
+    let buf;
+    try { buf = await readFile(f); } catch (e) { return fail(e.message); }
+    // un classeur .xlsm/.xlsx est une archive ZIP : elle commence par « PK »
+    const b = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+    if (b[0] !== 0x50 || b[1] !== 0x4b || b[2] !== 0x03 || b[3] !== 0x04) return fail("Ce fichier n'est pas un classeur Excel (.xlsm). Choisissez le fichier « Logiciel VP VPe DCVG ».");
+    // certains téléphones donnent un nom sans extension
+    const name = /\.xls[mx]$/i.test(f.name) ? f.name : `${(f.name || 'modele').replace(/[^\w .()-]+/g, '_')}.xlsm`;
     try {
-      const r = await api(`/admin/template?mode=${mode}`, { method: 'POST', body: f, headers: { 'X-File-Name': encodeURIComponent(f.name) } });
+      const r = await api(`/admin/template?mode=${mode}`, { method: 'POST', body: buf, headers: { 'X-File-Name': encodeURIComponent(name) } });
       await loadConfig();
       $('#import-res', body).innerHTML = `<div class="banner ok">${icon('check')}<span>Modèle importé : ${Object.entries(r.counts).filter(([k, n]) => n && LIST_LABELS[k]).map(([k, n]) => `${esc(LIST_LABELS[k])} (${n})`).join(', ')}.</span></div>`;
       toast('Modèle importé', 'success');
       setTimeout(() => navigate('/admin/modele', { replace: true }), 1500);
-    } catch (e) { $('#import-res', body).innerHTML = `<div class="banner error">${icon('alert')}<span>${esc(e.message)}</span></div>`; }
+    } catch (e) { fail(e.message); }
   }
 }
+const fmtKo = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1).replace('.', ',')} Mo` : `${Math.max(0, Math.round(n / 1024))} Ko`);
 
 // ---------------- journal ----------------
 const ACTIONS = {
