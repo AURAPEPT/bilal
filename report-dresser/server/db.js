@@ -151,6 +151,15 @@ function migrate(db) {
     key TEXT PRIMARY KEY,             -- ex. vpe|dcvg|123456|2027-01-04
     sent_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
+  -- tournées : arrêts importés d'un tableau d'interventions, ordre de passage (JSON)
+  CREATE TABLE IF NOT EXISTS tours (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES users(id),
+    name TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
   `);
 }
 

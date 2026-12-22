@@ -15,6 +15,8 @@ const routes = [
   [/^\/rapports\/nouveau$/, () => import('./views/editor.js')],
   [/^\/rapports\/(\d+)\/modifier$/, () => import('./views/editor.js')],
   [/^\/rapports\/(\d+)$/, () => import('./views/report.js')],
+  [/^\/tournees$/, () => import('./views/tours.js')],
+  [/^\/tournees\/(\d+)$/, () => import('./views/tour.js')],
   [/^\/appareils$/, () => import('./views/equipment.js')],
   [/^\/appareils\/(dcvg|compteur)\/(.+)$/, () => import('./views/equipment-detail.js')],
   [/^\/clients$/, () => import('./views/clients.js')],
@@ -192,6 +194,7 @@ function shell(app, path) {
     <div class="nav-group">
       ${navItem('/', 'dashboard', 'Tableau de bord', path, true)}
       ${navItem('/rapports', 'file', 'Rapports', path)}
+      ${navItem('/tournees', 'route', 'Tournées', path)}
       ${navItem('/appareils', 'cpu', 'Appareils', path)}
       ${navItem('/clients', 'building', 'Clients & sites', path)}
     </div>

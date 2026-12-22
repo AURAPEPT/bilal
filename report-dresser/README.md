@@ -14,6 +14,7 @@ légère (parc d'appareils, échéances).
 | Documents | Rapport FOR SCE 019, Constat FOR SCE 020, fiche mouvement GRDF, courrier d'anomalies FOR SCE 022, fiche d'ajournement FOR SCE 119, fiche d'intervention GRT, note de calcul d'incertitude. Impression / PDF au format A4, ajusté à une page. |
 | Export Excel | Pour chaque rapport, le classeur d'origine est régénéré : mêmes feuilles, formules, mises en page, images et macros ; les saisies sont écrites dans « Saisie », la ligne du rapport dans « Données » et Excel recalcule tout à l'ouverture. Export de la base complète (tous les rapports validés) pour les responsables. |
 | Cycle de vie | Brouillon → validé (figé, signé, date d'émission) → nouvelle version « annule et remplace » ; annulation motivée par un responsable. Numéro de document unique parmi les rapports validés. |
+| Tournées | Import du **fichier Excel (.xlsx/.xlsm) ou CSV des interventions** : colonnes reconnues automatiquement (poste, adresse, code postal, commune, date, n° de série, type, client, contact, remarque, coordonnées GPS) et modifiables. Les postes sont placés sur une **carte** (fonds IGN) ; **ordre de passage proposé** (le plus court à vol d'oiseau depuis ma position ou une adresse, aller simple ou retour), **modifiable** (flèches, glisser-déposer), découpage facultatif en journées ; filtre par date ; bouton **Waze** sur chaque arrêt ; arrêts « faits » ; « Commencer le rapport » reprend le dernier rapport du n° de série ; export CSV. |
 | GMAO | Fiche par appareil (DCVG ou compteur) : identification, historique, courbe d'erreur ± incertitude, prochaine VPE (+12 mois) et prochaine VP compteur, alertes à 60 jours. Recherche par n° de série, client, site ou n° de rapport. |
 | Comptes | Rôles **technicien**, **responsable**, **administrateur**. L'administrateur crée chaque compte avec l'**adresse mail** de la personne ; elle choisit elle-même son mot de passe grâce à un **code à 6 chiffres reçu par mail** (« Première connexion ou mot de passe oublié ? »). Signature dessinée ou importée ; journal d'activité. |
 | Connexion | Adresse mail + mot de passe ; double authentification (codes à 6 chiffres d'une application type Google Authenticator, codes de secours), facultative ou imposée. |
@@ -181,7 +182,11 @@ par exemple chez vous (Debian, Raspberry Pi OS 64 bits, adresse DuckDNS mise à 
   expiration après inactivité, déconnexion des autres sessions au changement de mot de passe.
 - Limitation des tentatives de connexion (par compte et par adresse IP), échecs inscrits au journal.
 - En-têtes : CSP stricte (aucun script externe), anti-iframe, HSTS en HTTPS, `Cache-Control: no-store`
-  sur l'API.
+  sur l'API. Seule exception : les tuiles de carte et le géocodage de l'IGN (`https://data.geopf.fr`,
+  Géoplateforme, service public sans clé) pour les tournées.
+- Tournées : seules les **adresses** (adresse, code postal, commune ou nom du poste) sont envoyées au
+  service de géocodage de l'IGN pour placer les postes ; les lignes avec coordonnées GPS ne le sont pas.
+  Une tournée n'est visible que par son auteur (et les responsables).
 - Droits vérifiés sur le serveur pour chaque rapport ; rapports validés non modifiables.
 - Import du classeur réservé aux administrateurs, avec contrôle de la taille décompressée.
 - Double authentification TOTP (RFC 6238) avec anti-rejeu ; secrets chiffrés en base (AES-256-GCM),
@@ -207,6 +212,9 @@ REPORT_DRESSER_TEMPLATE=/chemin/vers/Logiciel_VP_VPe_Dcvg_Version_16_SM.xlsm npm
   pièces jointes, certificats, rappels, PDF (si Chromium est présent), envoi par mail (transport
   simulé), sauvegarde, rotation et restauration.
 
+- `test/tour.test.js` : tournées — colonnes reconnues, dates Excel, coordonnées, fichiers Excel et CSV
+  (Windows-1252), ordre de passage (comparé à l'optimum exact sur 7 arrêts), API et droits.
+
 Sans le classeur, seules les étapes qui n'en ont pas besoin sont exécutées.
 
 ## Organisation du code
@@ -227,5 +235,8 @@ test/      tests node:test
   sur des combinaisons jamais rencontrées. Contrôlez quelques rapports en ouvrant l'export Excel.
 - Un DCVG de conversion **T** nécessite l'altitude du site pour le calcul d'incertitude (comme dans
   le classeur).
+- Tournées : l'ordre proposé est calculé **à vol d'oiseau** (pas de calcul d'itinéraire routier) ;
+  Waze ne reçoit qu'une destination à la fois. La carte a besoin d'internet (les fonds de carte ne
+  sont pas gardés hors ligne). Les anciens fichiers .xls doivent être enregistrés en .xlsx.
 - Les macros VBA ne sont pas exécutées par l'application ; elles restent présentes dans les fichiers
   exportés.

@@ -92,6 +92,36 @@ export const CLIENTS = [
   { name: 'Client Démo 2', address: '2 avenue Fictive, 00000 Exempleville', departement: '08' },
 ];
 
+// tournée de démonstration : postes fictifs placés au centre de communes de la Marne
+const DEMO_STOPS = [
+  // [jour (0 = aujourd'hui), poste, code postal, commune, lat, lon, type]
+  [0, 'Poste démo Reims Nord', '51100', 'Reims', 49.250948, 4.055595, 'VP'],
+  [0, 'Poste démo Tinqueux', '51430', 'Tinqueux', 49.249951, 3.989012, 'VP'],
+  [0, 'Poste démo Rilly', '51500', 'Rilly-la-Montagne', 49.164556, 4.04197, 'VP'],
+  [0, 'Poste démo Épernay Sud', '51200', 'Épernay', 49.040236, 3.960527, 'VP'],
+  [0, 'Poste démo Avize', '51190', 'Avize', 48.974335, 4.021232, 'MES'],
+  [1, 'Poste démo Châlons Est', '51000', 'Châlons-en-Champagne', 48.955254, 4.368278, 'VP'],
+  [1, 'Poste démo Saint-Martin', '51520', 'Saint-Martin-sur-le-Pré', 48.978525, 4.342294, 'VP'],
+  [1, 'Poste démo Mourmelon', '51400', 'Mourmelon-le-Grand', 49.138444, 4.364571, 'VP'],
+  [1, 'Poste démo Vitry Ouest', '51300', 'Vitry-le-François', 48.726332, 4.593002, 'VP'],
+  [1, 'Poste démo Sainte-Menehould', '51800', 'Sainte-Menehould', 49.099215, 4.936022, 'VP'],
+  [2, 'Poste démo Sézanne Nord', '51120', 'Sézanne', 48.718482, 3.721712, 'VP'],
+  [2, 'Poste démo Montmirail', '51210', 'Montmirail', 48.868633, 3.557524, 'MES'],
+  [2, 'Poste démo Fismes', '51170', 'Fismes', 49.308235, 3.688225, 'VP'],
+];
+function seedTour(db) {
+  if (db.prepare('SELECT COUNT(*) n FROM tours').get().n) return;
+  const owner = db.prepare('SELECT id FROM users ORDER BY id LIMIT 1').get();
+  if (!owner) return;
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const stops = DEMO_STOPS.map(([d, site, postcode, city, lat, lon, type], i) => ({
+    id: 's' + (i + 1), site, address: '', postcode, city, date: day(d), time: '', serial: String(1234500101 + i), type, client: 'Client Démo 1',
+    contact: '', note: i === 0 ? 'Exemple fictif : clé à demander au gardien' : '', lat, lon, geo: 'ok', geoLabel: city, done: false, day: null,
+  }));
+  db.prepare('INSERT INTO tours(owner_id, name, data) VALUES (?, ?, ?)')
+    .run(owner.id, 'Tournée de démonstration (Marne)', JSON.stringify({ stops, start: null, roundTrip: false, source: { file: 'exemple fictif', sheet: '' } }));
+}
+
 // première ouverture de la démo : compte, listes et paramètres fictifs
 export function seedDemo(db) {
   if (db.prepare('SELECT COUNT(*) n FROM users').get().n === 0) {
@@ -105,4 +135,5 @@ export function seedDemo(db) {
     setSetting(db, 'templateMeta', { uploadedAt: new Date().toISOString(), size: 0, by: 'Démo', name: 'Démo : listes fictives, sans classeur Excel' });
     setSetting(db, 'clientDirectory', CLIENTS);
   }
+  seedTour(db);
 }

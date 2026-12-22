@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openDb, getSetting, setSetting, audit, tx } from './db.js';
 import { createFeatures } from './features.js';
+import { registerTours } from './tours.js';
 import {
   hashPassword, verifyPassword, passwordProblem, createSession, destroySession, sessionMiddleware, setSessionCookie,
   clearSessionCookie, requireAuth, requireRole, hasRole, loginThrottle, loginFailed, loginSucceeded, publicUser, NO_PASSWORD,
@@ -41,8 +42,8 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'same-origin');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob: https://data.geopf.fr; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https://data.geopf.fr; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self), payment=(), usb=(), interest-cohort=()');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     if (req.secure || req.headers['x-forwarded-proto'] === 'https') res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -165,6 +166,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
   });
 
   features.registerAuthed(api);
+  registerTours(api, { db, fail, wrap });
 
   api.get('/config', (req, res) => {
     const c = config();
@@ -698,6 +700,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
   app.use('/vendor/ocr/core', express.static(path.join(NM, 'tesseract.js-core'), ocr));
   app.use('/vendor/ocr/lang', express.static(path.join(NM, '@tesseract.js-data', 'eng', '4.0.0_best_int'), ocr));
   app.use('/vendor/ocr', express.static(path.join(NM, 'tesseract.js', 'dist'), ocr));
+  app.use('/vendor/leaflet', express.static(path.join(NM, 'leaflet', 'dist'), ocr));
   app.use('/vendor', (req, res) => res.status(404).end());
   app.use(express.static(path.join(ROOT, 'public'), { maxAge: 0, index: 'index.html' }));
   app.get(/^\/(?!api|assets|shared|vendor).*/, (req, res) => res.sendFile(path.join(ROOT, 'public', 'index.html')));

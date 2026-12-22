@@ -88,6 +88,16 @@ tesseract.js-core ${ver('tesseract.js-core')} — Apache-2.0 (LICENSE-tesseract.
 @tesseract.js-data/eng ${ver('@tesseract.js-data/eng')} (4.0.0_best_int) — licence du paquet : ${JSON.parse(fs.readFileSync(path.join(NM, '@tesseract.js-data/eng/package.json'), 'utf8')).license}
 `);
 
+// carte des tournées : Leaflet servi avec le site, sous vendor/leaflet (module ES réduit)
+const LEAFLET = path.join(NM, 'leaflet');
+fs.mkdirSync(path.join(OUT, 'vendor', 'leaflet', 'images'), { recursive: true });
+await build({ entryPoints: [path.join(LEAFLET, 'dist', 'leaflet-src.esm.js')], outfile: path.join(OUT, 'vendor', 'leaflet', 'leaflet-src.esm.js'),
+  bundle: false, format: 'esm', minify: true, legalComments: 'inline', target: ['es2020'], logLevel: 'warning' });
+fs.copyFileSync(path.join(LEAFLET, 'dist', 'leaflet.css'), path.join(OUT, 'vendor', 'leaflet', 'leaflet.css'));
+for (const f of fs.readdirSync(path.join(LEAFLET, 'dist', 'images'))) fs.copyFileSync(path.join(LEAFLET, 'dist', 'images', f), path.join(OUT, 'vendor', 'leaflet', 'images', f));
+fs.copyFileSync(path.join(LEAFLET, 'LICENSE'), path.join(OUT, 'vendor', 'leaflet', 'LICENSE.txt'));
+fs.writeFileSync(path.join(OUT, 'vendor', 'leaflet', 'NOTICE.txt'), `Carte des tournées\nLeaflet ${ver('leaflet')} — BSD-2-Clause (LICENSE.txt)\nFonds de carte et géocodage : IGN, Géoplateforme (data.geopf.fr), chargés depuis internet.\n`);
+
 // démo : cache à part (le même site github.io héberge la version test)
 if (DEMO) {
   if ((swOut.match(/'rd-shell-/g) || []).length !== 2) throw new Error('sw.js : noms de cache inattendus');
