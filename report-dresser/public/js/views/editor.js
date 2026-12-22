@@ -10,6 +10,15 @@ import { SECTIONS, FIELD, PRESSURE_READINGS, TEMP_READINGS, TYPES_VERIF, CHECK_L
 import { compute, isErr, errCode } from '/shared/calc.js';
 
 const BAD = new Set(['REFUS']);
+// téléphone : la saisie se fait étape par étape, une étape par écran
+const WIZ = [
+  { title: 'Client & installation', secs: ['tech', 'known', 'demande', 'prelim'] },
+  { title: 'Appareil', secs: ['dcvg', 'enreg', 'capteurs', 'compteur', 'docs'] },
+  { title: 'Mesures', secs: ['site', 'pdf', 'mesures', 'simulation', 'result'] },
+  { title: 'Essais & index', secs: ['fonctionnel', 'resultats', 'index', 'annexes', 'result'] },
+  { title: 'Validation', secs: ['verdict', 'divers', 'photos'], final: true },
+];
+const WIZ_MQ = '(max-width: 900px)';
 const WARN = new Set(['ANOMALIE', 'AJOURNEMENT', 'ALERTE', 'Nom non trouvé']);
 
 export default async function editor(main, params, query) {
@@ -73,7 +82,7 @@ export default async function editor(main, params, query) {
   let result = null;
   setLeaveGuard(() => dirty);
 
-  main.innerHTML = `
+  main.innerHTML = `<div class="ed-root">
   <div class="page-head sticky-head">
     <div>
       <a class="back" href="${id ? `/rapports/${id}` : '/rapports'}">${icon('back')}${id ? 'Retour au rapport' : 'Rapports'}</a>
@@ -85,6 +94,15 @@ export default async function editor(main, params, query) {
       <button class="btn" id="btn-save">${icon('save')}Enregistrer</button>
       <button class="btn primary" id="btn-validate">${icon('check')}Valider le rapport</button>
     </div>
+    <div class="wiz-head">
+      <div class="wiz-top">
+        <button type="button" class="wiz-back" aria-label="Étape précédente">${icon('back')}</button>
+        <h2 class="wiz-title"></h2>
+        <span class="wiz-count"></span>
+      </div>
+      <div class="wiz-bar">${WIZ.map((w, i) => `<button type="button" data-wiz="${i}" aria-label="Étape ${i + 1} : ${esc(w.title)}"></button>`).join('')}</div>
+      <div class="wiz-doc mono"></div>
+    </div>
   </div>
   <div class="editor">
     <nav class="steps" aria-label="Sections du rapport">
@@ -93,13 +111,23 @@ export default async function editor(main, params, query) {
       <a href="#sec-photos" class="step" data-sec="photos"><span class="step-n">${SECTIONS.length + 2}</span><span class="step-t">Photos & pièces jointes</span><span class="step-flag"></span></a>
     </nav>
     <form class="sheet" id="sheet" novalidate autocomplete="off">
-      ${can('responsable') ? `<section class="card"><div class="field-grid"><label class="field"><span>Responsable de la vérification (technicien)</span>
+      <div class="wiz-verdict wiz-only" id="wiz-verdict" data-sec="verdict" aria-live="polite"></div>
+      ${!id ? `<section class="card wiz-only wiz-known" data-sec="known"><span class="wk-ico">${icon('history')}</span>
+        <div><b>Appareil déjà vérifié ?</b><small>Retrouvez-le par son n° de série : client, site et identification sont repris de son dernier rapport.</small></div>
+        <button type="button" class="btn" id="wiz-known">${icon('search')}Rechercher un appareil</button></section>` : ''}
+      ${can('responsable') ? `<section class="card" data-sec="tech"><div class="field-grid"><label class="field"><span>Responsable de la vérification (technicien)</span>
         <select id="technician">${techs.map((t) => `<option value="${t.id}" ${t.id === technicianId ? 'selected' : ''}>${esc(t.full_name)} — ${esc(t.code)}</option>`).join('')}</select></label></div></section>` : ''}
       ${SECTIONS.map(renderSection).join('')}
       ${renderAnnexes()}
       <section class="card sec" id="sec-photos" data-sec="photos"><div id="attach-zone"></div></section>
+      <div class="wiz-result wiz-only" id="wiz-result" data-sec="result"></div>
     </form>
     <aside class="live" id="live" aria-live="polite"></aside>
+  </div>
+  <div class="wiz-foot">
+    <small class="wiz-save" id="wiz-save"></small>
+    <button type="button" class="btn primary block wiz-next" id="wiz-next"></button>
+  </div>
   </div>`;
 
   // valeurs d'une liste du classeur (avec leur groupe pour les CET et checksums)
@@ -247,20 +275,27 @@ export default async function editor(main, params, query) {
       if (msg) msg.textContent = BAD.has(v) || WARN.has(v) ? CHECK_MESSAGES[el.dataset.chk] || '' : '';
     }
     $('#doc-number', main).textContent = typeof S.C2 === 'string' ? S.C2 : 'N° de document : renseigner département, type, date et n° de série';
+    $('.wiz-doc', main).textContent = typeof S.C2 === 'string' ? S.C2 : '';
     renderLive();
+    renderWiz();
     flagSteps();
   }
 
+  // champs obligatoires encore vides d'une section
+  const missingIn = (s) => s.fields.filter((f) => f.required && !inputs[f.key]).length
+    + (s.readings && !PRESSURE_READINGS.some((k) => inputs[k]) ? 1 : 0) + (s.readings && !TEMP_READINGS.some((k) => inputs[k]) ? 1 : 0);
   function flagSteps() {
+    const badSecs = new Set();
     for (const s of SECTIONS) {
       const st = $(`.step[data-sec="${s.id}"] .step-flag`, main);
-      const missing = s.fields.filter((f) => f.required && !inputs[f.key]).length
-        + (s.readings && !PRESSURE_READINGS.some((k) => inputs[k]) ? 1 : 0) + (s.readings && !TEMP_READINGS.some((k) => inputs[k]) ? 1 : 0);
+      const missing = missingIn(s);
       const bad = s.fields.some((f) => f.check && $(`[data-chk="${f.check}"]`, form)?.classList.contains('bad'));
       const warn = s.fields.some((f) => f.check && $(`[data-chk="${f.check}"]`, form)?.classList.contains('warn'));
       st.className = 'step-flag ' + (bad ? 'bad' : missing ? 'todo' : warn ? 'warn' : 'done');
       st.title = bad ? 'Contrôle en refus' : missing ? `${missing} champ(s) obligatoire(s) à remplir` : warn ? 'Point d\'attention' : 'Complet';
+      if (bad) badSecs.add(s.id);
     }
+    $$('.wiz-bar button', main).forEach((b, j) => b.classList.toggle('bad', WIZ[j].secs.some((x) => badSecs.has(x))));
   }
 
   function renderLive() {
@@ -291,18 +326,59 @@ export default async function editor(main, params, query) {
       </div>
       <div class="live-card">
         <div class="live-label">Contrôles ${refused.length ? `<span class="count ko">${refused.length} refus</span>` : ''}</div>
-        ${items.length ? `<ul class="check-list">${items.map((c) => `<li class="${BAD.has(c.value) ? 'bad' : 'warn'}"><a href="#" data-goto="${c.id}"><b>${esc(CHECK_LABELS[c.id] || c.id)}</b><span>${esc(c.value)}${CHECK_MESSAGES[c.id] ? ' — ' + esc(CHECK_MESSAGES[c.id]) : ''}</span></a></li>`).join('')}</ul>`
+        ${items.length ? checkItems(items)
         : `<p class="muted small">${icon('check')} Tous les contrôles sont OK.</p>`}
       </div>`;
   }
 
-  $('#live', main).addEventListener('click', (e) => {
+  function checkItems(items) {
+    return `<ul class="check-list">${items.map((c) => `<li class="${BAD.has(c.value) ? 'bad' : 'warn'}"><a href="#" data-goto="${c.id}"><b>${esc(CHECK_LABELS[c.id] || c.id)}</b><span>${esc(c.value)}${CHECK_MESSAGES[c.id] ? ' — ' + esc(CHECK_MESSAGES[c.id]) : ''}</span></a></li>`).join('')}</ul>`;
+  }
+  function renderWiz() {
+    const S = result.S;
+    const err = S.C111, tol = S.C110;
+    const errNum = typeof err === 'number' ? err : null;
+    const tolNum = typeof tol === 'number' ? tol : null;
+    const inTol = errNum !== null && tolNum !== null ? Math.abs(errNum) <= tolNum : null;
+    const pending = errNum === null; // mesures pas encore suffisantes pour calculer l'erreur
+    const conforme = S.C113 === 'RECONNU CONFORME';
+    const refus = result.checks.filter((c) => BAD.has(c.value) && c.id !== 'F112');
+    const r = $('#wiz-result', form);
+    r.classList.toggle('ok', !pending && conforme);
+    r.classList.toggle('ko', !pending && !conforme);
+    r.innerHTML = `
+      <div class="wr-row">${icon('gauge')}<div><small>Erreur au point de fonctionnement</small><b>${esc(show(err, { fmt: 'pct2' }))}</b></div>${inTol === null ? '' : `<span class="wr-chip ${inTol ? 'ok' : 'ko'}">${inTol ? icon('check') + 'Conforme' : icon('x') + 'Hors tolérance'}</span>`}</div>
+      <div class="wr-row">${icon('target')}<div><small>Tolérance (EMT) · incertitude (k=2)</small><b>± ${esc(show(tol, { fmt: 'pct1' }))} · ± ${esc(show(S.C112, { fmt: 'pct2' }))}</b></div></div>
+      <div class="wr-row">${icon('award')}<div><small>Sanction en direct</small><b class="wr-s">${pending ? 'En attente des mesures' : conforme ? 'Reconnu conforme' : 'Refusé'}</b></div>${refus.length ? `<span class="wr-chip ko">${refus.length} refus</span>` : ''}</div>`;
+    const v = $('#wiz-verdict', form);
+    v.classList.toggle('ok', !pending && conforme);
+    v.classList.toggle('ko', !pending && !conforme);
+    const code = TYPES_VERIF.find((t) => t.label === inputs.B11)?.code;
+    const sub = [inputs.C32, inputs.C3, code].filter(Boolean).join(' · ');
+    const items = result.checks.filter((c) => c.value && c.value !== 'OK' && c.value !== '');
+    v.innerHTML = `<div class="wv-top"><span class="wv-ico">${icon(pending ? 'clock' : conforme ? 'check' : 'x')}</span>
+        <div><div class="wv-title">${pending ? 'Résultat en attente' : conforme ? 'Appareil conforme' : 'Appareil refusé'}</div><div class="wv-sub">${esc(sub || 'Complétez les étapes précédentes')}</div></div></div>
+      <div class="wv-kv">
+        <div class="kv"><span>Erreur</span><b class="mono">${esc(show(err, { fmt: 'pct2' }))}</b></div>
+        <div class="kv"><span>Tolérance (EMT)</span><b class="mono">± ${esc(show(tol, { fmt: 'pct1' }))}</b></div>
+        <div class="kv"><span>Incertitude (k=2)</span><b class="mono">± ${esc(show(S.C112, { fmt: 'pct2' }))}</b></div>
+        <div class="kv"><span>Vignette</span><b>${esc(show(S.C115))}${S.C116 ? ' · ' + esc(S.C116) : ''}</b></div>
+      </div>
+      ${items.length ? `<div class="wv-checks"><div class="wv-label">Contrôles à revoir${refus.length ? ` · <b class="txt-ko">${refus.length} refus</b>` : ''}</div>${checkItems(items)}</div>` : ''}`;
+  }
+
+  // aller au champ d'un contrôle (panneau en direct, carte de validation sur téléphone)
+  function gotoCheck(id) {
+    const chk = $(`[data-chk="${id}"]`, form) || $(`[data-msg="${id}"]`, form);
+    const field = chk?.closest('.field') || ($(`[data-out="C111"]`, form)?.closest('.field'));
+    wizReveal(field);
+    if (field) { field.scrollIntoView({ behavior: 'smooth', block: 'center' }); field.classList.add('flash'); setTimeout(() => field.classList.remove('flash'), 1400); field.querySelector('input,select,textarea')?.focus({ preventScroll: true }); }
+  }
+  for (const box of [$('#live', main), $('#wiz-verdict', form)]) box.addEventListener('click', (e) => {
     const a = e.target.closest('[data-goto]');
     if (!a) return;
     e.preventDefault();
-    const chk = $(`[data-chk="${a.dataset.goto}"]`, form) || $(`[data-msg="${a.dataset.goto}"]`, form);
-    const field = chk?.closest('.field') || ($(`[data-out="C111"]`, form)?.closest('.field'));
-    if (field) { field.scrollIntoView({ behavior: 'smooth', block: 'center' }); field.classList.add('flash'); setTimeout(() => field.classList.remove('flash'), 1400); field.querySelector('input,select,textarea')?.focus({ preventScroll: true }); }
+    gotoCheck(a.dataset.goto);
   });
 
   // ---------- extra (annexes) ----------
@@ -430,6 +506,7 @@ export default async function editor(main, params, query) {
         e.preventDefault();
         w.querySelector('[data-close]').click();
         const el = $(`#f-${a.dataset.f}`, form) || $(`[data-out="${a.dataset.f}"]`, form);
+        wizReveal(el);
         el?.closest('.field, tr, .reading-block, .card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         el?.focus?.({ preventScroll: true });
       }),
@@ -557,8 +634,58 @@ export default async function editor(main, params, query) {
     empty: 'Compteur jamais rencontré : continuez la saisie',
   });
 
+  // ---------- téléphone : une étape par écran ----------
+  const wizRoot = $('.ed-root', main);
+  const wizMq = matchMedia(WIZ_MQ);
+  const wizParts = [...form.children].filter((el) => el.dataset.sec);
+  let wizStep = 0;
+  const isWizard = () => wizRoot.classList.contains('wizard');
+  function wizGo(i, { scroll = true } = {}) {
+    wizStep = Math.max(0, Math.min(WIZ.length - 1, i));
+    const w = WIZ[wizStep];
+    for (const el of wizParts) el.classList.toggle('wiz-off', !w.secs.includes(el.dataset.sec));
+    $('.wiz-title', wizRoot).textContent = w.title;
+    $('.wiz-count', wizRoot).textContent = `${wizStep + 1}/${WIZ.length}`;
+    // une étape déjà passée avec un contrôle en refus apparaît en rouge
+    $$('.wiz-bar button', wizRoot).forEach((b, j) => { b.classList.toggle('on', j <= wizStep); b.classList.toggle('past', j < wizStep); b.toggleAttribute('aria-current', j === wizStep); });
+    const next = WIZ[wizStep + 1];
+    $('#wiz-next', wizRoot).innerHTML = next ? `<span>Suivant : ${esc(next.title.toLowerCase())}</span>${icon('chevron')}` : `${icon('pen')}<span>Valider le rapport</span>`;
+    if (scroll && isWizard()) window.scrollTo({ top: 0 });
+  }
+  // un champ à corriger (contrôle, validation refusée) : on ouvre son étape
+  function wizReveal(el) {
+    if (!el || !isWizard()) return;
+    const part = wizParts.find((p) => p.contains(el));
+    const i = part ? WIZ.findIndex((w) => w.secs.includes(part.dataset.sec)) : -1;
+    if (i >= 0 && i !== wizStep) wizGo(i, { scroll: false });
+  }
+  function wizMode() {
+    if (!wizRoot.isConnected) { wizMq.removeEventListener('change', wizMode); return; }
+    wizRoot.classList.toggle('wizard', wizMq.matches);
+    const bar = document.querySelector('.topbar');
+    wizRoot.style.setProperty('--wiz-top', `${Math.max(0, Math.round(bar ? bar.getBoundingClientRect().bottom : 0))}px`);
+  }
+  $('#wiz-next', wizRoot).onclick = () => {
+    if (WIZ[wizStep].final) { $('#btn-validate', main).click(); return; }
+    const miss = SECTIONS.filter((s) => WIZ[wizStep].secs.includes(s.id)).reduce((n, s) => n + missingIn(s), 0);
+    if (miss) toast(`${miss} champ${miss > 1 ? 's' : ''} obligatoire${miss > 1 ? 's' : ''} encore vide${miss > 1 ? 's' : ''} dans cette étape : vous pourrez y revenir.`, 'info', 3500);
+    if (dirty && inputs.C3) save({ silent: true });
+    wizGo(wizStep + 1);
+  };
+  $('.wiz-back', wizRoot).onclick = () => { if (wizStep > 0) wizGo(wizStep - 1); else $('.page-head .back', main).click(); };
+  $('.wiz-bar', wizRoot).onclick = (e) => { const b = e.target.closest('[data-wiz]'); if (b) wizGo(+b.dataset.wiz); };
+  $('#wiz-known', wizRoot)?.addEventListener('click', () => $('#btn-prefill', main).click());
+  // état de l'enregistrement repris au-dessus du bouton
+  const wizSave = $('#wiz-save', wizRoot);
+  const mirrorSave = () => { wizSave.textContent = saveState.textContent || 'Enregistrement automatique, même sans réseau.'; };
+  new MutationObserver(mirrorSave).observe(saveState, { childList: true, characterData: true, subtree: true });
+  mirrorSave();
+  wizMq.addEventListener('change', wizMode);
+  wizGo(0, { scroll: false });
+  wizMode();
+
   recalc();
   showAttachments();
   if (local) saveState.textContent = `Brouillon local du ${new Date(local.savedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} (non synchronisé)`;
-  if (!id && !query.get('from') && !local) $('#f-C3', main)?.focus();
+  if (!id && !query.get('from') && !local && !isWizard()) $('#f-C3', main)?.focus();
 }
