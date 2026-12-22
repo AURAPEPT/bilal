@@ -65,6 +65,29 @@ const MARK = '  /* fichiers propres à la version test */';
 const sw = fs.readFileSync(swFile, 'utf8');
 if (!sw.includes(MARK)) throw new Error('sw.js : repère des fichiers de la version test introuvable');
 let swOut = sw.replace(MARK, "  'local/server.js', 'local/sql-wasm.wasm',");
+// lecture de texte sur photo (scan des plaques) : Tesseract.js servi avec le site, sous vendor/ocr/
+// (version LSTM seule : le navigateur choisit l'une des 3 variantes selon ce qu'il sait faire)
+const NM = path.join(ROOT, 'node_modules');
+const OCR_FILES = [
+  ['tesseract.js/dist/tesseract.esm.min.js', 'tesseract.esm.min.js'],
+  ['tesseract.js/dist/worker.min.js', 'worker.min.js'],
+  ...['', 'simd-', 'relaxedsimd-'].map((v) => [`tesseract.js-core/tesseract-core-${v}lstm.wasm.js`, `core/tesseract-core-${v}lstm.wasm.js`]),
+  ['@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz', 'lang/eng.traineddata.gz'],
+  ['tesseract.js/LICENSE.md', 'LICENSE-tesseract.js.md'],
+  ['tesseract.js-core/LICENSE', 'LICENSE-tesseract.js-core.txt'],
+];
+for (const [from, to] of OCR_FILES) {
+  const dest = path.join(OUT, 'vendor', 'ocr', to);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.copyFileSync(path.join(NM, from), dest);
+}
+const ver = (p) => JSON.parse(fs.readFileSync(path.join(NM, p, 'package.json'), 'utf8')).version;
+fs.writeFileSync(path.join(OUT, 'vendor', 'ocr', 'NOTICE.txt'), `Lecture de texte sur photo (scan des plaques signalétiques)
+tesseract.js ${ver('tesseract.js')} — Apache-2.0 (LICENSE-tesseract.js.md)
+tesseract.js-core ${ver('tesseract.js-core')} — Apache-2.0 (LICENSE-tesseract.js-core.txt)
+@tesseract.js-data/eng ${ver('@tesseract.js-data/eng')} (4.0.0_best_int) — licence du paquet : ${JSON.parse(fs.readFileSync(path.join(NM, '@tesseract.js-data/eng/package.json'), 'utf8')).license}
+`);
+
 // démo : cache à part (le même site github.io héberge la version test)
 if (DEMO) {
   if ((swOut.match(/'rd-shell-/g) || []).length !== 2) throw new Error('sw.js : noms de cache inattendus');

@@ -41,7 +41,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'same-origin');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
@@ -692,8 +692,15 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
   });
 
   app.use('/shared', express.static(path.join(ROOT, 'shared'), { maxAge: 0 }));
+  // lecture de texte sur photo (scan des plaques signalétiques) : fichiers des modules Tesseract.js
+  const NM = path.join(ROOT, 'node_modules');
+  const ocr = { maxAge: '7d' };
+  app.use('/vendor/ocr/core', express.static(path.join(NM, 'tesseract.js-core'), ocr));
+  app.use('/vendor/ocr/lang', express.static(path.join(NM, '@tesseract.js-data', 'eng', '4.0.0_best_int'), ocr));
+  app.use('/vendor/ocr', express.static(path.join(NM, 'tesseract.js', 'dist'), ocr));
+  app.use('/vendor', (req, res) => res.status(404).end());
   app.use(express.static(path.join(ROOT, 'public'), { maxAge: 0, index: 'index.html' }));
-  app.get(/^\/(?!api|assets|shared).*/, (req, res) => res.sendFile(path.join(ROOT, 'public', 'index.html')));
+  app.get(/^\/(?!api|assets|shared|vendor).*/, (req, res) => res.sendFile(path.join(ROOT, 'public', 'index.html')));
 
   app.use((err, req, res, next) => {
     log.error?.(err);

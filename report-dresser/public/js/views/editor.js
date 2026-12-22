@@ -6,6 +6,7 @@ import { state, navigate, can, setLeaveGuard, updateBadges } from '../main.js';
 import { queueDraft, outboxItem, dropDraft, syncedId, lookup } from '../offline.js';
 import { attachPicker, listPicker, matches } from '../picker.js';
 import { mountAttachments } from '../attachments.js';
+import { scanPlate } from '../scan.js';
 import { SECTIONS, FIELD, PRESSURE_READINGS, TEMP_READINGS, TYPES_VERIF, CHECK_LABELS, CHECK_MESSAGES, ANOMALIES_022 } from '/shared/schema.js';
 import { compute, isErr, errCode } from '/shared/calc.js';
 
@@ -196,8 +197,12 @@ export default async function editor(main, params, query) {
     } else {
       body = `<div class="field-grid">${s.fields.map(fieldHtml).join('')}</div>`;
     }
+    // plaque signalétique : photo → informations proposées pour les champs
+    const scan = s.id === 'dcvg' || s.id === 'compteur' ? `<div class="scan-bar">
+      <button type="button" class="btn scan-btn" data-scan="${s.id}">${icon('camera')}Scanner la plaque ${s.id === 'dcvg' ? 'du DCVG' : 'du compteur'}</button>
+      <button type="button" class="btn ghost small" data-scan="${s.id}" data-gallery="1">ou choisir une photo</button></div>` : '';
     return `<section class="card sec" id="sec-${s.id}" data-sec="${s.id}">
-      <h2><span class="sec-ico">${icon(s.icon)}</span><span class="sec-n">${i + 1}.</span> ${esc(s.title)}</h2>${body}</section>`;
+      <h2><span class="sec-ico">${icon(s.icon)}</span><span class="sec-n">${i + 1}.</span> ${esc(s.title)}</h2>${scan}${body}</section>`;
   }
 
   function renderAnnexes() {
@@ -617,6 +622,30 @@ export default async function editor(main, params, query) {
     onPick: (e) => { if (e.lastReportId) applyPrefill(e.lastReportId).catch((err) => toast(err.message, 'error')); },
     empty: 'Appareil jamais vérifié : continuez la saisie de son identification',
     hint: 'Choisir un appareil reprend son identification, son client et son site depuis son dernier rapport.',
+  });
+
+  // Scan d'une plaque signalétique (DCVG, compteur) : rien n'est rempli sans confirmation
+  const serialKey = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  form.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-scan]');
+    if (!b) return;
+    const kind = b.dataset.scan;
+    const r = await scanPlate(kind, {
+      lists,
+      camera: !b.dataset.gallery,
+      // n° de série déjà vérifié : on propose de reprendre la fiche de son dernier rapport
+      known: kind === 'dcvg' ? async (serial) => {
+        const row = (await equipment('dcvg', serial)).find((x) => serialKey(x.serial) === serialKey(serial));
+        return row?.lastReportId ? { reportId: row.lastReportId, text: [row.lastDate ? 'dernier rapport du ' + fmtDate(row.lastDate) : 'déjà vérifié', row.client, row.site].filter(Boolean).join(' · ') } : null;
+      } : null,
+    });
+    if (!r) return;
+    if (r.prefillFrom) { try { await applyPrefill(r.prefillFrom); } catch (err) { toast(err.message, 'error'); } }
+    const keys = Object.keys(r.values);
+    if (!keys.length) return;
+    setValues(r.values);
+    for (const k of keys) { const f = $(`[data-field="${k}"]`, form); f?.classList.add('flash'); setTimeout(() => f?.classList.remove('flash'), 1400); }
+    toast(`${keys.length} champ${keys.length > 1 ? 's' : ''} rempli${keys.length > 1 ? 's' : ''} depuis la plaque`, 'success');
   });
 
   // Compteur associé
