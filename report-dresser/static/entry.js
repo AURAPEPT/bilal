@@ -11,10 +11,12 @@ import { createApp } from '../server/app.js';
 
 const DATA_DIR = '/data';
 const DB_FILE = '/data/report-dresser.db';
-const IDB_NAME = 'report-dresser-test';
+// la démo (__RD_DEMO__, fixé à la fabrication) a son propre stockage : elle ne touche pas la version test
+const IDB_NAME = __RD_DEMO__ ? 'report-dresser-demo' : 'report-dresser-test';
+const KP = __RD_DEMO__ ? 'rdd.' : 'rd.';
 const STORE = 'kv';
-const GEN_KEY = 'rd.test.generation';
-const COOKIE_KEY = 'rd.test.cookies';
+const GEN_KEY = KP + 'test.generation';
+const COOKIE_KEY = KP + 'test.cookies';
 
 // ---------- IndexedDB ----------
 function idb() {
@@ -62,7 +64,9 @@ async function boot({ wasmUrl }) {
   setEngine(SQL);
   restore(saved);
   const silent = { info() {}, warn: console.warn, error: console.error };
-  ({ app, setupToken } = createApp({ dataDir: DATA_DIR, dbFile: DB_FILE, log: silent }));
+  let db;
+  ({ app, setupToken, db } = createApp({ dataDir: DATA_DIR, dbFile: DB_FILE, log: silent }));
+  if (__RD_DEMO__) (await import('./demo-data.js')).seedDemo(db);
   generation = localStorage.getItem(GEN_KEY);
   await persist(); // migrations et clé locale
 }
@@ -203,5 +207,5 @@ export async function resetAll() {
   try { (await dbp)?.close(); } catch { /* déjà fermée */ }
   dbp = null;
   await new Promise((ok) => { const r = indexedDB.deleteDatabase(IDB_NAME); r.onsuccess = r.onerror = r.onblocked = () => ok(); });
-  for (const k of Object.keys(localStorage)) if (k.startsWith('rd.')) localStorage.removeItem(k);
+  for (const k of Object.keys(localStorage)) if (k.startsWith(KP)) localStorage.removeItem(k);
 }

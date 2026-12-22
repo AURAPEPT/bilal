@@ -2,6 +2,9 @@ import { post } from '../api.js';
 import { esc, icon } from '../util.js';
 import { afterLogin } from '../main.js';
 import { installApp, isInstalled } from '../install.js';
+import { DEMO } from '../env.js';
+// compte de la démo (données fictives, voir static/demo-data.js)
+const DEMO_LOGIN = { email: 'demo@exemple.fr', password: 'Demo2027ok' };
 
 export default function login(app) {
   app.innerHTML = `
@@ -23,8 +26,9 @@ export default function login(app) {
       <img class="auth-logo sm" src="/img/dresser-logo.png" alt="Dresser Utility Solutions">
       <h2>Connexion</h2>
       <p class="muted">Utilisez votre compte Report-dresser.</p>
-      <label class="field"><span>Adresse mail</span><input name="username" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" required autofocus></label>
-      <label class="field"><span>Mot de passe</span><input name="password" type="password" autocomplete="current-password" required></label>
+      ${DEMO ? `<div class="banner info">${icon('info')}<span><b>Démo :</b> le compte de démonstration est déjà rempli, touchez « Se connecter ».<br><small>${esc(DEMO_LOGIN.email)} · ${esc(DEMO_LOGIN.password)}</small></span></div>` : ''}
+      <label class="field"><span>Adresse mail</span><input name="username" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" required ${DEMO ? `value="${esc(DEMO_LOGIN.email)}"` : 'autofocus'}></label>
+      <label class="field"><span>Mot de passe</span><input name="password" type="password" autocomplete="current-password" required ${DEMO ? `value="${esc(DEMO_LOGIN.password)}"` : ''}></label>
       <div class="banner ok" id="login-ok" role="status" hidden></div>
       <div class="form-error" id="login-error" role="alert" hidden></div>
       <button class="btn primary block" type="submit">Se connecter</button>

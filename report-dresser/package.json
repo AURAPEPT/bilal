@@ -7,7 +7,8 @@
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "test": "node --disable-warning=ExperimentalWarning --test test/excel-parity.test.js test/app.test.js test/features.test.js test/reference.test.js",
     "restore": "node --disable-warning=ExperimentalWarning scripts/restore.js",
-    "build:static": "node scripts/build-static.js"
+    "build:static": "node scripts/build-static.js",
+    "build:demo": "node scripts/build-static.js --demo"
   },
   "dependencies": {
     "express": "^4.22.3",

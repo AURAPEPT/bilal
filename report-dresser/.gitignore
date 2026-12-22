@@ -9,3 +9,5 @@ data/
 .env
 # version test générée (publiée sur la branche GitHub Pages)
 dist-static/
+# démo générée (données fictives)
+dist-demo/

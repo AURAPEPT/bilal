@@ -1,6 +1,8 @@
 // Fabrique la version test statique (GitHub Pages ou tout hébergement de fichiers) :
 //   npm run build:static            -> dossier dist-static/
 //   npm run build:static -- <dossier>
+//   npm run build:demo              -> dossier dist-demo/ : démo avec données fictives (static/demo-data.js),
+//                                      stockage du navigateur séparé de celui de la version test
 // Le code du serveur est regroupé pour le navigateur (esbuild) avec des
 // équivalents de express, node:sqlite (sql.js), node:fs, node:crypto…
 // Aucune donnée (classeur modèle, clients, comptes) n'est incluse.
@@ -10,7 +12,9 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = path.resolve(process.argv[2] || path.join(ROOT, 'dist-static'));
+const DEMO = process.argv.includes('--demo');
+const ARGS = process.argv.slice(2).filter((a) => a !== '--demo');
+const OUT = path.resolve(ARGS[0] || path.join(ROOT, DEMO ? 'dist-demo' : 'dist-static'));
 const SHIMS = path.join(ROOT, 'static', 'shims');
 
 const SHIM_OF = {
@@ -45,22 +49,28 @@ for (const f of walk(OUT).filter((x) => x.endsWith('.js'))) {
 }
 const indexFile = path.join(OUT, 'index.html');
 fs.writeFileSync(indexFile, fs.readFileSync(indexFile, 'utf8')
-  .replace('<html lang="fr">', '<html lang="fr" data-static="1">')
-  .replace('<title>Report-dresser</title>', '<title>Report-dresser — version test</title>\n  <meta name="robots" content="noindex, nofollow">')
-  .replace('<meta name="apple-mobile-web-app-title" content="Report-dresser">', '<meta name="apple-mobile-web-app-title" content="Report test">')
+  .replace('<html lang="fr">', DEMO ? '<html lang="fr" data-static="1" data-demo="1">' : '<html lang="fr" data-static="1">')
+  .replace('<title>Report-dresser</title>', `<title>Report-dresser — ${DEMO ? 'démo' : 'version test'}</title>\n  <meta name="robots" content="noindex, nofollow">`)
+  .replace('<meta name="apple-mobile-web-app-title" content="Report-dresser">', `<meta name="apple-mobile-web-app-title" content="${DEMO ? 'Report démo' : 'Report test'}">`)
   .replace(/(href|src)="\/(?!\/)/g, '$1="'));
 
 // application installable : nom distinct de la future version officielle, et service worker qui garde
 // aussi le « serveur » du navigateur, pour que la version test s'ouvre sans réseau
 const manifestFile = path.join(OUT, 'manifest.webmanifest');
 const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
-Object.assign(manifest, { name: 'Report-dresser (version test)', short_name: 'Report test' });
+Object.assign(manifest, DEMO ? { name: 'Report-dresser (démo)', short_name: 'Report démo' } : { name: 'Report-dresser (version test)', short_name: 'Report test' });
 fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + '\n');
 const swFile = path.join(OUT, 'sw.js');
 const MARK = '  /* fichiers propres à la version test */';
 const sw = fs.readFileSync(swFile, 'utf8');
 if (!sw.includes(MARK)) throw new Error('sw.js : repère des fichiers de la version test introuvable');
-fs.writeFileSync(swFile, sw.replace(MARK, "  'local/server.js', 'local/sql-wasm.wasm',"));
+let swOut = sw.replace(MARK, "  'local/server.js', 'local/sql-wasm.wasm',");
+// démo : cache à part (le même site github.io héberge la version test)
+if (DEMO) {
+  if ((swOut.match(/'rd-shell-/g) || []).length !== 2) throw new Error('sw.js : noms de cache inattendus');
+  swOut = swOut.replaceAll("'rd-shell-", "'rdd-shell-");
+}
+fs.writeFileSync(swFile, swOut);
 
 // 2. « serveur » dans le navigateur
 await build({
@@ -73,7 +83,7 @@ await build({
   minify: true,
   legalComments: 'linked',
   inject: [path.join(SHIMS, 'globals.js')],
-  define: { global: 'globalThis' },
+  define: { global: 'globalThis', __RD_DEMO__: DEMO ? 'true' : 'false' },
   plugins: [shimPlugin],
   logLevel: 'warning',
 });
@@ -84,4 +94,4 @@ const bad = walk(OUT).filter((f) => /\.(xlsm|xlsx|db|sqlite)$/i.test(f));
 if (bad.length) throw new Error('Fichiers interdits dans la version statique : ' + bad.join(', '));
 
 const size = walk(OUT).reduce((n, f) => n + fs.statSync(f).size, 0);
-console.log(`Version test générée dans ${OUT} (${walk(OUT).length} fichiers, ${(size / 1048576).toFixed(1)} Mo)`);
+console.log(`${DEMO ? 'Démo' : 'Version test'} générée dans ${OUT} (${walk(OUT).length} fichiers, ${(size / 1048576).toFixed(1)} Mo)`);
