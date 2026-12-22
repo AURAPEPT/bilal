@@ -1,7 +1,7 @@
 // Lecture des plaques signalétiques : valeurs proposées à partir du texte lu sur la photo
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePlate } from '../shared/plate.js';
+import { parsePlate, nearSerial } from '../shared/plate.js';
 
 const LISTS = {
   conversions: ['T', 'PT', 'PTZ'], fabDcvg: ['DÉMO INSTRUMENTS', 'FICTIF CONVERSION'], identDcvg: ['CONV-A1', 'CONV-A2 MID', 'CONV-C1'],
@@ -63,4 +63,54 @@ test('à vérifier : « N° » seul, code-barres, valeur hors liste ; litres con
   // le code-barres confirme le n° lu
   assert.deepEqual(pick(parsePlate('N° de série 99887766', 'compteur', LISTS, ['99887766'])), { C59: ['99887766', true] });
   assert.deepEqual(parsePlate('', 'dcvg', LISTS), []);
+});
+
+// mises en page vues sur de vraies plaques (valeurs remplacées par des valeurs fictives)
+const LISTS2 = {
+  conversions: ['T', 'PT', 'PTZ'], fabDcvg: ['FICTIF US', 'DEMOTEC'], identDcvg: ['CONV-X', 'CONV-X EVO+'], gaz: ['NATUREL'],
+  plagesT: ['-25 / +70', '-40 / +70'], plagesP: ['0,8/20'],
+  approbations: ['F-99-X-0001 du 01/02/03', 'CX 12/34-5678 du 01/01/2020', 'CX 12/34-5678 rev 1 du 02/02/2021'],
+};
+
+test('plaque en anglais : n° sans étiquette, sigle du fabricant, plages entre parenthèses', () => {
+  const text = `Conv-X Evo+ (FGCEZ Lill man ees
+Gas Volume Converter        1234509876      Date: 2023 |
+Pressure p1: (0.8 .. 20) bar           EU-type examination certificate:
+a           CX 12/34 - 5678                 vs
+Temperature t1: (-25 .« T0}EC EEHIECER
+Temperature 2: (-26 ... +70) °C        With the PWR2 module:
+eT <70)       amb
+Fictif Utility Solutions GmbH, Musterstrasse 1, 00000 Demostadt`;
+  assert.deepEqual(pick(parsePlate(text, 'dcvg', LISTS2)), {
+    C30: ['CONV-X EVO+', true], C31: ['FICTIF US', false], C32: ['1234509876', false],
+    C38: ['-25 / +70', false], C39: ['0,8/20', true],
+  });
+});
+
+test('plaque en cases : n° sous son étiquette, sonde, certificat, température ambiante ignorée', () => {
+  const text = `Numéro de série      Date
+| [DX0900000123 20/03/09]  CONV-X   DEMOTEC
+N° Sonde de température = SB09030099      Impulsion B      1     m’
+Tb=27315K | Pb 1.01325 bar Type conversion : T (40°C:+70°C)
+Température ambiante = -25°C; +55°C      Gaz = Naturel
+2 | Certificat. N°F-99-X-0001 du 01/02/03`;
+  const all = {
+    C29: ['T', true], C30: ['CONV-X', true], C31: ['DEMOTEC', true], C32: ['DX0900000123', true], C33: ['273.15', false],
+    C34: ['1.01325', true], C35: ['NATUREL', true], C37: ['1', false], C38: ['-40 / +70', false], C54: ['SB09030099', true],
+    C23: ['F-99-X-0001 du 01/02/03', true],
+  };
+  assert.deepEqual(pick(parsePlate(text, 'dcvg', LISTS2)), all);
+  // n° lu dans un mot peu net : à vérifier
+  assert.deepEqual(pick(parsePlate(text, 'dcvg', LISTS2, [], { weak: ['[DX0900000123'] })).C32, ['DX0900000123', false]);
+  // certificat lu sans date, plusieurs révisions possibles : pas de proposition
+  assert.equal(pick(parsePlate('Certificate CX 12/34 - 5678', 'dcvg', LISTS2)).C23, undefined);
+});
+
+test('n° déjà connu malgré une lecture imparfaite', () => {
+  const known = ['SC0900000123', 'AB12345678', 'AB12345679'];
+  assert.deepEqual(nearSerial('5C0900000123', known), { serial: 'SC0900000123', distance: 0 }); // S lu 5
+  assert.deepEqual(nearSerial('SC090000123', known), { serial: 'SC0900000123', distance: 1 }); // un 0 perdu
+  assert.equal(nearSerial('AB1234567X', known), null); // deux n° connus aussi proches
+  assert.equal(nearSerial('ZZ99999999', known), null);
+  assert.equal(nearSerial('SC09', known), null);
 });

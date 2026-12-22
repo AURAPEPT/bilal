@@ -7,6 +7,7 @@ import { queueDraft, outboxItem, dropDraft, syncedId, lookup } from '../offline.
 import { attachPicker, listPicker, matches } from '../picker.js';
 import { mountAttachments } from '../attachments.js';
 import { scanPlate } from '../scan.js';
+import { nearSerial } from '/shared/plate.js';
 import { SECTIONS, FIELD, PRESSURE_READINGS, TEMP_READINGS, TYPES_VERIF, CHECK_LABELS, CHECK_MESSAGES, ANOMALIES_022 } from '/shared/schema.js';
 import { compute, isErr, errCode } from '/shared/calc.js';
 
@@ -633,11 +634,19 @@ export default async function editor(main, params, query) {
     const r = await scanPlate(kind, {
       lists,
       camera: !b.dataset.gallery,
-      // n° de série déjà vérifié : on propose de reprendre la fiche de son dernier rapport
-      known: kind === 'dcvg' ? async (serial) => {
-        const row = (await equipment('dcvg', serial)).find((x) => serialKey(x.serial) === serialKey(serial));
-        return row?.lastReportId ? { reportId: row.lastReportId, text: [row.lastDate ? 'dernier rapport du ' + fmtDate(row.lastDate) : 'déjà vérifié', row.client, row.site].filter(Boolean).join(' · ') } : null;
-      } : null,
+      // n° déjà vérifié (ou qui y ressemble, la lecture d'un n° étant souvent imparfaite) :
+      // on propose ce n° et, pour un DCVG, de reprendre la fiche de son dernier rapport
+      known: async (serial) => {
+        const rows = await equipment(kind, '');
+        const exact = rows.find((x) => serialKey(x.serial) === serialKey(serial));
+        const near = exact ? null : nearSerial(serial, rows.map((x) => x.serial));
+        const row = exact || (near && rows.find((x) => x.serial === near.serial));
+        if (!row) return null;
+        return {
+          serial: row.serial, exact: !!exact, reportId: kind === 'dcvg' ? row.lastReportId || null : null,
+          text: [row.lastDate ? 'dernier rapport du ' + fmtDate(row.lastDate) : 'déjà vérifié', row.client, row.site].filter(Boolean).join(' · '),
+        };
+      },
     });
     if (!r) return;
     if (r.prefillFrom) { try { await applyPrefill(r.prefillFrom); } catch (err) { toast(err.message, 'error'); } }
