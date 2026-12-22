@@ -11,7 +11,16 @@ export class ApiError extends Error {
 let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
 
+// Un fichier choisi est lu tout de suite : sur téléphone (surtout Android), un fichier
+// ouvert depuis Gmail, Drive ou WhatsApp peut ne plus être lisible quelques secondes plus tard.
+export const UNREADABLE_FILE = "L'appareil n'a pas pu lire ce fichier. Enregistrez-le d'abord sur l'appareil (dossier « Téléchargements »), puis choisissez-le à nouveau depuis ce dossier.";
+export async function readFile(f) {
+  try { return await f.arrayBuffer(); }
+  catch { throw new ApiError(UNREADABLE_FILE, 0, { unreadable: true }); }
+}
+
 export async function api(path, { method = 'GET', body, raw = false, headers = {} } = {}) {
+  if (body instanceof Blob) body = await readFile(body);
   const opts = { method, headers: { ...headers }, credentials: 'same-origin' };
   if (method !== 'GET' && csrf) opts.headers['X-CSRF-Token'] = csrf;
   if (body instanceof Blob || body instanceof ArrayBuffer) { opts.body = body; opts.headers['Content-Type'] = 'application/octet-stream'; }

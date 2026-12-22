@@ -204,7 +204,7 @@ async function template(body) {
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
   drop.ondragleave = () => drop.classList.remove('over');
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); };
-  file.onchange = () => file.files[0] && upload(file.files[0]);
+  file.onchange = () => { const f = file.files[0]; file.value = ''; if (f) upload(f); };
   $('#dl', body)?.addEventListener('click', async () => { const r = await api('/admin/template', { raw: true }); download(await r.blob(), m.name || 'modele.xlsm'); });
   async function upload(f) {
     if (!/\.xls[mx]$/i.test(f.name)) return toast('Fichier .xlsm attendu', 'error');
@@ -213,7 +213,7 @@ async function template(body) {
     try {
       const r = await api(`/admin/template?mode=${mode}`, { method: 'POST', body: f, headers: { 'X-File-Name': encodeURIComponent(f.name) } });
       await loadConfig();
-      $('#import-res', body).innerHTML = `<div class="banner ok">${icon('check')}<span>Modèle importé : ${Object.entries(r.counts).filter(([, n]) => n).map(([k, n]) => `${esc(LIST_LABELS[k] || k)} (${n})`).join(', ')}.</span></div>`;
+      $('#import-res', body).innerHTML = `<div class="banner ok">${icon('check')}<span>Modèle importé : ${Object.entries(r.counts).filter(([k, n]) => n && LIST_LABELS[k]).map(([k, n]) => `${esc(LIST_LABELS[k])} (${n})`).join(', ')}.</span></div>`;
       toast('Modèle importé', 'success');
       setTimeout(() => navigate('/admin/modele', { replace: true }), 1500);
     } catch (e) { $('#import-res', body).innerHTML = `<div class="banner error">${icon('alert')}<span>${esc(e.message)}</span></div>`; }
