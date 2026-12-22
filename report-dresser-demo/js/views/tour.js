@@ -1,0 +1,509 @@
+// Tournée : carte des postes, ordre de passage proposé et modifiable, guidage Waze
+import { get, put } from '../api.js';
+import { $, esc, icon, toast, fmtDate, modal, debounce, download } from '../util.js';
+import { navigate, setLeaveGuard } from '../main.js';
+import { optimizeOrder, routeLength, splitDays, wazeUrl, hasPos, haversine } from '../../shared/tour.js';
+import { loadLeaflet, baseLayers, geocodeAll, geocodeStop, geocodeText, OfflineError } from '../tourmap.js';
+import { deleteTour } from './tours.js';
+
+let current = null; // carte affichée (libérée à l'ouverture d'une autre tournée)
+const km = (x) => (x < 10 ? x.toFixed(1).replace('.', ',') : Math.round(x).toLocaleString('fr-FR'));
+const today = () => new Date().toISOString().slice(0, 10);
+const title = (s) => s.site || s.address || [s.postcode, s.city].filter(Boolean).join(' ') || 'Arrêt sans nom';
+const place = (s) => [s.address, [s.postcode, s.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+const norm = (x) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const coarse = () => matchMedia('(pointer: coarse)').matches;
+
+export default async function tour(main, [id]) {
+  current?.map?.remove(); current = null;
+  const t = await get(`/tours/${id}`);
+  let name = t.name;
+  const data = t.data;
+  const S = () => data.stops;
+  const ui = { filter: 'all', q: '', hideDone: false, selected: null, placing: null, undo: null, geocoding: false };
+  if (S().some((s) => s.date === today())) ui.filter = 'd:' + today();
+  else if (S().some((s) => s.day)) ui.filter = 'g:' + Math.min(...S().filter((s) => s.day).map((s) => s.day));
+
+  main.innerHTML = `<div class="tour-page">
+  <div class="page-head">
+    <div><a class="back" href="/tournees">${icon('back')}Tournées</a><h1 id="tname"></h1><div class="sub muted" id="tsub"></div></div>
+    <div class="actions">
+      <button class="btn primary" id="opt">${icon('route')}<span>Proposer l'ordre</span></button>
+      <button class="btn" id="more" aria-label="Autres actions">${icon('more')}<span>Plus</span></button>
+    </div>
+  </div>
+  <div id="geo-banner"></div>
+  <div class="card filters tour-filters">
+    <select id="flt" aria-label="Arrêts affichés"></select>
+    <div class="search inline grow">${icon('search')}<input id="q" type="search" placeholder="Poste, commune, n° de série…" aria-label="Rechercher un arrêt"></div>
+    <label class="check"><input type="checkbox" id="hide-done"><span>Masquer les arrêts faits</span></label>
+  </div>
+  <div class="tour-grid">
+    <div class="card no-pad tour-mapcard">
+      <div id="tmap" class="tour-map" aria-label="Carte de la tournée"></div>
+      <div class="tour-hint" id="place-hint" hidden>${icon('map')}<span>Touchez la carte à l'emplacement du poste</span><button class="btn small" id="place-cancel">Annuler</button></div>
+    </div>
+    <div class="card no-pad tour-listcard">
+      <div class="tour-next" id="next"></div>
+      <div class="tour-list-head" id="lhead"></div>
+      <ol class="tour-stops" id="stops"></ol>
+    </div>
+  </div></div>`;
+
+  // ---------- enregistrement ----------
+  let inflight = null, again = false, unsaved = false;
+  setLeaveGuard(() => unsaved);
+  function save() {
+    unsaved = true;
+    if (inflight) { again = true; return; }
+    inflight = put(`/tours/${id}`, { name, data })
+      .then(() => { if (!again) unsaved = false; })
+      .catch((e) => toast(`Tournée non enregistrée : ${e.message}`, 'error', 6000))
+      .finally(() => { inflight = null; if (again) { again = false; save(); } });
+  }
+  const changed = ({ fit = false } = {}) => { save(); draw({ fit }); };
+
+  // ---------- filtres ----------
+  const geoIssue = (s) => s.geo === 'approx' || s.geo === 'none';
+  const inFilter = (s) => {
+    const f = ui.filter;
+    if (f === 'all') return true;
+    if (f === 'nd') return !s.date;
+    if (f === 'chk') return geoIssue(s);
+    const v = f.slice(2);
+    if (f.startsWith('g:')) return s.day === +v;
+    if (f.startsWith('m:')) return (s.date || '').startsWith(v);
+    if (f.startsWith('d:')) return s.date === v;
+    return true;
+  };
+  const visible = () => {
+    const q = norm(ui.q);
+    return S().filter((s) => inFilter(s) && (!ui.hideDone || !s.done)
+      && (!q || [s.site, s.address, s.city, s.postcode, s.serial, s.client, s.type, s.note].some((x) => norm(x).includes(q))));
+  };
+  function filterOptions() {
+    const count = (fn) => S().filter(fn).length;
+    const months = [...new Set(S().map((s) => s.date?.slice(0, 7)).filter(Boolean))].sort();
+    const dates = [...new Set(S().map((s) => s.date).filter(Boolean))].sort();
+    const days = [...new Set(S().map((s) => s.day).filter(Boolean))].sort((a, b) => a - b);
+    const nd = count((s) => !s.date), chk = count(geoIssue);
+    const o = (v, l) => `<option value="${v}" ${ui.filter === v ? 'selected' : ''}>${esc(l)}</option>`;
+    const jour = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
+    return o('all', `Tous les arrêts (${S().length})`)
+      + (chk ? o('chk', `À vérifier sur la carte (${chk})`) : '')
+      + (days.length ? `<optgroup label="Journées proposées">${days.map((d) => o('g:' + d, `Journée ${d} (${count((s) => s.day === d)})`)).join('')}</optgroup>` : '')
+      + (months.length > 1 ? `<optgroup label="Par mois">${months.map((m) => o('m:' + m, `${fmtDate(m + '-01', { month: true })} (${count((s) => (s.date || '').startsWith(m))})`)).join('')}</optgroup>` : '')
+      + (dates.length ? `<optgroup label="Par date">${dates.map((d) => o('d:' + d, `${d === today() ? "Aujourd'hui · " : ''}${jour(d)} (${count((s) => s.date === d)})`)).join('')}</optgroup>` : '')
+      + (nd && dates.length ? o('nd', `Sans date (${nd})`) : '');
+  }
+  $('#flt', main).addEventListener('change', (e) => { ui.filter = e.target.value; ui.undo = null; draw({ fit: true }); });
+  $('#q', main).addEventListener('input', debounce((e) => { ui.q = e.target.value.trim(); draw({ fit: true }); }, 200));
+  $('#hide-done', main).addEventListener('change', (e) => { ui.hideDone = e.target.checked; draw({ fit: true }); });
+
+  // ---------- carte ----------
+  const mapEl = $('#tmap', main);
+  let L = null, map = null, layer = null;
+  const markers = new Map();
+  try {
+    L = await loadLeaflet();
+    map = L.map(mapEl, { zoomSnap: 0.5 }).setView([46.6, 2.4], 6);
+    map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+    const base = baseLayers(L);
+    base.Plan.addTo(map);
+    L.control.layers(base, null, { position: 'topright' }).addTo(map);
+    layer = L.layerGroup().addTo(map);
+    current = { map };
+    map.on('click', (e) => {
+      if (!ui.placing) return;
+      const s = S().find((x) => x.id === ui.placing);
+      stopPlacing();
+      if (!s) return;
+      Object.assign(s, { lat: +e.latlng.lat.toFixed(6), lon: +e.latlng.lng.toFixed(6), geo: 'manual', geoLabel: 'Placé à la main sur la carte' });
+      toast(`« ${title(s)} » placé sur la carte`, 'success');
+      changed();
+    });
+  } catch (e) {
+    mapEl.innerHTML = `<div class="empty small">${icon('alert')}<p>Carte indisponible : ${esc(e.message)}</p></div>`;
+  }
+  const pin = (cls, label) => L.divIcon({ className: 'tp-pin-wrap', html: `<span class="tp-pin ${cls}">${label}</span>`, iconSize: [30, 30], iconAnchor: [15, 15] });
+  function drawMap(vis, next, fit) {
+    if (!map) return;
+    layer.clearLayers(); markers.clear();
+    const line = [];
+    if (hasPos(data.start)) {
+      L.marker([data.start.lat, data.start.lon], { icon: pin('start', icon('home')), keyboard: false, zIndexOffset: -100 })
+        .bindTooltip('Départ : ' + esc(data.start.label || ''), { direction: 'top', offset: [0, -14] }).addTo(layer);
+      line.push([data.start.lat, data.start.lon]);
+    }
+    vis.forEach((s, i) => {
+      if (!hasPos(s)) return;
+      line.push([s.lat, s.lon]);
+      const cls = [s.done ? 'done' : s === next ? 'next' : '', geoIssue(s) ? 'approx' : '', ui.selected === s.id ? 'sel' : ''].join(' ');
+      const m = L.marker([s.lat, s.lon], { icon: pin(cls, s.done ? '✓' : i + 1), zIndexOffset: s === next ? 500 : ui.selected === s.id ? 600 : 0 })
+        .bindTooltip(`<b>${i + 1}. ${esc(title(s))}</b>${s.city ? '<br>' + esc(s.city) : ''}`, { direction: 'top', offset: [0, -14] })
+        .on('click', () => select(s.id, { from: 'map' }))
+        .addTo(layer);
+      markers.set(s.id, m);
+    });
+    if (data.roundTrip && hasPos(data.start) && line.length > 1) line.push(line[0]);
+    if (line.length > 1) L.polyline(line, { color: '#2d60a2', weight: 3, opacity: 0.75, dashArray: '2 9', lineCap: 'round' }).addTo(layer);
+    if (fit && line.length) {
+      if (line.length === 1) map.setView(line[0], 13);
+      else map.fitBounds(L.latLngBounds(line), { padding: [36, 36], maxZoom: 14 });
+    }
+  }
+
+  // PC : carte et liste à la hauteur de l'écran
+  const grid = $('.tour-grid', main);
+  function fitLayout() {
+    if (!main.contains(grid)) { window.removeEventListener('resize', onResize); return; }
+    if (innerWidth > 1100) grid.style.setProperty('--tour-h', `${Math.max(460, Math.round(innerHeight - (grid.getBoundingClientRect().top + scrollY) - 18))}px`);
+    map?.invalidateSize();
+  }
+  const onResize = debounce(fitLayout, 150);
+  window.addEventListener('resize', onResize);
+
+  // ---------- liste ----------
+  function draw({ fit = false } = {}) {
+    fitLayout();
+    $('#tname', main).textContent = name;
+    const all = S();
+    const located = all.filter(hasPos).length, done = all.filter((s) => s.done).length;
+    const vis = visible();
+    const todo = vis.filter((s) => !s.done);
+    const dist = routeLength(vis.filter(hasPos), { start: data.start, roundTrip: data.roundTrip });
+    $('#tsub', main).innerHTML = `<span>${all.length} arrêt${all.length > 1 ? 's' : ''}</span><span>·</span><span>${done} fait${done > 1 ? 's' : ''}</span>`
+      + (located < all.length ? `<span>·</span><span class="txt-warn">${all.length - located} à placer</span>` : '');
+    $('#flt', main).innerHTML = filterOptions();
+    if (![...$('#flt', main).options].some((o) => o.value === ui.filter)) { ui.filter = 'all'; $('#flt', main).value = 'all'; }
+    const next = todo.find(hasPos) || null;
+    // prochain arrêt
+    $('#next', main).innerHTML = next ? `
+      <div class="tn-txt"><small>Prochain arrêt · n° ${vis.indexOf(next) + 1}</small><b>${esc(title(next))}</b><span class="muted small">${esc(place(next))}</span></div>
+      <a class="btn primary tn-waze" href="${wazeUrl(next)}" target="_blank" rel="noopener">${icon('nav')}Waze</a>
+      <button class="btn tn-done" data-done="${esc(next.id)}" aria-label="Marquer comme fait">${icon('check')}<span>Fait</span></button>`
+      : vis.length && !todo.length ? `<div class="tn-txt"><b>${icon('check')} Tous les arrêts affichés sont faits</b></div>` : '';
+    $('#next', main).hidden = !$('#next', main).innerHTML;
+    $('#lhead', main).innerHTML = `<span><b>${vis.length}</b> arrêt${vis.length > 1 ? 's' : ''} affiché${vis.length > 1 ? 's' : ''}${dist ? ` · ≈ ${km(dist)} km <span class="muted">à vol d'oiseau</span>` : ''}</span>
+      ${ui.undo ? `<button class="btn small ghost" id="undo">${icon('history')}Ordre précédent</button>` : ''}`;
+    // arrêts
+    let prev = hasPos(data.start) ? data.start : null;
+    const items = [];
+    vis.forEach((s, i) => {
+      if (hasPos(s) && prev && i > 0) items.push(`<li class="tp-leg" aria-hidden="true">${icon('chevron')}${km(haversine(prev, s))} km</li>`);
+      else if (hasPos(s) && prev && i === 0) items.push(`<li class="tp-leg first" aria-hidden="true">${icon('home')}Départ → ${km(haversine(prev, s))} km</li>`);
+      if (hasPos(s)) prev = s;
+      const warn = s.geo === 'none' ? `<span class="tp-warn">${icon('alert')}Adresse introuvable : placez le poste sur la carte</span>`
+        : s.geo === 'approx' ? `<span class="tp-warn">${icon('alert')}Position approximative${s.geoLabel ? ` (${esc(s.geoLabel)})` : ''}</span>`
+          : s.geo === 'pending' ? '<span class="tp-warn muted">Placement en cours…</span>' : '';
+      items.push(`<li class="tp-stop ${s.done ? 'done' : ''} ${ui.selected === s.id ? 'sel' : ''} ${s === next ? 'is-next' : ''}" data-id="${esc(s.id)}" ${coarse() ? '' : 'draggable="true"'}>
+        <span class="tp-num ${s.done ? 'done' : s === next ? 'next' : ''} ${geoIssue(s) ? 'approx' : ''}">${s.done ? icon('check') : i + 1}</span>
+        <div class="tp-body">
+          <b class="tp-title">${esc(title(s))}</b>
+          ${place(s) && place(s) !== title(s) ? `<span class="tp-addr">${esc(place(s))}</span>` : ''}
+          <span class="tp-tags">${s.date ? `<span class="pill ${s.date < today() && !s.done ? 'pill-warn' : ''}">${icon('calendar')}${esc(fmtDate(s.date))}${s.time ? ' · ' + esc(s.time) : ''}</span>` : s.dateText ? `<span class="pill">${esc(s.dateText)}</span>` : ''}
+            ${s.type ? `<span class="tag">${esc(s.type)}</span>` : ''}${s.serial ? `<span class="mono small">${esc(s.serial)}</span>` : ''}${s.day && ui.filter.startsWith('g:') === false ? `<span class="pill pill-valid">J${s.day}</span>` : ''}${s.client ? `<span class="small muted">${esc(s.client)}</span>` : ''}</span>
+          ${s.contact ? `<span class="small">${icon('user')}${esc(s.contact)}</span>` : ''}
+          ${s.note ? `<span class="small muted tp-note">${esc(s.note)}</span>` : ''}
+          ${warn}
+        </div>
+        <div class="tp-act">
+          ${hasPos(s) ? `<a class="btn small tp-waze" href="${wazeUrl(s)}" target="_blank" rel="noopener" title="Lancer le guidage Waze">${icon('nav')}<span>Waze</span></a>` : `<button class="btn small" data-place="${esc(s.id)}">${icon('map')}<span>Placer</span></button>`}
+          <span class="tp-move"><button class="icon-btn" data-up aria-label="Monter" ${i === 0 ? 'disabled' : ''}>${icon('up')}</button><button class="icon-btn" data-down aria-label="Descendre" ${i === vis.length - 1 ? 'disabled' : ''}>${icon('down')}</button></span>
+          <button class="icon-btn" data-menu aria-label="Actions sur l'arrêt">${icon('more')}</button>
+        </div></li>`);
+    });
+    $('#stops', main).innerHTML = items.join('') || `<li class="empty small">${icon('route')}<p>Aucun arrêt avec ce filtre.</p></li>`;
+    drawMap(vis, next, fit);
+  }
+
+  // ---------- actions sur la liste ----------
+  const stopById = (sid) => S().find((s) => s.id === sid);
+  function moveStop(sid, targetId, after) {
+    const arr = S();
+    const from = arr.findIndex((s) => s.id === sid);
+    if (from < 0 || sid === targetId) return;
+    const [s] = arr.splice(from, 1);
+    const to = arr.findIndex((x) => x.id === targetId);
+    arr.splice(after ? to + 1 : to, 0, s);
+    ui.undo = null;
+    changed();
+  }
+  function select(sid, { from } = {}) {
+    ui.selected = sid;
+    draw();
+    const s = stopById(sid);
+    if (from === 'map') $(`.tp-stop[data-id="${CSS.escape(sid)}"]`, main)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    else if (map && hasPos(s)) { map.panTo([s.lat, s.lon]); markers.get(sid)?.openTooltip(); if (coarse()) mapEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  }
+  const list = $('#stops', main);
+  list.addEventListener('click', async (e) => {
+    const li = e.target.closest('.tp-stop');
+    if (!li) return;
+    const s = stopById(li.dataset.id);
+    const vis = visible();
+    const i = vis.indexOf(s);
+    if (e.target.closest('[data-up]')) return moveStop(s.id, vis[i - 1]?.id, false);
+    if (e.target.closest('[data-down]')) return moveStop(s.id, vis[i + 1]?.id, true);
+    if (e.target.closest('[data-place]')) return startPlacing(s);
+    if (e.target.closest('[data-menu]')) return stopMenu(s);
+    if (e.target.closest('a')) return;
+    select(s.id);
+  });
+  // glisser-déposer (souris)
+  let dragId = null;
+  list.addEventListener('dragstart', (e) => { const li = e.target.closest('.tp-stop'); if (!li) return; dragId = li.dataset.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); li.classList.add('dragging'); });
+  list.addEventListener('dragend', () => { dragId = null; list.querySelectorAll('.dragging, .drop-before, .drop-after').forEach((x) => x.classList.remove('dragging', 'drop-before', 'drop-after')); });
+  list.addEventListener('dragover', (e) => {
+    const li = e.target.closest('.tp-stop');
+    if (!dragId || !li) return;
+    e.preventDefault();
+    const after = e.clientY > li.getBoundingClientRect().top + li.offsetHeight / 2;
+    list.querySelectorAll('.drop-before, .drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+    li.classList.add(after ? 'drop-after' : 'drop-before');
+  });
+  list.addEventListener('drop', (e) => {
+    const li = e.target.closest('.tp-stop');
+    if (!dragId || !li) return;
+    e.preventDefault();
+    moveStop(dragId, li.dataset.id, li.classList.contains('drop-after'));
+  });
+  $('.tour-page', main).addEventListener('click', (e) => {
+    const d = e.target.closest('[data-done]');
+    if (d) { const s = stopById(d.dataset.done); if (s) { s.done = true; toast(`« ${title(s)} » : fait`, 'success'); changed(); } }
+    if (e.target.closest('#undo') && ui.undo) {
+      const pos = new Map(ui.undo.order.map((sid, k) => [sid, k]));
+      data.stops.sort((a, b) => pos.get(a.id) - pos.get(b.id));
+      for (const s of data.stops) s.day = ui.undo.days.get(s.id) ?? null;
+      ui.undo = null;
+      toast("Retour à l'ordre précédent", 'info');
+      changed({ fit: true });
+    }
+  });
+
+  function startPlacing(s) {
+    if (!map) return;
+    ui.placing = s.id;
+    $('#place-hint', main).hidden = false;
+    $('#place-hint span', main).textContent = `Touchez la carte à l'emplacement de « ${title(s)} »`;
+    mapEl.classList.add('placing');
+    mapEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  function stopPlacing() { ui.placing = null; $('#place-hint', main).hidden = true; mapEl.classList.remove('placing'); }
+  $('#place-cancel', main).onclick = stopPlacing;
+
+  async function menu(titleText, items) {
+    let chosen = null;
+    await modal({
+      title: titleText,
+      body: `<div class="menu-list">${items.filter(Boolean).map((it) => `<button class="menu-item ${it.danger ? 'danger' : ''}" data-act="${it.act}">${icon(it.icon)}<span>${esc(it.label)}${it.help ? `<small>${esc(it.help)}</small>` : ''}</span></button>`).join('')}</div>`,
+      actions: [{ label: 'Fermer' }],
+      onOpen: (w) => w.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => { chosen = b.dataset.act; w.querySelector('[data-close]').click(); }; }),
+    });
+    return chosen;
+  }
+
+  async function stopMenu(s) {
+    const act = await menu(title(s), [
+      { act: 'done', icon: 'check', label: s.done ? 'Remettre « à faire »' : 'Marquer comme fait' },
+      { act: 'report', icon: 'file', label: 'Commencer le rapport', help: s.serial ? `Reprend le dernier rapport du n° ${s.serial} s'il existe` : 'Nouveau rapport' },
+      hasPos(s) && { act: 'waze', icon: 'nav', label: 'Ouvrir dans Waze' },
+      { act: 'edit', icon: 'edit', label: "Corriger l'adresse" },
+      map && { act: 'place', icon: 'map', label: 'Placer sur la carte', help: 'Touchez ensuite la carte au bon endroit' },
+      { act: 'remove', icon: 'trash', label: 'Retirer de la tournée', danger: true },
+    ]);
+    if (act === 'done') { s.done = !s.done; changed(); }
+    else if (act === 'report') startReport(s);
+    else if (act === 'waze') window.open(wazeUrl(s), '_blank', 'noopener');
+    else if (act === 'edit') editStop(s);
+    else if (act === 'place') startPlacing(s);
+    else if (act === 'remove') {
+      data.stops.splice(data.stops.indexOf(s), 1);
+      toast(`« ${title(s)} » retiré de la tournée`, 'info');
+      changed();
+    }
+  }
+
+  async function startReport(s) {
+    if (s.serial) {
+      try {
+        const e = await get(`/equipment/dcvg/${encodeURIComponent(s.serial)}`);
+        const last = e.history.find((h) => h.status !== 'annule');
+        if (last) { navigate(`/rapports/nouveau?from=${last.id}`); return; }
+      } catch { /* appareil inconnu */ }
+    }
+    toast(s.serial ? `N° ${s.serial} absent de l'historique : nouveau rapport vierge.` : 'Nouveau rapport vierge.', 'info', 5000);
+    navigate('/rapports/nouveau');
+  }
+
+  async function editStop(s) {
+    const ok = await modal({
+      title: "Corriger l'adresse",
+      body: `<div class="stack">
+        <label class="field"><span class="lbl">Poste / site</span><input name="site" maxlength="160" value="${esc(s.site)}"></label>
+        <label class="field"><span class="lbl">Adresse</span><input name="address" maxlength="200" value="${esc(s.address)}"></label>
+        <div class="grid-2"><label class="field"><span class="lbl">Code postal</span><input name="postcode" maxlength="10" inputmode="numeric" value="${esc(s.postcode)}"></label>
+        <label class="field"><span class="lbl">Commune</span><input name="city" maxlength="100" value="${esc(s.city)}"></label></div>
+        <p class="small muted">La nouvelle adresse est recherchée auprès du service de géocodage de l'IGN.</p></div>`,
+      actions: [{ label: 'Annuler', value: false }, {
+        label: 'Enregistrer', kind: 'primary', onClick: async (w) => {
+          const v = Object.fromEntries(['site', 'address', 'postcode', 'city'].map((k) => [k, $(`[name=${k}]`, w).value.trim()]));
+          const pos = await geocodeStop(v);
+          Object.assign(s, v, pos);
+          return true;
+        },
+      }],
+    });
+    if (!ok) return;
+    toast(s.geo === 'none' ? 'Adresse toujours introuvable : placez le poste sur la carte.' : s.geo === 'approx' ? 'Position approximative : vérifiez sur la carte.' : 'Adresse trouvée', s.geo === 'ok' ? 'success' : 'info', 5000);
+    ui.selected = s.id;
+    changed();
+    if (hasPos(s) && map) map.setView([s.lat, s.lon], 15);
+  }
+
+  // ---------- ordre de passage ----------
+  $('#opt', main).onclick = async () => {
+    const target = visible().filter((s) => !s.done);
+    const nPos = target.filter(hasPos).length;
+    if (nPos < 2) { toast("Il faut au moins 2 arrêts placés sur la carte (et pas encore faits) pour proposer un ordre.", 'error', 5000); return; }
+    const st = data.start;
+    const stGps = st?.label === 'Ma position';
+    const r = await modal({
+      title: "Proposer un ordre de passage",
+      body: `<p>Ordre le plus court pour les <b>${target.length} arrêt${target.length > 1 ? 's' : ''} affiché${target.length > 1 ? 's' : ''}</b>${visible().length > target.length ? ' (hors arrêts faits)' : ''}. Calcul à vol d'oiseau : la route réelle peut changer un peu l'ordre idéal.</p>
+      <fieldset class="radio-row"><legend>Point de départ</legend>
+        <label class="check"><input type="radio" name="from" value="gps" ${!st || stGps ? 'checked' : ''}><span>Ma position actuelle</span></label>
+        <label class="check"><input type="radio" name="from" value="addr" ${st && !stGps ? 'checked' : ''}><span>Une adresse (agence, domicile…)</span></label>
+        <input class="tour-start" name="addr" maxlength="200" placeholder="Ex. 1 rue de l'Exemple 51100 Reims" value="${esc(stGps ? '' : st?.label || '')}">
+        <label class="check"><input type="radio" name="from" value="none"><span>Sans point de départ</span></label>
+      </fieldset>
+      <label class="check"><input type="checkbox" name="back" ${data.roundTrip ? 'checked' : ''}><span>Revenir au point de départ en fin de journée</span></label>
+      <label class="field tour-days"><span class="lbl">Découper en journées (facultatif)</span><span class="row tight"><input name="per" type="number" min="0" max="50" placeholder="—" inputmode="numeric"> <span class="muted small">postes par jour</span></span></label>`,
+      actions: [{ label: 'Annuler', value: null }, {
+        label: "Proposer l'ordre", kind: 'primary', onClick: async (w) => {
+          const from = $('[name=from]:checked', w).value;
+          let start = null;
+          if (from === 'gps') start = await myPosition();
+          else if (from === 'addr') {
+            const q = $('[name=addr]', w).value.trim();
+            if (!q) throw new Error('Indiquez l’adresse de départ.');
+            start = st && st.label === q ? st : await geocodeText(q);
+            if (!start) throw new Error('Adresse de départ introuvable.');
+          }
+          return { start, back: $('[name=back]', w).checked, per: Math.max(0, Math.floor(+$('[name=per]', w).value || 0)) };
+        },
+      }],
+      onOpen: (w) => {
+        const sync = () => { $('[name=addr]', w).disabled = $('[name=from]:checked', w).value !== 'addr'; };
+        w.querySelectorAll('[name=from]').forEach((x) => x.addEventListener('change', () => { sync(); if (x.value === 'addr' && x.checked) $('[name=addr]', w).focus(); }));
+        sync();
+      },
+    });
+    if (!r) return;
+    data.start = r.start ? { label: r.start.label || 'Départ', lat: r.start.lat, lon: r.start.lon } : null;
+    data.roundTrip = !!(r.back && r.start);
+    const opts = { start: data.start, roundTrip: data.roundTrip };
+    const before = routeLength(target.filter(hasPos), opts);
+    ui.undo = { order: S().map((s) => s.id), days: new Map(S().map((s) => [s.id, s.day ?? null])) };
+    const order = optimizeOrder(target, opts).map((k) => target[k]);
+    let seq = order, after;
+    if (r.per > 0 && order.length > r.per) {
+      const chunks = splitDays(order, r.per).map((c) => optimizeOrder(c, opts).map((k) => c[k]));
+      chunks.forEach((c, d) => c.forEach((s) => { s.day = d + 1; }));
+      seq = chunks.flat();
+      after = chunks.reduce((a, c) => a + routeLength(c.filter(hasPos), opts), 0);
+    } else {
+      if (r.per > 0) for (const s of order) s.day = 1;
+      after = routeLength(order.filter(hasPos), opts);
+    }
+    // les arrêts concernés reprennent leurs places dans la liste, dans le nouvel ordre
+    const slots = target.map((s) => S().indexOf(s)).sort((a, b) => a - b);
+    slots.forEach((k, j) => { data.stops[k] = seq[j]; });
+    if (r.per > 0) ui.filter = 'g:1';
+    toast(r.per > 0 && seq.some((s) => s.day > 1) ? `${Math.max(...seq.map((s) => s.day))} journées proposées · ≈ ${km(after)} km à vol d'oiseau`
+      : `Ordre proposé : ≈ ${km(after)} km à vol d'oiseau (avant : ${km(before)} km)`, 'success', 6000);
+    changed({ fit: true });
+  };
+
+  function myPosition() {
+    return new Promise((ok, ko) => {
+      if (!navigator.geolocation) { ko(new Error('Position indisponible sur cet appareil : choisissez une adresse de départ.')); return; }
+      navigator.geolocation.getCurrentPosition(
+        (p) => ok({ label: 'Ma position', lat: +p.coords.latitude.toFixed(6), lon: +p.coords.longitude.toFixed(6) }),
+        () => ko(new Error('Position refusée ou indisponible : autorisez la localisation ou choisissez une adresse de départ.')),
+        { enableHighAccuracy: false, timeout: 12000, maximumAge: 300000 },
+      );
+    });
+  }
+
+  // ---------- autres actions ----------
+  $('#more', main).onclick = async () => {
+    const act = await menu(name, [
+      { act: 'rename', icon: 'edit', label: 'Renommer la tournée' },
+      { act: 'csv', icon: 'download', label: "Exporter l'ordre affiché (CSV)", help: 'Lisible par Excel' },
+      { act: 'file', icon: 'history', label: "Revenir à l'ordre du fichier", help: 'Annule les ordres proposés et les journées' },
+      S().some((s) => s.geo === 'none' || s.geo === 'pending') && { act: 'regeo', icon: 'map', label: 'Rechercher à nouveau les adresses introuvables' },
+      { act: 'delete', icon: 'trash', label: 'Supprimer la tournée', danger: true },
+    ]);
+    if (act === 'rename') {
+      const v = await modal({ title: 'Renommer la tournée', body: `<label class="field"><span class="lbl">Nom</span><input name="n" maxlength="120" value="${esc(name)}"></label>`,
+        actions: [{ label: 'Annuler', value: null }, { label: 'Enregistrer', kind: 'primary', onClick: (w) => $('[name=n]', w).value.trim() || false }] });
+      if (v) { name = v; changed(); }
+    } else if (act === 'csv') exportCsv();
+    else if (act === 'file') {
+      ui.undo = { order: S().map((s) => s.id), days: new Map(S().map((s) => [s.id, s.day ?? null])) };
+      data.stops.sort((a, b) => (+a.id.slice(1) || 0) - (+b.id.slice(1) || 0));
+      for (const s of data.stops) s.day = null;
+      ui.filter = 'all';
+      changed({ fit: true });
+    } else if (act === 'regeo') {
+      for (const s of S()) if (s.geo === 'none') s.geo = 'pending';
+      geocodePending();
+    } else if (act === 'delete') {
+      if (await deleteTour(id, name)) { unsaved = false; toast('Tournée supprimée', 'success'); navigate('/tournees'); }
+    }
+  };
+
+  function exportCsv() {
+    const cols = [['Ordre', (s, i) => i + 1], ['Journée', (s) => s.day || ''], ['Date', (s) => (s.date ? fmtDate(s.date) : s.dateText || '')], ['Heure', (s) => s.time],
+      ['Poste / site', (s) => s.site], ['Adresse', (s) => s.address], ['Code postal', (s) => s.postcode], ['Commune', (s) => s.city],
+      ['N° de série', (s) => s.serial], ['Type', (s) => s.type], ['Client', (s) => s.client], ['Contact', (s) => s.contact], ['Remarque', (s) => s.note],
+      ['Latitude', (s) => (hasPos(s) ? String(s.lat).replace('.', ',') : '')], ['Longitude', (s) => (hasPos(s) ? String(s.lon).replace('.', ',') : '')],
+      ['Fait', (s) => (s.done ? 'OUI' : '')]];
+    const cell = (v) => { const x = String(v ?? ''); return /[;"\n\r]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+    const lines = [cols.map((c) => c[0]).join(';'), ...visible().map((s, i) => cols.map((c) => cell(c[1](s, i))).join(';'))];
+    download(new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), `${name.replace(/[^\w\- ]+/g, '_').slice(0, 60) || 'tournee'}.csv`);
+  }
+
+  // ---------- placement des adresses sur la carte ----------
+  async function geocodePending() {
+    const pending = S().filter((s) => s.geo === 'pending');
+    if (!pending.length || ui.geocoding) return;
+    ui.geocoding = true;
+    const banner = $('#geo-banner', main);
+    const gone = () => !main.contains(mapEl);
+    banner.innerHTML = `<div class="banner info">${icon('map')}<span>Placement des postes sur la carte… <b id="geo-n">0</b> / ${pending.length}</span><span class="tour-prog wide"><i id="geo-bar"></i></span></div>`;
+    let lastSave = 0;
+    try {
+      await geocodeAll(pending, (n, total) => {
+        const b = $('#geo-n', main); if (b) b.textContent = n;
+        const bar = $('#geo-bar', main); if (bar) bar.style.width = `${Math.round((100 * n) / total)}%`;
+        if (n - lastSave >= 15) { lastSave = n; save(); draw(); }
+      }, gone);
+      if (gone()) { save(); return; }
+      const bad = S().filter((s) => s.geo === 'none').length, approx = S().filter((s) => s.geo === 'approx').length;
+      banner.innerHTML = bad || approx ? `<div class="banner warn">${icon('alert')}<span>${bad ? `${bad} adresse${bad > 1 ? 's' : ''} introuvable${bad > 1 ? 's' : ''}` : ''}${bad && approx ? ' et ' : ''}${approx ? `${approx} position${approx > 1 ? 's' : ''} approximative${approx > 1 ? 's' : ''}` : ''} : vérifiez-les avec le filtre « À vérifier sur la carte ».</span><button class="btn small" id="see-chk">Voir</button></div>` : '';
+      $('#see-chk', main)?.addEventListener('click', () => { ui.filter = 'chk'; draw({ fit: true }); });
+    } catch (e) {
+      banner.innerHTML = `<div class="banner error">${icon('alert')}<span>${esc(e instanceof OfflineError ? e.message : 'Placement interrompu : ' + e.message)}</span><button class="btn small" id="geo-retry">Reprendre</button></div>`;
+      $('#geo-retry', main)?.addEventListener('click', () => geocodePending());
+    } finally {
+      ui.geocoding = false;
+      if (!gone()) { save(); draw({ fit: true }); }
+    }
+  }
+
+  draw({ fit: true });
+  setTimeout(() => map?.invalidateSize(), 50);
+  geocodePending();
+}
