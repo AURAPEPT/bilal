@@ -192,7 +192,7 @@ async function template(body) {
       <label class="check"><input type="radio" name="mode" value="all" checked><span>remplacer les listes et paramètres par ceux du classeur</span></label>
       <label class="check"><input type="radio" name="mode" value="keep"><span>garder les listes et paramètres actuels (remplacer seulement le gabarit d'export)</span></label></fieldset>` : ''}
     <div id="import-res"></div>
-    ${m ? `<div class="row"><button class="btn" id="dl">${icon('download')}Télécharger le modèle actuel</button></div>` : ''}
+    ${m || cfg.hasReference ? `<div class="row">${m ? `<button class="btn" id="dl">${icon('download')}Télécharger le modèle actuel</button>` : ''}${cfg.hasReference ? `<button class="btn" id="ref">${icon('history')}Revenir au modèle de référence</button>` : ''}</div>` : ''}
   </section>
   <section class="card">
     <h3>${icon('shield')}Confidentialité</h3>
@@ -209,6 +209,19 @@ async function template(body) {
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); };
   file.onchange = () => { const f = file.files[0]; file.value = ''; if (f) upload(f); };
   $('#dl', body)?.addEventListener('click', async () => { const r = await api('/admin/template', { raw: true }); download(await r.blob(), m.name || 'modele.xlsm'); });
+  // modèle de référence installé sur le serveur (remplacé par un import, rétabli ici)
+  $('#ref', body)?.addEventListener('click', async () => {
+    if (!(await confirmBox('Revenir au modèle de référence', "Le classeur de référence installé sur le serveur redevient le modèle (listes, paramètres et gabarit d'export).", 'Rétablir'))) return;
+    const mode = $('[name=mode]:checked', body)?.value || 'all';
+    const res = $('#import-res', body);
+    res.innerHTML = '<div class="loader small"><span></span></div>';
+    try {
+      await post(`/admin/template/reference?mode=${mode}`);
+      await loadConfig();
+      toast('Modèle de référence rétabli', 'success');
+      navigate('/admin/modele', { replace: true });
+    } catch (e) { res.innerHTML = `<div class="banner error">${icon('alert')}<span>${esc(e.message)}</span></div>`; }
+  });
   async function upload(f) {
     const res = $('#import-res', body);
     const fail = (msg) => { res.innerHTML = `<div class="banner error">${icon('alert')}<span>${esc(msg)}<br><small>Fichier reçu : « ${esc(f.name || 'sans nom')} », ${esc(fmtKo(f.size))}${f.type ? `, ${esc(f.type)}` : ''}.</small></span></div>`; res.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
@@ -239,7 +252,7 @@ const ACTIONS = {
   'signature.update': 'Signature modifiée', 'report.create': 'Rapport créé', 'report.update': 'Rapport modifié', 'report.delete': 'Brouillon supprimé',
   'report.validate': 'Rapport validé', 'report.newVersion': 'Nouvelle version', 'report.cancel': 'Rapport annulé', 'report.excel': 'Export Excel',
   'export.base': 'Export de la base', 'user.create': 'Utilisateur créé', 'user.update': 'Utilisateur modifié', 'refs.update': 'Paramètres modifiés',
-  'lists.update': 'Liste modifiée', 'template.import': 'Modèle importé', 'password.forgot': 'Code de mot de passe demandé', 'password.reset': 'Mot de passe créé avec un code mail', 'password.reset.fail': 'Code de mot de passe erroné', '2fa.enable': '2FA activée', '2fa.disable': '2FA désactivée',
+  'lists.update': 'Liste modifiée', 'template.import': 'Modèle importé', 'template.reference': 'Modèle de référence appliqué', 'password.forgot': 'Code de mot de passe demandé', 'password.reset': 'Mot de passe créé avec un code mail', 'password.reset.fail': 'Code de mot de passe erroné', '2fa.enable': '2FA activée', '2fa.disable': '2FA désactivée',
   '2fa.reset': '2FA réinitialisée', '2fa.recovery': 'Code de secours utilisé', 'attachment.add': 'Pièce jointe ajoutée',
   'attachment.delete': 'Pièce jointe supprimée', 'report.pdf': 'PDF généré', 'report.email': 'Rapport envoyé par mail', 'certificate.add': 'Certificat ajouté',
   'certificate.delete': 'Certificat supprimé', 'reminders.run': 'Rappels envoyés', 'reminders.sent': 'Rappels automatiques', 'backup.run': 'Sauvegarde manuelle',

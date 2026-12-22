@@ -8,6 +8,9 @@
 #   sudo bash installer.sh
 # Le script peut être relancé sans risque : il met à jour le code et redémarre l'application.
 # Options : FIREWALL=oui (activer le pare-feu sans question) ou FIREWALL=non (ne jamais y toucher).
+#           MODELE=/chemin/Logiciel.xlsm : installe ce classeur comme modèle de référence (importé tout
+#           seul au premier démarrage, remplaçable dans Administration › Modèle Excel). Il reste sur ce
+#           serveur et n'est jamais envoyé ailleurs.
 set -euo pipefail
 # fichiers créés lisibles par tous mais modifiables par root seulement
 umask 022
@@ -18,8 +21,14 @@ DIR="/opt/report-dresser"
 DEPLOY="$DIR/report-dresser/deploy"
 CONF="/etc/report-dresser"
 FIREWALL="${FIREWALL:-auto}"
+MODELE="${MODELE:-}"
 
 [ "$(id -u)" -eq 0 ] || { echo "Lancez ce script en root : sudo bash $0"; exit 1; }
+if [ -n "$MODELE" ]; then
+  [ -f "$MODELE" ] || { echo "MODELE : fichier introuvable : $MODELE"; exit 1; }
+  # un classeur .xlsm est une archive ZIP : il commence par « PK »
+  [ "$(head -c 2 "$MODELE")" = "PK" ] || { echo "MODELE : ce fichier n'est pas un classeur Excel (.xlsm) : $MODELE"; exit 1; }
+fi
 . /etc/os-release
 a_apt() { command -v apt-get >/dev/null 2>&1; }
 
@@ -243,6 +252,15 @@ esac
 
 echo "==> 6/6 Démarrage (la première fois : quelques minutes, davantage sur un Raspberry Pi)"
 cd "$DEPLOY"
+if [ -n "$MODELE" ]; then
+  # conteneur et volume de données créés sans démarrer, pour que le modèle soit là au premier démarrage
+  docker compose create --build app >/dev/null
+  COPIE="$(mktemp)"
+  install -m 644 "$MODELE" "$COPIE"
+  docker compose cp "$COPIE" app:/data/modele-reference.xlsm
+  rm -f "$COPIE"
+  echo "Modèle de référence installé : $(basename "$MODELE")"
+fi
 docker compose up -d --build
 docker image prune -f >/dev/null
 

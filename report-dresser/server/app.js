@@ -21,6 +21,9 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
   fs.mkdirSync(dataDir, { recursive: true });
   const db = openDb(dbFile || path.join(dataDir, 'report-dresser.db'));
   const templatePath = path.join(dataDir, 'template.xlsm');
+  // Modèle de référence : copie du classeur déposée sur le serveur (jamais dans le dépôt de code).
+  // Il est importé automatiquement tant qu'aucun modèle ne l'a été, et reste remplaçable.
+  const referencePath = path.join(dataDir, 'modele-reference.xlsm');
   const assetsDir = path.join(dataDir, 'assets');
   fs.mkdirSync(assetsDir, { recursive: true });
 
@@ -169,6 +172,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
       ...c,
       capabilities: features.capabilities(),
       hasTemplate: fs.existsSync(templatePath),
+      hasReference: fs.existsSync(referencePath),
       assets: { logo: fs.existsSync(path.join(assetsDir, 'logo')), cofrac: fs.existsSync(path.join(assetsDir, 'cofrac')) },
       clients: clientDirectory(),
     });
@@ -642,20 +646,22 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
   admin.post('/template', express.raw({ type: () => true, limit: '30mb' }), wrap(async (req, res) => {
     const buf = req.body;
     if (!Buffer.isBuffer(buf) || buf.length < 100) return fail(res, 400, 'Fichier vide.');
-    let imported;
-    try { imported = await importTemplate(buf); } catch (e) { return fail(res, 400, e.message || 'Classeur illisible.'); }
-    fs.writeFileSync(templatePath, buf);
     const mode = String(req.query.mode || 'all');
-    if (mode === 'all' || !getSetting(db, 'lists')) setSetting(db, 'lists', imported.lists, req.user.id);
-    if (mode === 'all' || !getSetting(db, 'refs')) setSetting(db, 'refs', imported.refs, req.user.id);
-    for (const [name, a] of Object.entries(imported.assets)) {
-      fs.writeFileSync(path.join(assetsDir, name), a.data);
-      fs.writeFileSync(path.join(assetsDir, name + '.type'), a.ext === 'png' ? 'image/png' : 'image/jpeg');
-    }
-    const meta = { uploadedAt: new Date().toISOString(), size: buf.length, by: req.user.full_name, name: safeDecode(req.get('X-File-Name') || 'modele.xlsm').slice(0, 200) };
-    setSetting(db, 'templateMeta', meta, req.user.id);
+    let r;
+    try { r = await applyTemplate(buf, { mode, userId: req.user.id, by: req.user.full_name, name: safeDecode(req.get('X-File-Name') || 'modele.xlsm') }); }
+    catch (e) { if (e.status === 400) return fail(res, 400, e.message); throw e; }
     audit(db, req.user.id, 'template.import', null, { mode, size: buf.length });
-    res.json({ ok: true, meta, counts: Object.fromEntries(Object.entries(imported.lists).map(([k, v]) => [k, v.length])) });
+    res.json({ ok: true, ...r });
+  }));
+  // revenir au modèle de référence déposé sur le serveur
+  admin.post('/template/reference', wrap(async (req, res) => {
+    if (!fs.existsSync(referencePath)) return fail(res, 404, "Aucun modèle de référence n'est installé sur ce serveur.");
+    const mode = String(req.query.mode || 'all');
+    let r;
+    try { r = await applyTemplate(fs.readFileSync(referencePath), { mode, userId: req.user.id, by: req.user.full_name, name: 'Modèle de référence' }); }
+    catch (e) { if (e.status === 400) return fail(res, 400, `Modèle de référence illisible : ${e.message}`); throw e; }
+    audit(db, req.user.id, 'template.reference', null, { mode });
+    res.json({ ok: true, ...r });
   }));
   admin.get('/template', (req, res) => {
     if (!fs.existsSync(templatePath)) return fail(res, 404, 'Aucun modèle.');
@@ -695,7 +701,31 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     res.status(500).json({ error: 'Erreur interne du serveur.' });
   });
 
-  return { app, db, setupToken, jobs: features.jobs };
+  // Applique un classeur modèle : gabarit d'export, listes, paramètres et logos
+  async function applyTemplate(buf, { mode = 'all', userId = null, by, name }) {
+    let imported;
+    try { imported = await importTemplate(buf); }
+    catch (e) { throw Object.assign(new Error(e.message || 'Classeur illisible.'), { status: 400 }); }
+    fs.writeFileSync(templatePath, buf);
+    if (mode === 'all' || !getSetting(db, 'lists')) setSetting(db, 'lists', imported.lists, userId);
+    if (mode === 'all' || !getSetting(db, 'refs')) setSetting(db, 'refs', imported.refs, userId);
+    for (const [n, a] of Object.entries(imported.assets)) {
+      fs.writeFileSync(path.join(assetsDir, n), a.data);
+      fs.writeFileSync(path.join(assetsDir, n + '.type'), a.ext === 'png' ? 'image/png' : 'image/jpeg');
+    }
+    const meta = { uploadedAt: new Date().toISOString(), size: buf.length, by, name: String(name).slice(0, 200) };
+    setSetting(db, 'templateMeta', meta, userId);
+    return { meta, counts: Object.fromEntries(Object.entries(imported.lists).map(([k, v]) => [k, v.length])) };
+  }
+
+  // au premier démarrage, le modèle de référence est importé s'il est présent
+  const templateReady = !fs.existsSync(templatePath) && fs.existsSync(referencePath)
+    ? applyTemplate(fs.readFileSync(referencePath), { by: 'Installation', name: 'Modèle de référence' })
+      .then(() => { audit(db, null, 'template.reference', null, { auto: true }); log.info?.('  Modèle de référence importé automatiquement.'); })
+      .catch((e) => log.error?.(`  Modèle de référence non importé : ${e.message}`))
+    : Promise.resolve();
+
+  return { app, db, setupToken, jobs: features.jobs, templateReady };
 }
 
 function addMonths(iso, n) {

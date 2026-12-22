@@ -223,13 +223,39 @@ Notez ce code. Pour le retrouver plus tard :
 cd /opt/report-dresser/report-dresser/deploy && sudo docker compose logs app | grep "code d'installation"
 ```
 
+### Installer le classeur Excel comme modèle de référence (conseillé)
+
+Le classeur `Logiciel_VP_VPe_Dcvg_Version_16_SM.xlsm` peut être installé en même temps que le site.
+Il devient alors le **modèle de référence** : importé tout seul au premier démarrage, il reste
+remplaçable dans **Administration › Modèle Excel**, avec un bouton **« Revenir au modèle de
+référence »**. Le fichier reste sur le serveur : il n'est jamais mis dans le dépôt de code (public)
+ni envoyé ailleurs.
+
+1. Depuis votre PC, copiez le fichier sur le serveur (PowerShell ou Terminal, dans le dossier du
+   fichier) :
+
+   ```bash
+   scp Logiciel_VP_VPe_Dcvg_Version_16_SM.xlsm ubuntu@ADRESSE_DU_VPS:/tmp/
+   ```
+
+2. Sur le serveur, lancez l'installation avec ce fichier (ou relancez-la si le site est déjà installé) :
+
+   ```bash
+   sudo MODELE=/tmp/Logiciel_VP_VPe_Dcvg_Version_16_SM.xlsm bash installer.sh
+   rm /tmp/Logiciel_VP_VPe_Dcvg_Version_16_SM.xlsm
+   ```
+
+Si un modèle a déjà été importé, il n'est pas remplacé : le nouveau fichier sert seulement au bouton
+« Revenir au modèle de référence ».
+
 ## 4. Premier démarrage sur le site
 
 1. Ouvrez `https://report.votre-entreprise.fr`, saisissez le **code d'installation** et créez le
    compte **administrateur** avec votre adresse mail : c'est elle qui sert à se connecter. Choisissez un
    mot de passe long et unique.
-2. Dans **Administration › Modèle Excel**, déposez `Logiciel_VP_VPe_Dcvg_Version_16_SM.xlsm`. Les listes,
-   les étalons et les logos sont importés.
+2. Dans **Administration › Modèle Excel**, vérifiez que le modèle de référence est là (installé à
+   l'étape 3). Sinon, déposez `Logiciel_VP_VPe_Dcvg_Version_16_SM.xlsm` depuis un PC : les listes, les
+   étalons et les logos sont importés.
 3. Conseillé : activez la **double authentification** sur le compte administrateur (menu **Mon profil**).
 
 Ne créez pas encore les comptes des techniciens : il faut d'abord régler l'envoi des mails (étape 5).
