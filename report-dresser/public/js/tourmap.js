@@ -211,3 +211,115 @@ export async function roadMatrix(points, opts = {}) {
 
 // trajets (avec tracé) d'un parcours dans l'ordre : pour l'affichage
 export const fetchPath = (seq, opts = {}) => fetchLegs(seq.slice(1).map((p, i) => [seq[i], p]), { ...opts, geometry: true });
+
+// ---------- carte fixe pour l'impression ----------
+// Image du parcours sur le Plan IGN : tuiles assemblées sur un canevas (le service les autorise en
+// CORS), tracé, flèches de sens et numéros dessinés par-dessus. Renvoie une data URL, ou null.
+const TILE = 256;
+const worldPx = (lat, lon, z) => {
+  const n = TILE * 2 ** z, s = Math.sin((lat * Math.PI) / 180);
+  return [((lon + 180) / 360) * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n];
+};
+function loadTile(url, ms) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const t = setTimeout(() => { img.onload = img.onerror = null; resolve(null); }, ms);
+    img.crossOrigin = 'anonymous';
+    img.referrerPolicy = 'no-referrer';
+    img.onload = () => { clearTimeout(t); resolve(img); };
+    img.onerror = () => { clearTimeout(t); resolve(null); };
+    img.src = url;
+  });
+}
+// lines : [{ pts: [[lat, lon]…], back, straight }] ; stops : [{ lat, lon, label }] ; start : { lat, lon }
+export async function staticMap({ width = 720, height = 380, scale = 2, start = null, stops = [], lines = [], pad = 30, maxZoom = 15 } = {}) {
+  const all = [...(start ? [[start.lat, start.lon]] : []), ...stops.map((s) => [s.lat, s.lon]), ...lines.flatMap((l) => l.pts)];
+  if (!all.length) return null;
+  const box = (z) => {
+    const p = all.map(([la, lo]) => worldPx(la, lo, z));
+    const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]);
+    return { x1: Math.min(...xs), x2: Math.max(...xs), y1: Math.min(...ys), y2: Math.max(...ys) };
+  };
+  let z = maxZoom, b = box(z);
+  while (z > 3 && (b.x2 - b.x1 > width - 2 * pad || b.y2 - b.y1 > height - 2 * pad)) b = box(--z);
+  const x0 = (b.x1 + b.x2) / 2 - width / 2, y0 = (b.y1 + b.y2) / 2 - height / 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = width * scale; canvas.height = height * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+  ctx.fillStyle = '#eef1f5'; ctx.fillRect(0, 0, width, height);
+  // fond de plan (atténué comme à l'écran)
+  const n = 2 ** z, jobs = [];
+  for (let tx = Math.floor(x0 / TILE); tx <= Math.floor((x0 + width) / TILE); tx++) {
+    for (let ty = Math.floor(y0 / TILE); ty <= Math.floor((y0 + height) / TILE); ty++) {
+      if (ty < 0 || ty >= n) continue;
+      const url = wmts('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png').replace('{z}', z).replace('{y}', ty).replace('{x}', ((tx % n) + n) % n);
+      jobs.push(loadTile(url, 15000).then((img) => img && { img, x: tx * TILE - x0, y: ty * TILE - y0 }));
+    }
+  }
+  const tiles = (await Promise.all(jobs)).filter(Boolean);
+  ctx.filter = 'grayscale(0.7) contrast(0.92) brightness(1.05)';
+  for (const t of tiles) ctx.drawImage(t.img, t.x, t.y, TILE, TILE);
+  ctx.filter = 'none';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.15)'; ctx.fillRect(0, 0, width, height);
+  const xy = ([la, lo]) => { const q = worldPx(la, lo, z); return [q[0] - x0, q[1] - y0]; };
+  const path = (pts) => { ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); };
+  const BLUE = '#2d60a2';
+  const lp = lines.map((l) => ({ ...l, px: l.pts.map(xy) }));
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  for (const l of lp) { if (l.straight) continue; path(l.px); ctx.setLineDash([]); ctx.strokeStyle = '#fff'; ctx.lineWidth = 8; ctx.stroke(); }
+  for (const l of lp) {
+    path(l.px);
+    ctx.strokeStyle = BLUE;
+    if (l.straight) { ctx.setLineDash([2, 7]); ctx.lineWidth = 3; ctx.globalAlpha = 0.8; }
+    else if (l.back) { ctx.setLineDash([8, 7]); ctx.lineWidth = 3.5; ctx.globalAlpha = 0.8; ctx.lineCap = 'butt'; }
+    else { ctx.setLineDash([]); ctx.lineWidth = 4.5; ctx.globalAlpha = 1; }
+    ctx.stroke(); ctx.globalAlpha = 1; ctx.lineCap = 'round';
+  }
+  ctx.setLineDash([]);
+  // flèche de sens au milieu de chaque trajet assez long
+  for (const l of lp) {
+    const p = l.px, len = [0];
+    for (let i = 1; i < p.length; i++) len.push(len[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
+    const total = len[len.length - 1];
+    if (!(total > 60)) continue;
+    const at = (f) => {
+      const d = total * f;
+      let i = 1;
+      while (i < p.length - 1 && len[i] < d) i++;
+      const r = (d - len[i - 1]) / (len[i] - len[i - 1] || 1);
+      return [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * r, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * r];
+    };
+    const [mx, my] = at(0.5), a = at(0.45), c = at(0.55), ang = Math.atan2(c[1] - a[1], c[0] - a[0]);
+    const col = l.back ? '#7d93b3' : BLUE;
+    ctx.beginPath(); ctx.arc(mx, my, 7.5, 0, 2 * Math.PI); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = col; ctx.stroke();
+    ctx.save(); ctx.translate(mx, my); ctx.rotate(ang);
+    ctx.beginPath(); ctx.moveTo(-3.2, -3.6); ctx.lineTo(4.2, 0); ctx.lineTo(-3.2, 3.6); ctx.lineTo(-1.6, 0); ctx.closePath(); ctx.fillStyle = col; ctx.fill();
+    ctx.restore();
+  }
+  // départ, puis arrêts numérotés
+  const font = getComputedStyle(document.body).fontFamily || 'sans-serif';
+  const dot = ([x, y], fill, r = 11) => { ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke(); };
+  if (start) {
+    const [x, y] = xy([start.lat, start.lon]);
+    dot([x, y], '#0f2a4a', 12);
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.moveTo(x - 6, y - 0.5); ctx.lineTo(x, y - 6); ctx.lineTo(x + 6, y - 0.5); ctx.closePath(); ctx.fill();
+    ctx.fillRect(x - 4.2, y - 1, 8.4, 6.5);
+    ctx.fillStyle = '#0f2a4a'; ctx.fillRect(x - 1.3, y + 1.8, 2.6, 3.7);
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const s of stops) {
+    const p = xy([s.lat, s.lon]);
+    dot(p, s.done ? '#1d7a4a' : BLUE);
+    ctx.fillStyle = '#fff'; ctx.font = `700 ${String(s.label).length > 2 ? 9.5 : 11.5}px ${font}`;
+    ctx.fillText(String(s.label), p[0], p[1] + 0.5);
+  }
+  // attribution
+  ctx.font = `10px ${font}`; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+  const att = '© IGN – Plan IGN';
+  const w = ctx.measureText(att).width;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)'; ctx.fillRect(width - w - 10, height - 16, w + 10, 16);
+  ctx.fillStyle = '#334155'; ctx.fillText(att, width - 5, height - 4.5);
+  try { return { url: canvas.toDataURL('image/jpeg', 0.9), tiles: tiles.length, wanted: jobs.length }; } catch { return null; }
+}
