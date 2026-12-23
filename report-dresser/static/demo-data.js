@@ -92,34 +92,70 @@ export const CLIENTS = [
   { name: 'Client Démo 2', address: '2 avenue Fictive, 00000 Exempleville', departement: '08' },
 ];
 
-// tournée de démonstration : postes fictifs placés au centre de communes de la Marne
-const DEMO_STOPS = [
-  // [jour (0 = aujourd'hui), poste, code postal, commune, lat, lon, type]
-  [0, 'Poste démo Reims Nord', '51100', 'Reims', 49.250948, 4.055595, 'VP'],
-  [0, 'Poste démo Tinqueux', '51430', 'Tinqueux', 49.249951, 3.989012, 'VP'],
-  [0, 'Poste démo Rilly', '51500', 'Rilly-la-Montagne', 49.164556, 4.04197, 'VP'],
-  [0, 'Poste démo Épernay Sud', '51200', 'Épernay', 49.040236, 3.960527, 'VP'],
-  [0, 'Poste démo Avize', '51190', 'Avize', 48.974335, 4.021232, 'MES'],
-  [1, 'Poste démo Châlons Est', '51000', 'Châlons-en-Champagne', 48.955254, 4.368278, 'VP'],
-  [1, 'Poste démo Saint-Martin', '51520', 'Saint-Martin-sur-le-Pré', 48.978525, 4.342294, 'VP'],
-  [1, 'Poste démo Mourmelon', '51400', 'Mourmelon-le-Grand', 49.138444, 4.364571, 'VP'],
-  [1, 'Poste démo Vitry Ouest', '51300', 'Vitry-le-François', 48.726332, 4.593002, 'VP'],
-  [1, 'Poste démo Sainte-Menehould', '51800', 'Sainte-Menehould', 49.099215, 4.936022, 'VP'],
-  [2, 'Poste démo Sézanne Nord', '51120', 'Sézanne', 48.718482, 3.721712, 'VP'],
-  [2, 'Poste démo Montmirail', '51210', 'Montmirail', 48.868633, 3.557524, 'MES'],
-  [2, 'Poste démo Fismes', '51170', 'Fismes', 49.308235, 3.688225, 'VP'],
+// tournées de démonstration : postes fictifs placés au centre de communes (coordonnées du
+// service de géocodage de l'IGN). [jour (0 = aujourd'hui), poste, code postal, commune, lat, lon, type, heure, remarque]
+const DEMO_TOURS = [
+  {
+    name: 'Tournée de démonstration (Marne)', serial: 1234500101, start: null, roundTrip: false,
+    stops: [
+      [0, 'Poste démo Reims Nord', '51100', 'Reims', 49.250948, 4.055595, 'VP', '', 'Exemple fictif : clé à demander au gardien'],
+      [0, 'Poste démo Tinqueux', '51430', 'Tinqueux', 49.249951, 3.989012, 'VP'],
+      [0, 'Poste démo Rilly', '51500', 'Rilly-la-Montagne', 49.164556, 4.04197, 'VP'],
+      [0, 'Poste démo Épernay Sud', '51200', 'Épernay', 49.040236, 3.960527, 'VP'],
+      [0, 'Poste démo Avize', '51190', 'Avize', 48.974335, 4.021232, 'MES'],
+      [1, 'Poste démo Châlons Est', '51000', 'Châlons-en-Champagne', 48.955254, 4.368278, 'VP'],
+      [1, 'Poste démo Saint-Martin', '51520', 'Saint-Martin-sur-le-Pré', 48.978525, 4.342294, 'VP'],
+      [1, 'Poste démo Mourmelon', '51400', 'Mourmelon-le-Grand', 49.138444, 4.364571, 'VP'],
+      [1, 'Poste démo Vitry Ouest', '51300', 'Vitry-le-François', 48.726332, 4.593002, 'VP'],
+      [1, 'Poste démo Sainte-Menehould', '51800', 'Sainte-Menehould', 49.099215, 4.936022, 'VP'],
+      [2, 'Poste démo Sézanne Nord', '51120', 'Sézanne', 48.718482, 3.721712, 'VP'],
+      [2, 'Poste démo Montmirail', '51210', 'Montmirail', 48.868633, 3.557524, 'MES'],
+      [2, 'Poste démo Fismes', '51170', 'Fismes', 49.308235, 3.688225, 'VP'],
+    ],
+  },
+  {
+    name: 'Tournée de démonstration (Île-de-France)', serial: 1234500201,
+    start: { label: 'Agence démo (Rungis)', lat: 48.749989, lon: 2.351473 }, roundTrip: true,
+    stops: [
+      [0, 'Poste démo Boulogne', '92100', 'Boulogne-Billancourt', 48.836976, 2.242716, 'VP', '', 'Exemple fictif : accès par le parking'],
+      [0, 'Poste démo Poissy', '78300', 'Poissy', 48.930299, 2.033457, 'VP'],
+      [0, 'Poste démo Nanterre', '92000', 'Nanterre', 48.898095, 2.202314, 'MES'],
+      [0, 'Poste démo Versailles', '78000', 'Versailles', 48.802928, 2.121128, 'VP', '13:30', 'Exemple fictif : rendez-vous avec le gardien'],
+      [0, 'Poste démo Saint-Germain', '78100', 'Saint-Germain-en-Laye', 48.923869, 2.111227, 'VP'],
+      [0, 'Poste démo Rueil', '92500', 'Rueil-Malmaison', 48.874531, 2.180455, 'VP'],
+      [1, 'Poste démo Créteil', '94000', 'Créteil', 48.784506, 2.452976, 'VP'],
+      [1, 'Poste démo Massy', '91300', 'Massy', 48.728133, 2.269556, 'VP'],
+      [1, 'Poste démo Paris 13e', '75013', 'Paris', 48.830193, 2.365001, 'MES'],
+      [1, 'Poste démo Évry', '91000', 'Évry-Courcouronnes', 48.62729, 2.43251, 'VP'],
+      [1, 'Poste démo Champigny', '94500', 'Champigny-sur-Marne', 48.817209, 2.521265, 'VP'],
+      [1, 'Poste démo Vitry-sur-Seine', '94400', 'Vitry-sur-Seine', 48.789458, 2.395685, 'VP'],
+      [2, 'Poste démo Meaux', '77100', 'Meaux', 48.959417, 2.900232, 'VP'],
+      [2, 'Poste démo Saint-Denis', '93200', 'Saint-Denis', 48.937483, 2.361503, 'VP'],
+      [2, 'Poste démo Noisy-le-Grand', '93160', 'Noisy-le-Grand', 48.840106, 2.551491, 'MES'],
+      [2, 'Poste démo Cergy', '95000', 'Cergy', 49.04227, 2.045547, 'VP'],
+      [2, 'Poste démo Bobigny', '93000', 'Bobigny', 48.907365, 2.443342, 'VP'],
+      [2, 'Poste démo Argenteuil', '95100', 'Argenteuil', 48.948465, 2.248202, 'VP'],
+    ],
+  },
 ];
-function seedTour(db) {
-  if (db.prepare('SELECT COUNT(*) n FROM tours').get().n) return;
+// ajoute les tournées de démonstration pas encore proposées (une tournée supprimée ne revient pas)
+function seedTours(db) {
   const owner = db.prepare('SELECT id FROM users ORDER BY id LIMIT 1').get();
   if (!owner) return;
+  // démo ouverte avant cette liste : la tournée de la Marne avait déjà été proposée
+  const done = getSetting(db, 'demoTours') || (db.prepare('SELECT COUNT(*) n FROM tours').get().n ? [DEMO_TOURS[0].name] : []);
   const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
-  const stops = DEMO_STOPS.map(([d, site, postcode, city, lat, lon, type], i) => ({
-    id: 's' + (i + 1), site, address: '', postcode, city, date: day(d), time: '', serial: String(1234500101 + i), type, client: 'Client Démo 1',
-    contact: '', note: i === 0 ? 'Exemple fictif : clé à demander au gardien' : '', lat, lon, geo: 'ok', geoLabel: city, done: false, day: null,
-  }));
-  db.prepare('INSERT INTO tours(owner_id, name, data) VALUES (?, ?, ?)')
-    .run(owner.id, 'Tournée de démonstration (Marne)', JSON.stringify({ stops, start: null, roundTrip: false, source: { file: 'exemple fictif', sheet: '' } }));
+  for (const t of DEMO_TOURS) {
+    if (done.includes(t.name)) continue;
+    const stops = t.stops.map(([d, site, postcode, city, lat, lon, type, time = '', note = ''], i) => ({
+      id: 's' + (i + 1), site, address: '', postcode, city, date: day(d), time, serial: String(t.serial + i), type, client: 'Client Démo 1',
+      contact: '', note, lat, lon, geo: 'ok', geoLabel: city, done: false, day: null,
+    }));
+    db.prepare('INSERT INTO tours(owner_id, name, data) VALUES (?, ?, ?)')
+      .run(owner.id, t.name, JSON.stringify({ stops, start: t.start, roundTrip: t.roundTrip, source: { file: 'exemple fictif', sheet: '' } }));
+    done.push(t.name);
+  }
+  setSetting(db, 'demoTours', done);
 }
 
 // première ouverture de la démo : compte, listes et paramètres fictifs
@@ -135,5 +171,5 @@ export function seedDemo(db) {
     setSetting(db, 'templateMeta', { uploadedAt: new Date().toISOString(), size: 0, by: 'Démo', name: 'Démo : listes fictives, sans classeur Excel' });
     setSetting(db, 'clientDirectory', CLIENTS);
   }
-  seedTour(db);
+  seedTours(db);
 }
