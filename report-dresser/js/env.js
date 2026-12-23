@@ -4,6 +4,9 @@
 //   est dans un sous-dossier sans serveur, les pages sont donc dans l'ancre
 //   (#/rapports/12?doc=constat) et les fichiers de l'API sont lus dans le navigateur.
 export const STATIC = document.documentElement.dataset.static === '1';
+// démo (npm run build:demo) : données fictives, stockage séparé de la version test
+export const DEMO = document.documentElement.dataset.demo === '1';
+export const KEY_PREFIX = DEMO ? 'rdd.' : 'rd.';
 
 function current() {
   if (!STATIC) return { path: location.pathname, search: location.search };

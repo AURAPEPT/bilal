@@ -1,0 +1,847 @@
+// Tournée : carte des postes, ordre de passage proposé et modifiable, guidage Waze
+import { get, put } from '../api.js';
+import { $, esc, icon, toast, fmtDate, modal, debounce, download } from '../util.js';
+import { navigate, setLeaveGuard, state } from '../main.js';
+import { optimizeOrder, routeLength, wazeUrl, hasPos, haversine, solveOrder, solveBalanced, splitTour, seqCost, haversineMatrix, arrivalTimes, fmtMinutes, fmtDuration, EXACT_MAX } from '../../shared/tour.js';
+import { loadLeaflet, baseLayers, geocodeAll, geocodeStop, geocodeText, OfflineError, RouteError, roadLeg, roadGeom, roadMatrix, fetchPath, staticMap } from '../tourmap.js';
+import { deleteTour } from './tours.js';
+
+let current = null; // carte affichée (libérée à l'ouverture d'une autre tournée)
+const km = (x) => (x < 10 ? x.toFixed(1).replace('.', ',') : Math.round(x).toLocaleString('fr-FR'));
+const today = () => new Date().toISOString().slice(0, 10);
+const title = (s) => s.site || s.address || [s.postcode, s.city].filter(Boolean).join(' ') || 'Arrêt sans nom';
+const place = (s) => [s.address, [s.postcode, s.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+const norm = (x) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const coarse = () => matchMedia('(pointer: coarse)').matches;
+const kmOf = (m) => km(m / 1000);
+const ROAD_MAX = 25; // points (départ compris) au plus pour un calcul d'ordre par la route
+
+export default async function tour(main, [id]) {
+  current?.map?.remove(); current = null;
+  const t = await get(`/tours/${id}`);
+  let name = t.name;
+  const data = t.data;
+  const S = () => data.stops;
+  data.plan ||= { objective: 'balanced', startTime: '08:00', onsite: 45 };
+  const ui = { filter: 'all', q: '', hideDone: false, selected: null, placing: null, undo: null, geocoding: false, roads: 'idle', roadsRetryAt: 0 };
+  if (S().some((s) => s.date === today())) ui.filter = 'd:' + today();
+  else if (S().some((s) => s.day)) ui.filter = 'g:' + Math.min(...S().filter((s) => s.day).map((s) => s.day));
+
+  main.innerHTML = `<div class="tour-page">
+  <div class="page-head">
+    <div><a class="back" href="/tournees">${icon('back')}Tournées</a><h1 id="tname"></h1><div class="sub muted" id="tsub"></div></div>
+    <div class="actions">
+      <button class="btn primary" id="opt">${icon('route')}<span>Proposer l'ordre</span></button>
+      <button class="btn" id="print" title="Imprimer la feuille de route d'une journée">${icon('printer')}<span>Imprimer</span></button>
+      <button class="btn" id="more" aria-label="Autres actions">${icon('more')}<span>Plus</span></button>
+    </div>
+  </div>
+  <div id="geo-banner"></div>
+  <div class="card filters tour-filters">
+    <select id="flt" aria-label="Arrêts affichés"></select>
+    <div class="search inline grow">${icon('search')}<input id="q" type="search" placeholder="Poste, commune, n° de série…" aria-label="Rechercher un arrêt"></div>
+    <label class="check"><input type="checkbox" id="hide-done"><span>Masquer les arrêts faits</span></label>
+  </div>
+  <div class="tour-grid">
+    <div class="card no-pad tour-mapcard">
+      <div id="tmap" class="tour-map" aria-label="Carte de la tournée"></div>
+      <div class="tour-hint" id="place-hint" hidden>${icon('map')}<span>Touchez la carte à l'emplacement du poste</span><button class="btn small" id="place-cancel">Annuler</button></div>
+    </div>
+    <div class="card no-pad tour-listcard">
+      <div class="tour-next" id="next"></div>
+      <div class="tour-list-head" id="lhead"></div>
+      <ol class="tour-stops" id="stops"></ol>
+    </div>
+  </div></div>`;
+
+  // ---------- enregistrement ----------
+  let inflight = null, again = false, unsaved = false;
+  setLeaveGuard(() => unsaved);
+  function save() {
+    unsaved = true;
+    if (inflight) { again = true; return; }
+    inflight = put(`/tours/${id}`, { name, data })
+      .then(() => { if (!again) unsaved = false; })
+      .catch((e) => toast(`Tournée non enregistrée : ${e.message}`, 'error', 6000))
+      .finally(() => { inflight = null; if (again) { again = false; save(); } });
+  }
+  const changed = ({ fit = false } = {}) => { save(); draw({ fit }); };
+
+  // ---------- filtres ----------
+  const geoIssue = (s) => s.geo === 'approx' || s.geo === 'none';
+  const inFilter = (s, f = ui.filter) => {
+    if (f === 'all') return true;
+    if (f === 'nd') return !s.date;
+    if (f === 'chk') return geoIssue(s);
+    const v = f.slice(2);
+    if (f.startsWith('g:')) return s.day === +v;
+    if (f.startsWith('m:')) return (s.date || '').startsWith(v);
+    if (f.startsWith('d:')) return s.date === v;
+    return true;
+  };
+  const visible = () => {
+    const q = norm(ui.q);
+    return S().filter((s) => inFilter(s) && (!ui.hideDone || !s.done)
+      && (!q || [s.gi, s.site, s.address, s.city, s.postcode, s.serial, s.client, s.type, s.note].some((x) => norm(x).includes(q))));
+  };
+  const jour = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
+  function filterOptions() {
+    const count = (fn) => S().filter(fn).length;
+    const months = [...new Set(S().map((s) => s.date?.slice(0, 7)).filter(Boolean))].sort();
+    const dates = [...new Set(S().map((s) => s.date).filter(Boolean))].sort();
+    const days = [...new Set(S().map((s) => s.day).filter(Boolean))].sort((a, b) => a - b);
+    const nd = count((s) => !s.date), chk = count(geoIssue);
+    const o = (v, l) => `<option value="${v}" ${ui.filter === v ? 'selected' : ''}>${esc(l)}</option>`;
+    return o('all', `Tous les arrêts (${S().length})`)
+      + (chk ? o('chk', `À vérifier sur la carte (${chk})`) : '')
+      + (days.length ? `<optgroup label="Journées proposées">${days.map((d) => o('g:' + d, `Journée ${d} (${count((s) => s.day === d)})`)).join('')}</optgroup>` : '')
+      + (months.length > 1 ? `<optgroup label="Par mois">${months.map((m) => o('m:' + m, `${fmtDate(m + '-01', { month: true })} (${count((s) => (s.date || '').startsWith(m))})`)).join('')}</optgroup>` : '')
+      + (dates.length ? `<optgroup label="Par date">${dates.map((d) => o('d:' + d, `${d === today() ? "Aujourd'hui · " : ''}${jour(d)} (${count((s) => s.date === d)})`)).join('')}</optgroup>` : '')
+      + (nd && dates.length ? o('nd', `Sans date (${nd})`) : '');
+  }
+  $('#flt', main).addEventListener('change', (e) => { ui.filter = e.target.value; ui.undo = null; draw({ fit: true }); });
+  $('#q', main).addEventListener('input', debounce((e) => { ui.q = e.target.value.trim(); draw({ fit: true }); }, 200));
+  $('#hide-done', main).addEventListener('change', (e) => { ui.hideDone = e.target.checked; draw({ fit: true }); });
+
+  // ---------- carte ----------
+  const mapEl = $('#tmap', main);
+  let L = null, map = null, layer = null, legend = null;
+  const markers = new Map();
+  try {
+    L = await loadLeaflet();
+    map = L.map(mapEl, { zoomSnap: 0.5 }).setView([46.6, 2.4], 6);
+    map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+    const base = baseLayers(L);
+    base.Plan.addTo(map);
+    L.control.layers(base, null, { position: 'topright' }).addTo(map);
+    layer = L.layerGroup().addTo(map);
+    legend = L.control({ position: 'bottomleft' });
+    legend.onAdd = () => {
+      const d = L.DomUtil.create('div', 'tp-legend');
+      d.innerHTML = '<span><i class="go"></i>Trajet</span><span><i class="back"></i>Retour au départ</span>';
+      d.hidden = true;
+      return d;
+    };
+    legend.addTo(map);
+    for (const ev of ['pointerdown', 'wheel', 'keydown']) mapEl.addEventListener(ev, () => { ui.fitPending = false; }, { passive: true });
+    current = { map };
+    map.on('click', (e) => {
+      if (!ui.placing) return;
+      const s = S().find((x) => x.id === ui.placing);
+      stopPlacing();
+      if (!s) return;
+      Object.assign(s, { lat: +e.latlng.lat.toFixed(6), lon: +e.latlng.lng.toFixed(6), geo: 'manual', geoLabel: 'Placé à la main sur la carte' });
+      toast(`« ${title(s)} » placé sur la carte`, 'success');
+      changed();
+    });
+  } catch (e) {
+    mapEl.innerHTML = `<div class="empty small">${icon('alert')}<p>Carte indisponible : ${esc(e.message)}</p></div>`;
+  }
+  const pin = (cls, label) => L.divIcon({ className: 'tp-pin-wrap', html: `<span class="tp-pin ${cls}">${label}</span>`, iconSize: [30, 30], iconAnchor: [15, 15] });
+  // flèche de sens, tournée vers la direction du trajet (angle à l'écran, nord en haut)
+  const arrow = (deg, back) => L.divIcon({ className: 'tp-arrow-wrap', html: `<span class="tp-arrow${back ? ' back' : ''}" style="transform:rotate(${deg.toFixed(0)}deg)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5 13 8l-9 5.5 2.2-5.5z"/></svg></span>`, iconSize: [18, 18], iconAnchor: [9, 9] });
+  // point au milieu d'un tracé ([lat, lon]…) et direction du trajet à cet endroit
+  function midDir(line) {
+    const xy = (p) => [p[1] * Math.cos((p[0] * Math.PI) / 180), p[0]];
+    const len = [0];
+    for (let i = 1; i < line.length; i++) { const a = xy(line[i - 1]), b = xy(line[i]); len.push(len[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
+    const total = len[len.length - 1];
+    if (!(total > 0)) return null;
+    const at = (f) => {
+      const d = total * f;
+      let i = 1;
+      while (i < line.length - 1 && len[i] < d) i++;
+      const r = (d - len[i - 1]) / (len[i] - len[i - 1] || 1);
+      return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * r, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * r];
+    };
+    const a = xy(at(0.44)), b = xy(at(0.56));
+    return { at: at(0.5), deg: (Math.atan2(-(b[1] - a[1]), b[0] - a[0]) * 180) / Math.PI };
+  }
+  function drawMap(vis, next, fit, path) {
+    if (!map) return;
+    layer.clearLayers(); markers.clear();
+    const pts = [];
+    if (hasPos(data.start)) {
+      L.marker([data.start.lat, data.start.lon], { icon: pin('start', icon('home')), keyboard: false, zIndexOffset: -100 })
+        .bindTooltip('Départ : ' + esc(data.start.label || ''), { direction: 'top', offset: [0, -14] }).addTo(layer);
+      pts.push([data.start.lat, data.start.lon]);
+    }
+    vis.forEach((s, i) => {
+      if (!hasPos(s)) return;
+      pts.push([s.lat, s.lon]);
+      const cls = [s.done ? 'done' : s === next ? 'next' : '', geoIssue(s) ? 'approx' : '', ui.selected === s.id ? 'sel' : ''].join(' ');
+      const m = L.marker([s.lat, s.lon], { icon: pin(cls, s.done ? '✓' : i + 1), zIndexOffset: s === next ? 500 : ui.selected === s.id ? 600 : 0 })
+        .bindTooltip(`<b>${i + 1}. ${esc(title(s))}</b>${s.city ? '<br>' + esc(s.city) : ''}`, { direction: 'top', offset: [0, -14] })
+        .on('click', () => select(s.id, { from: 'map' }))
+        .addTo(layer);
+      markers.set(s.id, m);
+    });
+    // trajets : tracé par la route quand il est connu, sinon trait pointillé (vol d'oiseau) ;
+    // le retour au point de départ est tireté, une flèche au milieu de chaque trajet donne le sens
+    const back = data.roundTrip && hasPos(data.start) && path.length > 2 ? path.length - 1 : 0;
+    const go = [], ret = [], straight = [];
+    for (let k = 1; k < path.length; k++) {
+      const g = roadGeom(path[k - 1], path[k]);
+      const line = g || [[path[k - 1].lat, path[k - 1].lon], [path[k].lat, path[k].lon]];
+      if (!g) straight.push(line); else (k === back ? ret : go).push(g);
+      const dir = midDir(line);
+      if (dir) L.marker(dir.at, { icon: arrow(dir.deg, k === back), interactive: false, keyboard: false, zIndexOffset: -300 }).addTo(layer);
+    }
+    if (go.length || ret.length) L.polyline([...go, ...ret], { color: '#ffffff', weight: 9, opacity: 0.95, interactive: false }).addTo(layer);
+    if (go.length) L.polyline(go, { color: '#2d60a2', weight: 5, opacity: 0.95, interactive: false }).addTo(layer);
+    if (ret.length) L.polyline(ret, { color: '#2d60a2', weight: 4, opacity: 0.8, dashArray: '9 9', interactive: false }).addTo(layer);
+    if (straight.length) L.polyline(straight, { color: '#2d60a2', weight: 3, opacity: 0.75, dashArray: '2 9', lineCap: 'round', interactive: false }).addTo(layer);
+    if (legend) legend.getContainer().hidden = !(go.length && ret.length);
+    layer.eachLayer((l) => { if (l instanceof L.Marker) l.setZIndexOffset?.(l.options.zIndexOffset); });
+    // cadrage : arrêts et tracés routiers ; refait une fois les tracés arrivés, tant que la carte n'a pas été touchée
+    if (fit) ui.fitPending = true;
+    if (ui.fitPending && pts.length) {
+      if (pts.length === 1) map.setView(pts[0], 13);
+      else map.fitBounds(L.latLngBounds([...pts, ...go.flat(), ...ret.flat()]), { padding: [40, 40], maxZoom: 14 });
+      if (!straight.length || ui.roads === 'error') ui.fitPending = false;
+    }
+  }
+
+  // PC : carte et liste à la hauteur de l'écran
+  const grid = $('.tour-grid', main);
+  function fitLayout() {
+    if (!main.contains(grid)) { window.removeEventListener('resize', onResize); return; }
+    if (innerWidth > 1100) grid.style.setProperty('--tour-h', `${Math.max(460, Math.round(innerHeight - (grid.getBoundingClientRect().top + scrollY) - 18))}px`);
+    map?.invalidateSize();
+  }
+  const onResize = debounce(fitLayout, 150);
+  window.addEventListener('resize', onResize);
+
+  // ---------- liste ----------
+  // parcours affiché : départ, arrêts placés dans l'ordre, retour éventuel
+  function pathOf(vis) {
+    const path = [...(hasPos(data.start) ? [data.start] : []), ...vis.filter(hasPos)];
+    if (data.roundTrip && hasPos(data.start) && path.length > 1) path.push(data.start);
+    return path;
+  }
+  // trajets routiers manquants du parcours affiché : demandés en arrière-plan, puis réaffichage
+  const fetchRoads = debounce(async (path) => {
+    if (!main.contains(mapEl) || path.length < 2 || Date.now() < ui.roadsRetryAt) return;
+    ui.roads = 'loading';
+    try {
+      const n = await fetchPath(path, { isCancelled: () => !main.contains(mapEl) });
+      ui.roads = 'ok';
+      if (n && main.contains(mapEl)) draw();
+    } catch (e) {
+      ui.roads = 'error'; ui.roadsRetryAt = Date.now() + 60000;
+      if (main.contains(mapEl)) draw();
+    }
+  }, 350);
+
+  function draw({ fit = false } = {}) {
+    fitLayout();
+    $('#tname', main).textContent = name;
+    const all = S();
+    const located = all.filter(hasPos).length, done = all.filter((s) => s.done).length;
+    const vis = visible();
+    const todo = vis.filter((s) => !s.done);
+    const path = pathOf(vis);
+    const pathLegs = path.slice(1).map((p, k) => roadLeg(path[k], p));
+    const roadOk = path.length > 1 && pathLegs.every(Boolean);
+    const dist = routeLength(vis.filter(hasPos), { start: data.start, roundTrip: data.roundTrip });
+    // heures d'arrivée : vue d'une seule journée, trajets routiers connus
+    const dayView = /^[dg]:/.test(ui.filter);
+    const sameDay = ui.filter.startsWith('d:'); // vue d'une date : la date de chaque arrêt est déjà dans le filtre
+    const posVis = vis.filter(hasPos);
+    const legTo = new Map(posVis.map((s, k) => [s.id, pathLegs[k - (hasPos(data.start) ? 0 : 1)] ?? null]));
+    const eta = new Map();
+    let endOfDay = null;
+    if (dayView && roadOk && posVis.length) {
+      const arr = arrivalTimes(posVis.map((s, k) => (k === 0 && !hasPos(data.start) ? 0 : legTo.get(s.id)?.t ?? null)), data.plan.startTime, data.plan.onsite);
+      posVis.forEach((s, k) => eta.set(s.id, arr[k]));
+      const lastArr = arr[arr.length - 1];
+      if (lastArr != null) endOfDay = lastArr + data.plan.onsite + (data.roundTrip && hasPos(data.start) ? pathLegs[pathLegs.length - 1].t / 60 : 0);
+    }
+    $('#tsub', main).innerHTML = `<span>${all.length} arrêt${all.length > 1 ? 's' : ''}</span><span>·</span><span>${done} fait${done > 1 ? 's' : ''}</span>`
+      + (located < all.length ? `<span>·</span><span class="txt-warn">${all.length - located} à placer</span>` : '');
+    $('#flt', main).innerHTML = filterOptions();
+    if (![...$('#flt', main).options].some((o) => o.value === ui.filter)) { ui.filter = 'all'; $('#flt', main).value = 'all'; }
+    const next = todo.find(hasPos) || null;
+    // prochain arrêt
+    $('#next', main).innerHTML = next ? `
+      <div class="tn-txt"><small>Prochain arrêt · n° ${vis.indexOf(next) + 1}${next.gi ? ` · ${esc(next.gi)}` : ''}${eta.get(next.id) != null ? ` · ≈ ${fmtMinutes(eta.get(next.id))}` : ''}</small><b>${esc(title(next))}</b><span class="muted small">${esc(place(next))}</span></div>
+      <a class="btn primary tn-waze" href="${wazeUrl(next)}" target="_blank" rel="noopener">${icon('nav')}Waze</a>
+      <button class="btn tn-done" data-done="${esc(next.id)}" aria-label="Marquer comme fait">${icon('check')}<span>Fait</span></button>`
+      : vis.length && !todo.length ? `<div class="tn-txt"><b>${icon('check')} Tous les arrêts affichés sont faits</b></div>` : '';
+    $('#next', main).hidden = !$('#next', main).innerHTML;
+    const tot = roadOk ? pathLegs.reduce((a, l) => ({ d: a.d + l.d, t: a.t + l.t }), { d: 0, t: 0 }) : null;
+    const onsite = endOfDay != null && data.plan.onsite > 0 ? posVis.length * data.plan.onsite : 0;
+    const summary = tot ? ` · <b>${kmOf(tot.d)} km</b> · <b>${fmtDuration(tot.t)}</b> <span class="muted">de route</span>${onsite ? ` · <b>${fmtDuration(onsite * 60)}</b> <span class="muted">d'intervention</span>` : ''}${endOfDay != null ? ` · <span class="muted">fin ≈</span> ${fmtMinutes(endOfDay)}` : ''}`
+      : dist ? ` · ≈ ${km(dist)} km <span class="muted">à vol d'oiseau${ui.roads === 'loading' ? ' · calcul des trajets…' : ui.roads === 'error' ? ' (trajets routiers indisponibles)' : ''}</span>` : '';
+    $('#lhead', main).innerHTML = `<span><b>${vis.length}</b> arrêt${vis.length > 1 ? 's' : ''} affiché${vis.length > 1 ? 's' : ''}${summary}</span>
+      ${ui.undo ? `<button class="btn small ghost" id="undo">${icon('history')}Ordre précédent</button>` : ''}`;
+    // arrêts
+    let prev = hasPos(data.start) ? data.start : null;
+    const items = [];
+    const legTxt = (a, b) => {
+      const l = roadLeg(a, b);
+      return l ? `${kmOf(l.d)} km · ${fmtDuration(l.t)}` : `<span title="à vol d'oiseau">≈ ${km(haversine(a, b))} km</span>`;
+    };
+    vis.forEach((s, i) => {
+      if (hasPos(s) && prev && i > 0) items.push(`<li class="tp-leg" aria-hidden="true">${icon('chevron')}${legTxt(prev, s)}</li>`);
+      else if (hasPos(s) && prev && i === 0) items.push(`<li class="tp-leg first" aria-hidden="true">${icon('home')}Départ → ${legTxt(prev, s)}</li>`);
+      if (hasPos(s)) prev = s;
+      const warn = s.geo === 'none' ? `<span class="tp-warn">${icon('alert')}Adresse introuvable : placez le poste sur la carte</span>`
+        : s.geo === 'approx' ? `<span class="tp-warn">${icon('alert')}Position approximative${s.geoLabel ? ` (${esc(s.geoLabel)})` : ''}</span>`
+          : s.geo === 'pending' ? '<span class="tp-warn muted">Placement en cours…</span>' : '';
+      const at = eta.get(s.id);
+      const late = at != null && s.time && at > (+s.time.slice(0, 2) * 60 + +s.time.slice(3)) + 10;
+      items.push(`<li class="tp-stop ${s.done ? 'done' : ''} ${ui.selected === s.id ? 'sel' : ''} ${s === next ? 'is-next' : ''}" data-id="${esc(s.id)}" ${coarse() ? '' : 'draggable="true"'}>
+        <span class="tp-num ${s.done ? 'done' : s === next ? 'next' : ''} ${geoIssue(s) ? 'approx' : ''}">${s.done ? icon('check') : i + 1}</span>
+        <div class="tp-body">
+          <b class="tp-title">${esc(title(s))}</b>
+          ${place(s) && place(s) !== title(s) ? `<span class="tp-addr">${esc(place(s))}</span>` : ''}
+          <span class="tp-tags">${s.gi ? `<span class="tag tag-gi" title="N° GI">${esc(s.gi)}</span>` : ''}${at != null ? `<span class="pill ${late ? 'pill-warn' : 'pill-eta'}" title="Arrivée estimée ≈ ${fmtMinutes(at)}${data.plan.onsite ? ` · ${data.plan.onsite} min d'intervention · départ ≈ ${fmtMinutes(at + data.plan.onsite)}` : ''}${late ? ` · après l'heure prévue (${esc(s.time)})` : ''}">${icon('clock')}${fmtMinutes(at)}${data.plan.onsite ? ` → ${fmtMinutes(at + data.plan.onsite)}` : ''}</span>${data.plan.onsite ? `<span class="pill pill-onsite">${data.plan.onsite} min sur place</span>` : ''}` : ''}${sameDay && s.date >= today() ? (s.time ? `<span class="pill">${icon('calendar')}RDV ${esc(s.time)}</span>` : '') : s.date ? `<span class="pill ${s.date < today() && !s.done ? 'pill-warn' : ''}">${icon('calendar')}${esc(fmtDate(s.date))}${s.time ? ' · ' + esc(s.time) : ''}</span>` : s.dateText ? `<span class="pill">${esc(s.dateText)}</span>` : ''}
+            ${s.type ? `<span class="tag">${esc(s.type)}</span>` : ''}${s.serial ? `<span class="mono small">${esc(s.serial)}</span>` : ''}${s.day && ui.filter.startsWith('g:') === false ? `<span class="pill pill-valid">J${s.day}</span>` : ''}${s.client ? `<span class="small muted">${esc(s.client)}</span>` : ''}</span>
+          ${s.contact ? `<span class="small">${icon('user')}${esc(s.contact)}</span>` : ''}
+          ${s.note ? `<span class="small muted tp-note">${esc(s.note)}</span>` : ''}
+          ${warn}
+        </div>
+        <div class="tp-act">
+          ${hasPos(s) ? `<a class="btn small tp-waze" href="${wazeUrl(s)}" target="_blank" rel="noopener" title="Lancer le guidage Waze">${icon('nav')}<span>Waze</span></a>` : `<button class="btn small" data-place="${esc(s.id)}">${icon('map')}<span>Placer</span></button>`}
+          <span class="tp-move"><button class="icon-btn" data-up aria-label="Monter" ${i === 0 ? 'disabled' : ''}>${icon('up')}</button><button class="icon-btn" data-down aria-label="Descendre" ${i === vis.length - 1 ? 'disabled' : ''}>${icon('down')}</button></span>
+          <button class="icon-btn" data-menu aria-label="Actions sur l'arrêt">${icon('more')}</button>
+        </div></li>`);
+    });
+    if (data.roundTrip && prev && prev !== data.start && hasPos(data.start)) items.push(`<li class="tp-leg first" aria-hidden="true">${icon('home')}Retour → ${legTxt(prev, data.start)}</li>`);
+    $('#stops', main).innerHTML = items.join('') || `<li class="empty small">${icon('route')}<p>Aucun arrêt avec ce filtre.</p></li>`;
+    drawMap(vis, next, fit, path);
+    if (!roadOk || path.slice(1).some((p, k) => !roadGeom(path[k], p))) fetchRoads(path);
+  }
+
+  // ---------- actions sur la liste ----------
+  const stopById = (sid) => S().find((s) => s.id === sid);
+  function moveStop(sid, targetId, after) {
+    const arr = S();
+    const from = arr.findIndex((s) => s.id === sid);
+    if (from < 0 || sid === targetId) return;
+    const [s] = arr.splice(from, 1);
+    const to = arr.findIndex((x) => x.id === targetId);
+    arr.splice(after ? to + 1 : to, 0, s);
+    ui.undo = null;
+    changed();
+  }
+  function select(sid, { from } = {}) {
+    ui.selected = sid;
+    ui.fitPending = false;
+    draw();
+    const s = stopById(sid);
+    if (from === 'map') $(`.tp-stop[data-id="${CSS.escape(sid)}"]`, main)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    else if (map && hasPos(s)) { map.panTo([s.lat, s.lon]); markers.get(sid)?.openTooltip(); if (coarse()) mapEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  }
+  const list = $('#stops', main);
+  list.addEventListener('click', async (e) => {
+    const li = e.target.closest('.tp-stop');
+    if (!li) return;
+    const s = stopById(li.dataset.id);
+    const vis = visible();
+    const i = vis.indexOf(s);
+    if (e.target.closest('[data-up]')) return moveStop(s.id, vis[i - 1]?.id, false);
+    if (e.target.closest('[data-down]')) return moveStop(s.id, vis[i + 1]?.id, true);
+    if (e.target.closest('[data-place]')) return startPlacing(s);
+    if (e.target.closest('[data-menu]')) return stopMenu(s);
+    if (e.target.closest('a')) return;
+    select(s.id);
+  });
+  // glisser-déposer (souris)
+  let dragId = null;
+  list.addEventListener('dragstart', (e) => { const li = e.target.closest('.tp-stop'); if (!li) return; dragId = li.dataset.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); li.classList.add('dragging'); });
+  list.addEventListener('dragend', () => { dragId = null; list.querySelectorAll('.dragging, .drop-before, .drop-after').forEach((x) => x.classList.remove('dragging', 'drop-before', 'drop-after')); });
+  list.addEventListener('dragover', (e) => {
+    const li = e.target.closest('.tp-stop');
+    if (!dragId || !li) return;
+    e.preventDefault();
+    const after = e.clientY > li.getBoundingClientRect().top + li.offsetHeight / 2;
+    list.querySelectorAll('.drop-before, .drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+    li.classList.add(after ? 'drop-after' : 'drop-before');
+  });
+  list.addEventListener('drop', (e) => {
+    const li = e.target.closest('.tp-stop');
+    if (!dragId || !li) return;
+    e.preventDefault();
+    moveStop(dragId, li.dataset.id, li.classList.contains('drop-after'));
+  });
+  $('.tour-page', main).addEventListener('click', (e) => {
+    const d = e.target.closest('[data-done]');
+    if (d) { const s = stopById(d.dataset.done); if (s) { s.done = true; toast(`« ${title(s)} » : fait`, 'success'); changed(); } }
+    if (e.target.closest('#undo') && ui.undo) {
+      const pos = new Map(ui.undo.order.map((sid, k) => [sid, k]));
+      data.stops.sort((a, b) => pos.get(a.id) - pos.get(b.id));
+      for (const s of data.stops) s.day = ui.undo.days.get(s.id) ?? null;
+      ui.undo = null;
+      toast("Retour à l'ordre précédent", 'info');
+      changed({ fit: true });
+    }
+  });
+
+  function startPlacing(s) {
+    if (!map) return;
+    ui.placing = s.id;
+    $('#place-hint', main).hidden = false;
+    $('#place-hint span', main).textContent = `Touchez la carte à l'emplacement de « ${title(s)} »`;
+    mapEl.classList.add('placing');
+    mapEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  function stopPlacing() { ui.placing = null; $('#place-hint', main).hidden = true; mapEl.classList.remove('placing'); }
+  $('#place-cancel', main).onclick = stopPlacing;
+
+  async function menu(titleText, items) {
+    let chosen = null;
+    await modal({
+      title: titleText,
+      body: `<div class="menu-list">${items.filter(Boolean).map((it) => `<button class="menu-item ${it.danger ? 'danger' : ''}" data-act="${it.act}">${icon(it.icon)}<span>${esc(it.label)}${it.help ? `<small>${esc(it.help)}</small>` : ''}</span></button>`).join('')}</div>`,
+      actions: [{ label: 'Fermer' }],
+      onOpen: (w) => w.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => { chosen = b.dataset.act; w.querySelector('[data-close]').click(); }; }),
+    });
+    return chosen;
+  }
+
+  async function stopMenu(s) {
+    const act = await menu(title(s), [
+      { act: 'done', icon: 'check', label: s.done ? 'Remettre « à faire »' : 'Marquer comme fait' },
+      { act: 'report', icon: 'file', label: 'Commencer le rapport', help: s.serial ? `Reprend le dernier rapport du n° ${s.serial} s'il existe` : 'Nouveau rapport' },
+      hasPos(s) && { act: 'waze', icon: 'nav', label: 'Ouvrir dans Waze' },
+      { act: 'edit', icon: 'edit', label: "Modifier l'intervention", help: 'N° GI, poste, adresse' },
+      map && { act: 'place', icon: 'map', label: 'Placer sur la carte', help: 'Touchez ensuite la carte au bon endroit' },
+      { act: 'remove', icon: 'trash', label: 'Retirer de la tournée', danger: true },
+    ]);
+    if (act === 'done') { s.done = !s.done; changed(); }
+    else if (act === 'report') startReport(s);
+    else if (act === 'waze') window.open(wazeUrl(s), '_blank', 'noopener');
+    else if (act === 'edit') editStop(s);
+    else if (act === 'place') startPlacing(s);
+    else if (act === 'remove') {
+      data.stops.splice(data.stops.indexOf(s), 1);
+      toast(`« ${title(s)} » retiré de la tournée`, 'info');
+      changed();
+    }
+  }
+
+  async function startReport(s) {
+    if (s.serial) {
+      try {
+        const e = await get(`/equipment/dcvg/${encodeURIComponent(s.serial)}`);
+        const last = e.history.find((h) => h.status !== 'annule');
+        if (last) { navigate(`/rapports/nouveau?from=${last.id}`); return; }
+      } catch { /* appareil inconnu */ }
+    }
+    toast(s.serial ? `N° ${s.serial} absent de l'historique : nouveau rapport vierge.` : 'Nouveau rapport vierge.', 'info', 5000);
+    navigate('/rapports/nouveau');
+  }
+
+  async function editStop(s) {
+    const ok = await modal({
+      title: "Modifier l'intervention",
+      body: `<div class="stack">
+        <label class="field"><span class="lbl">N° GI</span><input name="gi" maxlength="40" autocapitalize="characters" placeholder="GI0000" value="${esc(s.gi || '')}"></label>
+        <label class="field"><span class="lbl">Poste / site</span><input name="site" maxlength="160" value="${esc(s.site)}"></label>
+        <label class="field"><span class="lbl">Adresse</span><input name="address" maxlength="200" value="${esc(s.address)}"></label>
+        <div class="grid-2"><label class="field"><span class="lbl">Code postal</span><input name="postcode" maxlength="10" inputmode="numeric" value="${esc(s.postcode)}"></label>
+        <label class="field"><span class="lbl">Commune</span><input name="city" maxlength="100" value="${esc(s.city)}"></label></div>
+        <p class="small muted">Si l'adresse change, elle est recherchée auprès du service de géocodage de l'IGN.</p></div>`,
+      actions: [{ label: 'Annuler', value: false }, {
+        label: 'Enregistrer', kind: 'primary', onClick: async (w) => {
+          const v = Object.fromEntries(['site', 'address', 'postcode', 'city'].map((k) => [k, $(`[name=${k}]`, w).value.trim()]));
+          s.gi = $('[name=gi]', w).value.trim().slice(0, 40);
+          const moved = ['address', 'postcode', 'city'].some((k) => v[k] !== (s[k] || '')) || (v.site !== (s.site || '') && !s.address && !s.city);
+          Object.assign(s, v);
+          if (moved) Object.assign(s, await geocodeStop(v));
+          return moved ? 'moved' : 'same';
+        },
+      }],
+    });
+    if (!ok) return;
+    if (ok === 'same') { toast('Intervention modifiée', 'success'); changed(); return; }
+    toast(s.geo === 'none' ? 'Adresse toujours introuvable : placez le poste sur la carte.' : s.geo === 'approx' ? 'Position approximative : vérifiez sur la carte.' : 'Adresse trouvée', s.geo === 'ok' ? 'success' : 'info', 5000);
+    ui.selected = s.id;
+    changed();
+    if (hasPos(s) && map) map.setView([s.lat, s.lon], 15);
+  }
+
+  // ---------- ordre de passage ----------
+  // Calcule l'ordre des arrêts `stops` (placés sur la carte) : par la route (temps ou km) quand
+  // c'est possible, sinon à vol d'oiseau. Renvoie { groups: [[arrêts]…], road, exact, before, after, why }
+  async function planOrder(stops, { start, roundTrip, per, objective }, progress, isCancelled) {
+    const opts = { start, roundTrip };
+    // journées : parcours global à vol d'oiseau, découpé aux meilleurs endroits, puis chaque journée par la route
+    const chunks = per > 0 && stops.length > per
+      ? splitTour(optimizeOrder(stops, { start, roundTrip: hasPos(start) }).map((k) => stops[k]), per, { start, roundTrip })
+      : [stops];
+    const res = { groups: [], road: true, exact: true, before: null, after: { d: 0, t: 0 }, why: '' };
+    for (let g = 0; g < chunks.length; g++) {
+      const c = chunks[g];
+      const nodes = [...(hasPos(start) ? [start] : []), ...c];
+      const n = nodes.length, fixedStart = hasPos(start);
+      let M = null;
+      if (res.road && n <= ROAD_MAX) {
+        try {
+          M = await roadMatrix(nodes, { isCancelled, onStep: (d, t) => progress(`Temps de trajet par la route${chunks.length > 1 ? ` (journée ${g + 1}/${chunks.length})` : ''} : ${Math.round((100 * d) / t)} %`) });
+          if (isCancelled()) return null;
+        } catch (e) {
+          if (!(e instanceof OfflineError || e instanceof RouteError)) throw e;
+          res.road = false; res.why = e.message;
+        }
+      } else if (n > ROAD_MAX) { res.road = false; res.why ||= `plus de ${ROAD_MAX - 1} arrêts par journée`; }
+      if (!M) res.road = false;
+      if (n - (fixedStart ? 1 : 0) > EXACT_MAX) res.exact = false;
+      progress('Recherche du meilleur ordre…');
+      await new Promise((r) => setTimeout(r, 0));
+      const so = { fixedStart, roundTrip };
+      const seq = !M ? solveOrder(haversineMatrix(nodes), n, so)
+        : objective === 'balanced' ? solveBalanced(M.T, M.D, n, so) : solveOrder(objective === 'distance' ? M.D : M.T, n, so);
+      const ordered = seq.filter((k) => !(fixedStart && k === 0)).map((k) => nodes[k]);
+      res.groups.push(ordered);
+      if (M) {
+        res.after.d += seqCost(M.D, n, seq, { roundTrip: fixedStart && roundTrip });
+        res.after.t += seqCost(M.T, n, seq, { roundTrip: fixedStart && roundTrip });
+        if (chunks.length === 1) {
+          const old = [...Array(n).keys()];
+          res.before = { d: seqCost(M.D, n, old, { roundTrip: fixedStart && roundTrip }), t: seqCost(M.T, n, old, { roundTrip: fixedStart && roundTrip }) };
+        }
+      }
+    }
+    if (!res.road) {
+      res.after = { km: res.groups.reduce((a, c) => a + routeLength(c, opts), 0) };
+      res.before = chunks.length === 1 ? { km: routeLength(stops, opts) } : null;
+    }
+    return res;
+  }
+
+  $('#opt', main).onclick = async () => {
+    const target = visible().filter((s) => !s.done);
+    const nPos = target.filter(hasPos).length;
+    if (nPos < 2) { toast("Il faut au moins 2 arrêts placés sur la carte (et pas encore faits) pour proposer un ordre.", 'error', 5000); return; }
+    const st = data.start, P = data.plan;
+    const stGps = st?.label === 'Ma position';
+    const r = await modal({
+      title: "Proposer un ordre de passage",
+      body: `<p>Meilleur ordre pour les <b>${target.length} arrêt${target.length > 1 ? 's' : ''} affiché${target.length > 1 ? 's' : ''}</b>${visible().length > target.length ? ' (hors arrêts faits)' : ''}, calculé <b>par la route</b> (voiture, trajet le plus rapide, service d'itinéraire de l'IGN).</p>
+      <fieldset class="radio-row"><legend>Optimiser</legend>
+        <label class="check"><input type="radio" name="obj" value="balanced" ${!['time', 'distance'].includes(P.objective) ? 'checked' : ''}><span>Temps et kilomètres <span class="muted small">(recommandé : le moins de km sans rallonger le trajet de plus de 5 %)</span></span></label>
+        <label class="check"><input type="radio" name="obj" value="time" ${P.objective === 'time' ? 'checked' : ''}><span>Le temps de trajet seulement</span></label>
+        <label class="check"><input type="radio" name="obj" value="distance" ${P.objective === 'distance' ? 'checked' : ''}><span>Les kilomètres seulement</span></label>
+      </fieldset>
+      <fieldset class="radio-row"><legend>Point de départ</legend>
+        <label class="check"><input type="radio" name="from" value="gps" ${!st || stGps ? 'checked' : ''}><span>Ma position actuelle</span></label>
+        <label class="check"><input type="radio" name="from" value="addr" ${st && !stGps ? 'checked' : ''}><span>Une adresse (agence, domicile…)</span></label>
+        <input class="tour-start" name="addr" maxlength="200" placeholder="Ex. 1 rue de l'Exemple 51100 Reims" value="${esc(stGps ? '' : st?.label || '')}">
+        <label class="check"><input type="radio" name="from" value="none"><span>Sans point de départ</span></label>
+      </fieldset>
+      <label class="check"><input type="checkbox" name="back" ${data.roundTrip ? 'checked' : ''}><span>Revenir au point de départ en fin de journée</span></label>
+      <div class="tour-plan">
+        <label class="field"><span class="lbl">Départ à</span><input name="t0" type="time" value="${esc(P.startTime)}"></label>
+        <label class="field"><span class="lbl">Temps sur place</span><span class="row tight"><input name="onsite" type="number" min="0" max="600" step="5" inputmode="numeric" value="${P.onsite}"> <span class="muted small">min par poste</span></span></label>
+        <label class="field"><span class="lbl">Découper en journées</span><span class="row tight"><input name="per" type="number" min="0" max="50" placeholder="—" inputmode="numeric"> <span class="muted small">postes par jour</span></span></label>
+      </div>
+      <p class="small muted">Départ et temps sur place servent aux heures d'arrivée estimées. Au-delà de ${ROAD_MAX - 1} arrêts par journée, l'ordre est calculé à vol d'oiseau : choisissez une date ou découpez en journées.</p>
+      <p class="small tour-opt-prog" aria-live="polite" hidden></p>`,
+      actions: [{ label: 'Annuler', value: null }, {
+        label: "Proposer l'ordre", kind: 'primary', onClick: async (w) => {
+          const prog = $('.tour-opt-prog', w);
+          const say = (txt) => { prog.hidden = false; prog.textContent = txt; };
+          const from = $('[name=from]:checked', w).value;
+          let start = null;
+          if (from === 'gps') { say('Recherche de votre position…'); start = await myPosition(); }
+          else if (from === 'addr') {
+            const q = $('[name=addr]', w).value.trim();
+            if (!q) throw new Error('Indiquez l’adresse de départ.');
+            start = st && st.label === q ? st : await geocodeText(q);
+            if (!start) throw new Error('Adresse de départ introuvable.');
+          }
+          const onsite = Math.min(600, Math.max(0, Math.round(+$('[name=onsite]', w).value || 0)));
+          const t0 = /^\d{2}:\d{2}$/.test($('[name=t0]', w).value) ? $('[name=t0]', w).value : P.startTime;
+          const o = { start: start ? { label: start.label || 'Départ', lat: start.lat, lon: start.lon } : null, roundTrip: !!($('[name=back]', w).checked && start),
+            per: Math.max(0, Math.floor(+$('[name=per]', w).value || 0)), objective: $('[name=obj]:checked', w).value };
+          const res = await planOrder(target.filter(hasPos), o, say, () => !document.body.contains(w));
+          if (!res) return null;
+          return { ...o, onsite, t0, res };
+        },
+      }],
+      onOpen: (w) => {
+        const sync = () => { $('[name=addr]', w).disabled = $('[name=from]:checked', w).value !== 'addr'; };
+        w.querySelectorAll('[name=from]').forEach((x) => x.addEventListener('change', () => { sync(); if (x.value === 'addr' && x.checked) $('[name=addr]', w).focus(); }));
+        sync();
+      },
+    });
+    if (!r) return;
+    data.start = r.start;
+    data.roundTrip = r.roundTrip;
+    Object.assign(data.plan, { objective: r.objective, startTime: r.t0, onsite: r.onsite });
+    const { res } = r;
+    ui.undo = { order: S().map((s) => s.id), days: new Map(S().map((s) => [s.id, s.day ?? null])) };
+    const split = res.groups.length > 1 || r.per > 0;
+    res.groups.forEach((c, d) => c.forEach((s) => { s.day = split ? d + 1 : s.day; }));
+    // les arrêts concernés reprennent leurs places dans la liste, dans le nouvel ordre ; non placés à la fin
+    const seq = [...res.groups.flat(), ...target.filter((s) => !hasPos(s))];
+    const slots = target.map((s) => S().indexOf(s)).sort((a, b) => a - b);
+    slots.forEach((k, j) => { data.stops[k] = seq[j]; });
+    if (split) ui.filter = 'g:1';
+    const fmt = (x) => `${fmtDuration(x.t)} de route, ${kmOf(x.d)} km`;
+    let msg;
+    if (!res.road) msg = `Ordre calculé à vol d'oiseau (${res.why || 'itinéraire routier indisponible'}) : ≈ ${km(res.after.km)} km${res.before ? ` (avant : ${km(res.before.km)} km)` : ''}`;
+    else if (res.groups.length > 1) msg = `${res.groups.length} journées proposées · au total ${fmt(res.after)}`;
+    else msg = `${res.exact && r.objective !== 'balanced' ? 'Meilleur ordre possible' : 'Ordre proposé'} : ${fmt(res.after)}${res.before ? ` (avant : ${fmt(res.before)})` : ''}`;
+    toast(msg, res.road ? 'success' : 'info', 8000);
+    changed({ fit: true });
+  };
+
+  function myPosition() {
+    return new Promise((ok, ko) => {
+      if (!navigator.geolocation) { ko(new Error('Position indisponible sur cet appareil : choisissez une adresse de départ.')); return; }
+      navigator.geolocation.getCurrentPosition(
+        (p) => ok({ label: 'Ma position', lat: +p.coords.latitude.toFixed(6), lon: +p.coords.longitude.toFixed(6) }),
+        () => ko(new Error('Position refusée ou indisponible : autorisez la localisation ou choisissez une adresse de départ.')),
+        { enableHighAccuracy: false, timeout: 12000, maximumAge: 300000 },
+      );
+    });
+  }
+
+  // ---------- impression : feuille de route d'une journée ----------
+  const longDay = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  function printChoices() {
+    const count = (f) => S().filter((s) => inFilter(s, f)).length;
+    const days = [...new Set(S().map((s) => s.day).filter(Boolean))].sort((a, b) => a - b);
+    const dates = [...new Set(S().map((s) => s.date).filter(Boolean))].sort();
+    const n = (k) => `${k} poste${k > 1 ? 's' : ''}`;
+    return [
+      ...days.map((d) => ({ v: 'g:' + d, g: 'Journées proposées', l: `Journée ${d} (${n(count('g:' + d))})` })),
+      ...dates.map((d) => ({ v: 'd:' + d, g: 'Par date', l: `${d === today() ? "Aujourd'hui · " : ''}${jour(d)} (${n(count('d:' + d))})` })),
+      { v: 'all', g: 'Autre', l: `Toute la tournée (${n(S().length)})` },
+    ];
+  }
+  async function printDialog() {
+    const ch = printChoices();
+    const def = ch.some((c) => c.v === ui.filter) ? ui.filter
+      : (ch.find((c) => c.v.startsWith('d:') && c.v.slice(2) >= today()) || ch[0]).v;
+    const groups = [...new Set(ch.map((c) => c.g))];
+    const opts = groups.map((g) => `<optgroup label="${esc(g)}">${ch.filter((c) => c.g === g).map((c) => `<option value="${esc(c.v)}" ${c.v === def ? 'selected' : ''}>${esc(c.l)}</option>`).join('')}</optgroup>`).join('');
+    const P = data.plan;
+    const o = await modal({
+      title: 'Imprimer la feuille de route',
+      body: `<label class="field"><span class="lbl">Journée à imprimer</span><select name="day">${opts}</select></label>
+      <div class="tour-plan">
+        <label class="field"><span class="lbl">Départ à</span><input name="t0" type="time" value="${esc(P.startTime)}"></label>
+        <label class="field"><span class="lbl">Temps sur place</span><span class="row tight"><input name="onsite" type="number" min="0" max="600" step="5" inputmode="numeric" value="${P.onsite}"> <span class="muted small">min par poste</span></span></label>
+      </div>
+      <label class="check"><input type="checkbox" name="map"><span>Ajouter aussi une carte du trajet (facultatif)</span></label>
+      <p class="small muted">Les postes sont imprimés dans l'ordre de la liste. ${hasPos(data.start) ? `Départ${data.roundTrip ? ' et retour' : ''} : ${esc(data.start.label || 'point de départ')}.` : 'Sans point de départ, les horaires commencent au premier poste.'}</p>
+      <p class="small tour-opt-prog" aria-live="polite" hidden></p>`,
+      actions: [{ label: 'Annuler', value: null }, {
+        label: 'Aperçu avant impression', kind: 'primary', onClick: async (w) => {
+          const onsite = Math.min(600, Math.max(0, Math.round(+$('[name=onsite]', w).value || 0)));
+          const t0 = /^\d{2}:\d{2}$/.test($('[name=t0]', w).value) ? $('[name=t0]', w).value : P.startTime;
+          if (onsite !== P.onsite || t0 !== P.startTime) { Object.assign(P, { onsite, startTime: t0 }); changed(); }
+          const prog = $('.tour-opt-prog', w);
+          const say = (t) => { prog.hidden = false; prog.textContent = t; };
+          return buildSheet($('[name=day]', w).value, { map: $('[name=map]', w).checked, say, isCancelled: () => !document.body.contains(w) });
+        },
+      }],
+    });
+    if (o) showSheet(o);
+  }
+  async function buildSheet(key, { map: withMap, say, isCancelled }) {
+    const list = S().filter((s) => inFilter(s, key));
+    if (!list.length) throw new Error('Aucun poste pour cette journée.');
+    const P = data.plan, hasStart = hasPos(data.start);
+    const located = list.filter(hasPos);
+    const path = [...(hasStart ? [data.start] : []), ...located];
+    if (data.roundTrip && hasStart && located.length) path.push(data.start);
+    say('Calcul des trajets par la route…');
+    let roadsOk = true;
+    try { await fetchPath(path, { isCancelled }); } catch { roadsOk = false; }
+    if (isCancelled()) return null;
+    const legs = path.slice(1).map((p, k) => roadLeg(path[k], p));
+    const legBefore = new Map(located.map((s, k) => [s.id, k === 0 && !hasStart ? null : legs[k - (hasStart ? 0 : 1)]]));
+    const arr = arrivalTimes(located.map((s, k) => (k === 0 && !hasStart ? 0 : legBefore.get(s.id)?.t ?? null)), P.startTime, P.onsite);
+    const eta = new Map(located.map((s, k) => [s.id, arr[k]]));
+    const known = legs.length > 0 && legs.every(Boolean);
+    const backLeg = data.roundTrip && hasStart && located.length ? legs[legs.length - 1] : null;
+    const lastArr = arr[arr.length - 1];
+    const end = located.length && lastArr != null ? lastArr + P.onsite + (backLeg ? backLeg.t / 60 : 0) : null;
+    const tot = known ? legs.reduce((a, l) => ({ d: a.d + l.d, t: a.t + l.t }), { d: 0, t: 0 }) : null;
+    const straightKm = routeLength(located, { start: data.start, roundTrip: data.roundTrip });
+    // carte
+    let mapImg = null;
+    if (withMap && path.length > 1) {
+      say('Préparation de la carte…');
+      const back = data.roundTrip && hasStart && path.length > 2 ? path.length - 1 : 0;
+      const lines = path.slice(1).map((p, k) => {
+        const g = roadGeom(path[k], p);
+        return { pts: g || [[path[k].lat, path[k].lon], [p.lat, p.lon]], straight: !g, back: k + 1 === back };
+      });
+      mapImg = await staticMap({ start: hasStart ? data.start : null, stops: located.map((s) => ({ lat: s.lat, lon: s.lon, label: list.indexOf(s) + 1, done: s.done })), lines }).catch(() => null);
+      if (isCancelled()) return null;
+    }
+    // en-tête
+    const dateKey = key.startsWith('d:') ? key.slice(2) : null;
+    const dates = [...new Set(list.map((s) => s.date).filter(Boolean))].sort();
+    const dayTitle = dateKey ? longDay(dateKey)
+      : key.startsWith('g:') ? `Journée ${key.slice(2)}${dates.length === 1 ? ` · ${longDay(dates[0])}` : ''}`
+        : 'Toute la tournée';
+    const now = new Date();
+    const who = state.user?.fullName || '';
+    const legTxt = (l, a, b) => (l ? `${kmOf(l.d)} km · ${fmtDuration(l.t)}` : a && b ? `≈ ${km(haversine(a, b))} km` : '—');
+    const box = (lbl, val, sub = '') => `<div><small>${lbl}</small><b>${val}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
+    const sum = [
+      box('Départ', hasStart || located.length ? fmtMinutes(+P.startTime.slice(0, 2) * 60 + +P.startTime.slice(3)) : '—', hasStart ? esc(data.start.label || 'Point de départ') : 'au premier poste'),
+      box('Postes', String(list.length), list.some((s) => s.done) ? `${list.filter((s) => s.done).length} déjà fait(s)` : ''),
+      box('Route', tot ? `${kmOf(tot.d)} km · ${fmtDuration(tot.t)}` : straightKm ? `≈ ${km(straightKm)} km` : '—', tot ? (backLeg ? 'retour compris' : '') : "à vol d'oiseau"),
+      box('Intervention', P.onsite ? fmtDuration(list.length * P.onsite * 60) : '—', P.onsite ? `${P.onsite} min par poste` : ''),
+      box('Fin estimée', end != null ? `≈ ${fmtMinutes(end)}` : '—', end != null && backLeg ? 'retour au départ' : ''),
+    ].join('');
+    // tableau
+    const rows = [];
+    if (hasStart) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td colspan="4" class="tps-h"><b>${fmtMinutes(+P.startTime.slice(0, 2) * 60 + +P.startTime.slice(3))}</b><span>départ</span></td><td colspan="3"><b>Départ</b><span>${esc(data.start.label || '')}</span></td><td></td><td></td></tr>`);
+    let prev = hasStart ? data.start : null;
+    list.forEach((s, i) => {
+      const at = eta.get(s.id);
+      const leg = hasPos(s) ? legTxt(legBefore.get(s.id), prev, s) : '—';
+      if (hasPos(s)) prev = s;
+      const late = at != null && s.time && at > (+s.time.slice(0, 2) * 60 + +s.time.slice(3)) + 10;
+      rows.push(`<tr>
+        <td class="tps-n"><span class="${s.done ? 'done' : ''}">${i + 1}</span></td>
+        <td class="tps-gi">${s.gi ? `<b>${esc(s.gi)}</b>` : '<span>—</span>'}</td>
+        <td class="tps-h">${at != null ? `<b>${fmtMinutes(at)}</b>` : '<span>—</span>'}${s.time ? `<em class="${late ? 'late' : ''}">RDV ${esc(s.time)}</em>` : ''}</td>
+        <td class="tps-o">${P.onsite ? `<b>${fmtDuration(P.onsite * 60)}</b>` : '<span>—</span>'}</td>
+        <td class="tps-h">${at != null ? `<b>${fmtMinutes(at + P.onsite)}</b>` : '<span>—</span>'}</td>
+        <td class="tps-p"><b>${esc(title(s))}</b>${place(s) && place(s) !== title(s) ? `<span>${esc(place(s))}</span>` : ''}${s.note ? `<i>${esc(s.note)}</i>` : ''}${!hasPos(s) ? '<i>Position inconnue : hors calcul des horaires</i>' : ''}</td>
+        <td class="tps-a">${s.type ? `<b>${esc(s.type)}</b>` : ''}${s.serial ? `<span class="mono">${esc(s.serial)}</span>` : ''}</td>
+        <td class="tps-c">${s.client ? `<span>${esc(s.client)}</span>` : ''}${s.contact ? `<span>${esc(s.contact)}</span>` : ''}</td>
+        <td class="tps-l">${i === 0 && !hasStart ? '' : leg}</td>
+        <td class="tps-x"><span class="box">${s.done ? '✓' : ''}</span></td>
+      </tr>`);
+    });
+    if (backLeg || (data.roundTrip && hasStart && located.length)) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td colspan="4" class="tps-h">${end != null ? `<b>≈ ${fmtMinutes(end)}</b><span>arrivée</span>` : ''}</td><td colspan="3"><b>Retour</b><span>${esc(data.start.label || '')}</span></td><td class="tps-l">${legTxt(backLeg, located[located.length - 1], data.start)}</td><td></td></tr>`);
+    const html = `
+      <header class="tps-head">
+        <img class="tps-logo" src="img/dresser-logo.png" alt="Dresser Utility Solutions">
+        <div class="tps-title"><small>Feuille de route</small><h1>${esc(dayTitle.charAt(0).toUpperCase() + dayTitle.slice(1))}</h1><span>${esc(name)}</span></div>
+        <div class="tps-meta">${who ? `<span>Technicien : <b>${esc(who)}</b></span>` : ''}<span>Imprimée le ${esc(fmtDate(now.toISOString().slice(0, 10)))} à ${fmtMinutes(now.getHours() * 60 + now.getMinutes())}</span></div>
+      </header>
+      <div class="tps-sum">${sum}</div>
+      ${mapImg ? `<img class="tps-map" src="${mapImg.url}" alt="Carte du trajet">` : ''}
+      <table class="tps-table">
+        <thead><tr><th>N°</th><th>N° GI</th><th>Arrivée</th><th>Temps d'inter.</th><th>Départ</th><th>Poste et adresse</th><th>Appareil</th><th>Client · contact</th><th>Trajet</th><th>Fait</th></tr></thead>
+        <tbody>${rows.join('')}</tbody>
+      </table>
+      <div class="tps-obs"><b>Observations</b><span></span><span></span><span></span></div>
+      <footer class="tps-foot">Horaires estimés : ${roadsOk && known ? "calcul d'itinéraire de l'IGN (Géoplateforme), sans trafic" : "trajets routiers indisponibles au moment de l'impression"}${P.onsite ? `, ${P.onsite} min d'intervention par poste` : ''}. Ordre de passage : celui de la liste de la tournée.</footer>`;
+    return { html, title: `Feuille de route · ${dayTitle}`, mapMissing: withMap && path.length > 1 && (!mapImg || mapImg.tiles < mapImg.wanted) };
+  }
+  function showSheet({ html, title: docTitle, mapMissing }) {
+    document.querySelector('.tprint')?.remove();
+    const w = document.createElement('div');
+    w.className = 'tprint';
+    w.innerHTML = `<div class="tprint-bar"><b>Aperçu de la feuille de route</b><span class="grow"></span>
+      <button class="btn" data-close>${icon('x')}<span>Fermer</span></button>
+      <button class="btn primary" data-print>${icon('printer')}<span>Imprimer</span></button></div>
+      <div class="tprint-scroll"><div class="tprint-sheet">${html}</div></div>`;
+    document.body.append(w);
+    document.body.classList.add('printing-tour');
+    const sheet = $('.tprint-sheet', w);
+    const fit = () => { sheet.style.zoom = ''; const z = Math.min(1, (w.clientWidth - 16) / sheet.offsetWidth); if (z < 1) sheet.style.zoom = z.toFixed(3); };
+    fit();
+    const prevTitle = document.title;
+    const close = () => {
+      w.remove(); document.body.classList.remove('printing-tour'); document.title = prevTitle;
+      removeEventListener('keydown', onKey); removeEventListener('resize', fit); removeEventListener('popstate', close); removeEventListener('hashchange', close);
+    };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    addEventListener('keydown', onKey); addEventListener('resize', fit); addEventListener('popstate', close); addEventListener('hashchange', close);
+    w.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-close]')) return close();
+      if (!e.target.closest('[data-print]')) return;
+      await Promise.all([...w.querySelectorAll('img')].map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; }))));
+      document.title = docTitle; // nom proposé pour « Enregistrer en PDF »
+      window.print();
+      setTimeout(() => { document.title = prevTitle; }, 1000);
+    });
+    $('[data-print]', w).focus();
+    if (mapMissing) toast('Carte incomplète : une partie du fond de plan n’a pas pu être chargée.', 'info', 5000);
+  }
+  $('#print', main).onclick = () => printDialog();
+
+  // ---------- autres actions ----------
+  $('#more', main).onclick = async () => {
+    const act = await menu(name, [
+      { act: 'rename', icon: 'edit', label: 'Renommer la tournée' },
+      { act: 'print', icon: 'printer', label: "Imprimer la feuille de route d'une journée" },
+      { act: 'csv', icon: 'download', label: "Exporter l'ordre affiché (CSV)", help: 'Lisible par Excel' },
+      { act: 'file', icon: 'history', label: "Revenir à l'ordre du fichier", help: 'Annule les ordres proposés et les journées' },
+      S().some((s) => s.geo === 'none' || s.geo === 'pending') && { act: 'regeo', icon: 'map', label: 'Rechercher à nouveau les adresses introuvables' },
+      { act: 'delete', icon: 'trash', label: 'Supprimer la tournée', danger: true },
+    ]);
+    if (act === 'rename') {
+      const v = await modal({ title: 'Renommer la tournée', body: `<label class="field"><span class="lbl">Nom</span><input name="n" maxlength="120" value="${esc(name)}"></label>`,
+        actions: [{ label: 'Annuler', value: null }, { label: 'Enregistrer', kind: 'primary', onClick: (w) => $('[name=n]', w).value.trim() || false }] });
+      if (v) { name = v; changed(); }
+    } else if (act === 'print') printDialog();
+    else if (act === 'csv') exportCsv();
+    else if (act === 'file') {
+      ui.undo = { order: S().map((s) => s.id), days: new Map(S().map((s) => [s.id, s.day ?? null])) };
+      data.stops.sort((a, b) => (+a.id.slice(1) || 0) - (+b.id.slice(1) || 0));
+      for (const s of data.stops) s.day = null;
+      ui.filter = 'all';
+      changed({ fit: true });
+    } else if (act === 'regeo') {
+      for (const s of S()) if (s.geo === 'none') s.geo = 'pending';
+      geocodePending();
+    } else if (act === 'delete') {
+      if (await deleteTour(id, name)) { unsaved = false; toast('Tournée supprimée', 'success'); navigate('/tournees'); }
+    }
+  };
+
+  function exportCsv() {
+    const cols = [['Ordre', (s, i) => i + 1], ['Journée', (s) => s.day || ''], ['Date', (s) => (s.date ? fmtDate(s.date) : s.dateText || '')], ['Heure', (s) => s.time], ['N° GI', (s) => s.gi],
+      ['Poste / site', (s) => s.site], ['Adresse', (s) => s.address], ['Code postal', (s) => s.postcode], ['Commune', (s) => s.city],
+      ['N° de série', (s) => s.serial], ['Type', (s) => s.type], ['Client', (s) => s.client], ['Contact', (s) => s.contact], ['Remarque', (s) => s.note],
+      ['Latitude', (s) => (hasPos(s) ? String(s.lat).replace('.', ',') : '')], ['Longitude', (s) => (hasPos(s) ? String(s.lon).replace('.', ',') : '')],
+      ['Fait', (s) => (s.done ? 'OUI' : '')], ['Trajet depuis le point précédent (km)', (s) => legOf(s, 'd')], ['Trajet (min)', (s) => legOf(s, 't')]];
+    const vis = visible(), path = pathOf(vis);
+    const legOf = (s, k) => {
+      const j = path.indexOf(s);
+      const l = j > 0 ? roadLeg(path[j - 1], s) : null;
+      return !l ? '' : k === 'd' ? String(Math.round(l.d / 100) / 10).replace('.', ',') : Math.round(l.t / 60);
+    };
+    const cell = (v) => { const x = String(v ?? ''); return /[;"\n\r]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+    const lines = [cols.map((c) => c[0]).join(';'), ...vis.map((s, i) => cols.map((c) => cell(c[1](s, i))).join(';'))];
+    download(new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), `${name.replace(/[^\w\- ]+/g, '_').slice(0, 60) || 'tournee'}.csv`);
+  }
+
+  // ---------- placement des adresses sur la carte ----------
+  async function geocodePending() {
+    const pending = S().filter((s) => s.geo === 'pending');
+    if (!pending.length || ui.geocoding) return;
+    ui.geocoding = true;
+    const banner = $('#geo-banner', main);
+    const gone = () => !main.contains(mapEl);
+    banner.innerHTML = `<div class="banner info">${icon('map')}<span>Placement des postes sur la carte… <b id="geo-n">0</b> / ${pending.length}</span><span class="tour-prog wide"><i id="geo-bar"></i></span></div>`;
+    let lastSave = 0;
+    try {
+      await geocodeAll(pending, (n, total) => {
+        const b = $('#geo-n', main); if (b) b.textContent = n;
+        const bar = $('#geo-bar', main); if (bar) bar.style.width = `${Math.round((100 * n) / total)}%`;
+        if (n - lastSave >= 15) { lastSave = n; save(); draw(); }
+      }, gone);
+      if (gone()) { save(); return; }
+      const bad = S().filter((s) => s.geo === 'none').length, approx = S().filter((s) => s.geo === 'approx').length;
+      banner.innerHTML = bad || approx ? `<div class="banner warn">${icon('alert')}<span>${bad ? `${bad} adresse${bad > 1 ? 's' : ''} introuvable${bad > 1 ? 's' : ''}` : ''}${bad && approx ? ' et ' : ''}${approx ? `${approx} position${approx > 1 ? 's' : ''} approximative${approx > 1 ? 's' : ''}` : ''} : vérifiez-les avec le filtre « À vérifier sur la carte ».</span><button class="btn small" id="see-chk">Voir</button></div>` : '';
+      $('#see-chk', main)?.addEventListener('click', () => { ui.filter = 'chk'; draw({ fit: true }); });
+    } catch (e) {
+      banner.innerHTML = `<div class="banner error">${icon('alert')}<span>${esc(e instanceof OfflineError ? e.message : 'Placement interrompu : ' + e.message)}</span><button class="btn small" id="geo-retry">Reprendre</button></div>`;
+      $('#geo-retry', main)?.addEventListener('click', () => geocodePending());
+    } finally {
+      ui.geocoding = false;
+      if (!gone()) { save(); draw({ fit: true }); }
+    }
+  }
+
+  draw({ fit: true });
+  setTimeout(() => map?.invalidateSize(), 50);
+  geocodePending();
+}

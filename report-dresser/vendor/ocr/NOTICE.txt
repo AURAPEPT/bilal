@@ -1,0 +1,4 @@
+Lecture de texte sur photo (scan des plaques signalétiques)
+tesseract.js 7.0.0 — Apache-2.0 (LICENSE-tesseract.js.md)
+tesseract.js-core 7.0.0 — Apache-2.0 (LICENSE-tesseract.js-core.txt)
+@tesseract.js-data/eng 1.0.0 (4.0.0_best_int) — licence du paquet : MIT

@@ -1,14 +1,17 @@
 // Liste déroulante avec recherche : on peut choisir dans la liste (bouton ▾,
 // clic dans le champ, flèche bas) ou taper une valeur nouvelle.
+// Sur téléphone / tablette, une liste du classeur s'ouvre sans le clavier : il ne
+// s'affiche que si l'on touche « Taper une valeur ».
 import { esc, icon } from './util.js';
 
 const MAX = 80;
+const touch = () => window.matchMedia?.('(pointer: coarse)').matches;
 // minuscules sans accents, pour chercher « genie » dans « Génie »
 export const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 export const matches = (q, ...fields) => { const n = norm(q); return !n || fields.some((f) => norm(f).includes(n)); };
 
 let seq = 0;
-export function attachPicker(input, { load, render, text = (it) => it.value ?? it, onPick, empty = 'Aucun résultat', hint = '' }) {
+export function attachPicker(input, { load, render, text = (it) => it.value ?? it, onPick, empty = 'Aucun résultat', hint = '', noKeyboard = false }) {
   const id = `pick-${++seq}`;
   const wrap = document.createElement('span');
   wrap.className = 'pick';
@@ -27,6 +30,9 @@ export function attachPicker(input, { load, render, text = (it) => it.value ?? i
   input.setAttribute('aria-expanded', 'false');
   input.setAttribute('aria-controls', id);
   input.autocomplete = 'off';
+  // liste à choix : pas de clavier au toucher (écran tactile)
+  const quiet = () => { if (noKeyboard && touch()) input.inputMode = 'none'; };
+  quiet();
 
   const panel = document.createElement('div');
   panel.className = 'pick-panel';
@@ -65,7 +71,8 @@ export function attachPicker(input, { load, render, text = (it) => it.value ?? i
     if (my !== req || panel.hidden) return;
     items = res.slice(0, MAX);
     const cur = norm(input.value);
-    panel.innerHTML = (items.length
+    const typeBtn = input.inputMode === 'none' ? `<button type="button" class="pick-type">${icon('keyboard')}Taper une valeur</button>` : '';
+    panel.innerHTML = typeBtn + (items.length
       ? items.map((it, i) => `<div role="option" id="${id}-${i}" data-i="${i}" class="pick-opt ${norm(text(it)) === cur && cur ? 'current' : ''}">${render ? render(it) : esc(text(it))}</div>`).join('')
         + (res.length > MAX ? `<div class="pick-more">${res.length - MAX} autres résultats : précisez la recherche</div>` : '')
       : `<div class="pick-empty">${esc(empty)}</div>`) + (hint ? `<div class="pick-hint">${hint}</div>` : '');
@@ -83,6 +90,7 @@ export function attachPicker(input, { load, render, text = (it) => it.value ?? i
     const it = items[i];
     if (it === undefined) return;
     hide();
+    quiet();
     picking = true;
     input.value = text(it);
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -102,10 +110,15 @@ export function attachPicker(input, { load, render, text = (it) => it.value ?? i
     else if (e.key === 'Escape' && !panel.hidden) { e.preventDefault(); e.stopPropagation(); hide(); }
     else if (e.key === 'Tab') hide();
   });
-  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) hide(); }, 120));
+  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) { hide(); quiet(); } }, 120));
   // garder le focus dans le champ pendant le choix
   panel.addEventListener('mousedown', (e) => e.preventDefault());
-  panel.addEventListener('click', (e) => { const o = e.target.closest('[data-i]'); if (o) pick(+o.dataset.i); });
+  panel.addEventListener('click', (e) => {
+    // saisie libre demandée : le clavier s'ouvre (le champ est refocalisé pour que le téléphone l'affiche)
+    if (e.target.closest('.pick-type')) { input.inputMode = 'text'; input.blur(); input.focus(); show(input.value); return; }
+    const o = e.target.closest('[data-i]');
+    if (o) pick(+o.dataset.i);
+  });
   panel.addEventListener('mousemove', (e) => { const o = e.target.closest('[data-i]'); if (o && +o.dataset.i !== active) setActive(+o.dataset.i); });
   const onScroll = (e) => { if (!panel.hidden && !panel.contains(e.target)) place(); };
   window.addEventListener('scroll', onScroll, true);
@@ -122,5 +135,6 @@ export function listPicker(input, values) {
     render: (it) => `${esc(it.value)}${it.group ? ` <small class="muted">${esc(it.group)}</small>` : ''}`,
     text: (it) => it.value,
     empty: 'Aucune valeur de la liste : la saisie libre reste possible',
+    noKeyboard: true,
   });
 }

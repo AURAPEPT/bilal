@@ -2,10 +2,11 @@
 // saisir sur le terrain) et file d'attente des brouillons non envoyés.
 // Les données restent sur l'appareil et sont effacées à la déconnexion.
 import { post, put } from './api.js';
+import { KEY_PREFIX } from './env.js';
 
-const K_SESSION = 'rd.session';
-const K_OUTBOX = 'rd.outbox';
-const K_SYNCED = 'rd.synced';
+const K_SESSION = KEY_PREFIX + 'session';
+const K_OUTBOX = KEY_PREFIX + 'outbox';
+const K_SYNCED = KEY_PREFIX + 'synced';
 export const syncedId = (key) => read(K_SYNCED, {})[key] || null;
 
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -21,7 +22,7 @@ export function cachedSession() {
   return s && s.user && Date.now() - s.at < 30 * 86400000 ? s : null;
 }
 // Listes de choix (clients, appareils) : dernière version connue, pour la saisie sans réseau
-const K_LOOKUP = 'rd.lookup.';
+const K_LOOKUP = KEY_PREFIX + 'lookup.';
 export async function lookup(name, fetcher) {
   try {
     const d = await fetcher();

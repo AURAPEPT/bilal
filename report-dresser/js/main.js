@@ -2,7 +2,7 @@
 import { api, get, post, setCsrf, setUnauthorizedHandler, localServer, localFile, readFile } from './api.js';
 import { $, esc, icon, toast, debounce, sanctionBadge, fmtDate, ROLE_LABELS, download, confirmBox, modal } from './util.js';
 import { outbox, syncOutbox, cacheSession, cachedSession, clearCache } from './offline.js';
-import { STATIC, pagePath, pageQuery, pageSearch, setPageUrl } from './env.js';
+import { STATIC, DEMO, pagePath, pageQuery, pageSearch, setPageUrl } from './env.js';
 import { installApp, isInstalled } from './install.js';
 
 export const state = { user: null, config: null, offline: false };
@@ -15,6 +15,8 @@ const routes = [
   [/^\/rapports\/nouveau$/, () => import('./views/editor.js')],
   [/^\/rapports\/(\d+)\/modifier$/, () => import('./views/editor.js')],
   [/^\/rapports\/(\d+)$/, () => import('./views/report.js')],
+  [/^\/tournees$/, () => import('./views/tours.js')],
+  [/^\/tournees\/(\d+)$/, () => import('./views/tour.js')],
   [/^\/appareils$/, () => import('./views/equipment.js')],
   [/^\/appareils\/(dcvg|compteur)\/(.+)$/, () => import('./views/equipment-detail.js')],
   [/^\/clients$/, () => import('./views/clients.js')],
@@ -192,6 +194,7 @@ function shell(app, path) {
     <div class="nav-group">
       ${navItem('/', 'dashboard', 'Tableau de bord', path, true)}
       ${navItem('/rapports', 'file', 'Rapports', path)}
+      ${navItem('/tournees', 'route', 'Tournées', path)}
       ${navItem('/appareils', 'cpu', 'Appareils', path)}
       ${navItem('/clients', 'building', 'Clients & sites', path)}
     </div>
@@ -283,7 +286,10 @@ function setupStatic() {
   const bar = document.createElement('div');
   bar.className = 'test-banner';
   bar.setAttribute('role', 'note');
-  bar.innerHTML = `${icon('alert')}<span class="tb-text"><b>Version de test</b><span class="tb-long"> — les données restent uniquement dans ce navigateur, rien n'est envoyé sur internet.</span><span class="tb-short"> — données gardées dans ce navigateur</span></span>
+  bar.innerHTML = DEMO
+    ? `${icon('alert')}<span class="tb-text"><b>Démo</b><span class="tb-long"> — données fictives, gardées dans ce navigateur. Les résultats ne sont pas de vraies vérifications.</span><span class="tb-short"> — données fictives</span></span>
+    <button class="btn small" id="test-tools">Données de démo</button>`
+    : `${icon('alert')}<span class="tb-text"><b>Version de test</b><span class="tb-long"> — les données restent uniquement dans ce navigateur, rien n'est envoyé sur internet.</span><span class="tb-short"> — données gardées dans ce navigateur</span></span>
     <button class="btn small" id="test-tools">Données de test</button>`;
   document.body.prepend(bar);
   document.body.classList.add('has-test-banner');
