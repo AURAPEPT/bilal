@@ -2,7 +2,7 @@
 // disponible sans réseau. Les données (/api) ne sont JAMAIS mises en cache par le service worker.
 // Les adresses sont relatives au dossier du service worker : le même fichier sert à la racine du
 // serveur et dans le sous-dossier de la version test.
-const CACHE = 'rdd-shell-v20';
+const CACHE = 'rdd-shell-v21';
 const BASE = new URL('./', self.location).pathname;
 const FILES = [
   '', 'index.html', 'manifest.webmanifest', 'css/app.css', 'favicon.svg', 'img/dresser-logo.png',
@@ -10,8 +10,8 @@ const FILES = [
   'js/main.js', 'js/api.js', 'js/env.js', 'js/util.js', 'js/docs.js', 'js/offline.js', 'js/attachments.js', 'js/picker.js', 'js/install.js',
   'js/views/admin.js', 'js/views/clients.js', 'js/views/dashboard.js', 'js/views/editor.js', 'js/views/equipment-detail.js',
   'js/views/equipment.js', 'js/views/login.js', 'js/views/profile.js', 'js/views/report.js', 'js/views/reports.js', 'js/views/setup.js',
-  'js/views/tours.js', 'js/views/tour.js', 'js/tourmap.js',
-  'js/scan.js', 'shared/schema.js', 'shared/calc.js', 'shared/plate.js', 'shared/tour.js',
+  'js/views/tours.js', 'js/views/tour.js', 'js/tourmap.js', 'js/sigpad.js', 'js/views/planning.js',
+  'js/scan.js', 'shared/schema.js', 'shared/calc.js', 'shared/plate.js', 'shared/tour.js', 'shared/planning.js',
   'local/server.js', 'local/sql-wasm.wasm',
 ];
 const SHELL = FILES.map((f) => BASE + f);

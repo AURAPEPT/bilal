@@ -9,7 +9,8 @@ const shown = (v) => (v === null || v === undefined ? '' : String(v));
 
 export default async function tours(main) {
   main.innerHTML = `
-  <div class="page-head"><div><h1>Tournées</h1><div class="sub muted">Importez le fichier Excel de vos interventions : les postes sont placés sur la carte et un ordre de passage vous est proposé.</div></div></div>
+  <div class="page-head"><div><h1>Tournées</h1><div class="sub muted">Importez le fichier Excel de vos interventions : les postes sont placés sur la carte et un ordre de passage vous est proposé.</div></div>
+    ${can('responsable') ? `<a class="btn" href="/planification">${icon('calendar')}Programmer l'année (plusieurs techniciens)</a>` : ''}</div>
   <section class="card" id="import">
     <h3>${icon('upload')}Nouvelle tournée</h3>
     <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choisir le fichier des interventions">
@@ -65,12 +66,22 @@ export default async function tours(main) {
     try { buf = await readFile(f); } catch (e) { step.innerHTML = `<div class="banner error">${icon('alert')}<span>${esc(e.message)}</span></div>`; return; }
     try {
       const { sheets } = await post('/tours/parse', buf);
-      mapping(f.name || 'interventions', sheets);
+      mapColumns(step, f.name || 'interventions', sheets, {
+        actionLabel: 'Créer la tournée',
+        onAction: async (stops, { name, sheet }) => {
+          const r = await post('/tours', { name, data: { stops, source: { file: f.name || 'interventions', sheet } } });
+          navigate(`/tournees/${r.id}`);
+        },
+      });
     } catch (e) { step.innerHTML = `<div class="banner error">${icon('alert')}<span>${esc(e.message)}</span></div>`; }
   }
 
-  // choix de la feuille et des colonnes, aperçu, nom de la tournée
-  function mapping(fileName, sheets) {
+  await loadList();
+}
+
+// choix de la feuille et des colonnes, aperçu, puis action (tournée ou programmation annuelle)
+export function mapColumns(step, fileName, sheets, { planning = false, actionLabel, actionIcon = 'route', onAction }) {
+    const FIELDS = TOUR_FIELDS.filter((fd) => planning || !fd.planOnly);
     // feuille la plus prometteuse : le plus de colonnes reconnues
     let si = sheets.reduce((b, s, i) => (Object.keys(s.map).length > Object.keys(sheets[b].map).length ? i : b), 0);
     let sh, map, headerRow;
@@ -88,17 +99,17 @@ export default async function tours(main) {
         <div class="field-grid">
           ${sheets.length > 1 ? `<label class="field w-lg"><span class="lbl">Feuille</span><select id="sheet">${sheets.map((s, i) => `<option value="${i}" ${i === si ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
           <label class="field w-sm"><span class="lbl">Ligne des titres</span><input id="hrow" type="number" min="1" max="15" value="${headerRow + 1}"></label>
-          <label class="field w-lg"><span class="lbl">Nom de la tournée</span><input id="tname" maxlength="120" value="${esc(fileName.replace(/\.(xlsx|xlsm|csv|txt)$/i, ''))}"></label>
+          ${planning ? '' : `<label class="field w-lg"><span class="lbl">Nom de la tournée</span><input id="tname" maxlength="120" value="${esc(fileName.replace(/\.(xlsx|xlsm|csv|txt)$/i, ''))}"></label>`}
         </div>
-        <div class="tour-cols">${TOUR_FIELDS.map((fd) => `<label class="field"><span class="lbl">${esc(fd.label)}</span>
+        <div class="tour-cols">${FIELDS.map((fd) => `<label class="field"><span class="lbl">${esc(fd.label)}</span>
           <select data-k="${fd.key}"><option value="">— aucune —</option>${cols}</select></label>`).join('')}</div>
         ${noPlace ? `<div class="banner warn">${icon('alert')}<span>Indiquez au moins la colonne du poste, de l'adresse ou de la commune.</span></div>` : ''}
         <div class="sub muted small tour-count"><b>${stops.length}</b> intervention${stops.length > 1 ? 's' : ''} trouvée${stops.length > 1 ? 's' : ''}${sh.truncated ? ' (3 000 premières lignes)' : ''} · aperçu :</div>
-        <div class="table-wrap"><table class="table compact"><thead><tr><th>Date</th><th>RDV</th><th>N° GI</th><th>Poste / site</th><th>Adresse</th><th>CP</th><th>Commune</th><th>N° de série</th><th>Type</th><th>Durée</th></tr></thead>
-          <tbody>${stops.slice(0, 6).map((s) => `<tr><td class="nowrap">${esc(s.date ? fmtDate(s.date) : s.dateText || '')}</td><td class="nowrap">${esc(s.time)}</td><td class="mono nowrap">${esc(s.gi)}</td><td>${esc(s.site)}</td><td>${esc(s.address)}</td><td>${esc(s.postcode)}</td><td>${esc(s.city)}</td><td class="mono">${esc(s.serial)}</td><td>${esc(s.type)}</td><td class="nowrap">${s.duration != null ? s.duration + ' min' : ''}</td></tr>`).join('')
-            || '<tr><td colspan="10" class="muted">Aucune ligne exploitable avec ces colonnes.</td></tr>'}</tbody></table></div>
+        <div class="table-wrap"><table class="table compact"><thead><tr><th>Date</th><th>RDV</th><th>N° GI</th><th>Poste / site</th><th>Adresse</th><th>CP</th><th>Commune</th><th>N° de série</th><th>Type</th><th>Durée</th>${planning ? '<th>Technicien</th>' : ''}</tr></thead>
+          <tbody>${stops.slice(0, 6).map((s) => `<tr><td class="nowrap">${esc(s.date ? fmtDate(s.date) : s.dateText || '')}</td><td class="nowrap">${esc(s.time)}</td><td class="mono nowrap">${esc(s.gi)}</td><td>${esc(s.site)}</td><td>${esc(s.address)}</td><td>${esc(s.postcode)}</td><td>${esc(s.city)}</td><td class="mono">${esc(s.serial)}</td><td>${esc(s.type)}</td><td class="nowrap">${s.duration != null ? s.duration + ' min' : ''}</td>${planning ? `<td>${esc(s.tech || '')}</td>` : ''}</tr>`).join('')
+            || '<tr><td colspan="11" class="muted">Aucune ligne exploitable avec ces colonnes.</td></tr>'}</tbody></table></div>
         <p class="small muted">${icon('info')} Pour placer les postes sur la carte, les adresses (pas les autres colonnes) sont envoyées au service de géocodage de l'IGN (Géoplateforme, service public). Les lignes qui ont déjà des coordonnées GPS ne sont pas envoyées. Pour les temps de trajet, seules les positions sur la carte sont envoyées au service d'itinéraire de l'IGN.</p>
-        <div class="row"><button class="btn primary" id="create" ${stops.length && !noPlace ? '' : 'disabled'}>${icon('route')}Créer la tournée</button><button class="btn ghost" id="cancel">Annuler</button></div>
+        <div class="row"><button class="btn primary" id="create" ${stops.length && !noPlace ? '' : 'disabled'}>${icon(actionIcon)}${esc(actionLabel)}</button><button class="btn ghost" id="cancel">Annuler</button></div>
       </div>`;
       step.querySelectorAll('select[data-k]').forEach((sel) => { sel.value = map[sel.dataset.k] ?? ''; });
       $('#sheet', step)?.addEventListener('change', (e) => { pick(+e.target.value); draw(); });
@@ -114,20 +125,15 @@ export default async function tours(main) {
       }));
       $('#cancel', step).onclick = () => { step.innerHTML = ''; };
       $('#create', step).onclick = async (e) => {
-        const name = $('#tname', step).value.trim();
-        if (!name) { toast('Donnez un nom à la tournée.', 'error'); return; }
-        e.currentTarget.disabled = true;
-        try {
-          const r = await post('/tours', { name, data: { stops, source: { file: fileName, sheet: sh.name } } });
-          navigate(`/tournees/${r.id}`);
-        } catch (err) { e.currentTarget.disabled = false; toast(err.message, 'error'); }
+        const name = planning ? '' : $('#tname', step).value.trim();
+        if (!planning && !name) { toast('Donnez un nom à la tournée.', 'error'); return; }
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try { await onAction(stops, { name, sheet: sh.name }); } catch (err) { btn.disabled = false; toast(err.message, 'error'); }
       };
     };
     draw();
     step.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }
-
-  await loadList();
 }
 
 export async function deleteTour(id, name) {

@@ -22,6 +22,8 @@ export const TOUR_FIELDS = [
   { key: 'lat', label: 'Latitude', re: /\b(lat|latitude)s?\b/ },
   { key: 'lon', label: 'Longitude', re: /\b(lon|lng|long|longitude)s?\b/ },
   { key: 'gps', label: 'Coordonnées GPS', re: /\b(gps|coordonnees|coord|coords|position)s?\b/ },
+  // programmation annuelle seulement : technicien désigné dans le fichier
+  { key: 'tech', label: 'Technicien (si déjà attribué)', re: /\b(technicien|intervenant|agent|operateur|tech|charge d affaires?)s?\b/, planOnly: true },
 ];
 export const MAX_STOPS = 2000;
 
@@ -151,6 +153,7 @@ export function rowsToStops(rows, headerRow, map) {
       client: text(at(row, 'client')).slice(0, 100),
       contact: text(at(row, 'contact')).slice(0, 120),
       note: text(at(row, 'note')).slice(0, 300),
+      ...(map.tech !== undefined && map.tech !== null && map.tech !== '' && text(at(row, 'tech')) ? { tech: text(at(row, 'tech')).slice(0, 80) } : {}),
       lat: null, lon: null, geo: 'pending', geoLabel: '', done: false,
     };
     if (!s.date && text(at(row, 'date'))) s.dateText = text(at(row, 'date')).slice(0, 40);

@@ -17,6 +17,7 @@ const routes = [
   [/^\/rapports\/(\d+)$/, () => import('./views/report.js')],
   [/^\/tournees$/, () => import('./views/tours.js')],
   [/^\/tournees\/(\d+)$/, () => import('./views/tour.js')],
+  [/^\/planification$/, () => import('./views/planning.js'), 'responsable'],
   [/^\/appareils$/, () => import('./views/equipment.js')],
   [/^\/appareils\/(dcvg|compteur)\/(.+)$/, () => import('./views/equipment-detail.js')],
   [/^\/clients$/, () => import('./views/clients.js')],
@@ -142,7 +143,7 @@ export async function render() {
   shell(app, path);
   const main = $('#main');
   if (!route) { main.innerHTML = `<div class="empty">${icon('alert')}<h2>Page introuvable</h2><a class="btn" href="/">Retour à l'accueil</a></div>`; return; }
-  if (route[2] && !can(route[2])) { main.innerHTML = `<div class="empty">${icon('shield')}<h2>Accès réservé</h2><p>Cette page est réservée aux administrateurs.</p></div>`; return; }
+  if (route[2] && !can(route[2])) { main.innerHTML = `<div class="empty">${icon('shield')}<h2>Accès réservé</h2><p>Cette page est réservée aux ${route[2] === 'admin' ? 'administrateurs' : 'responsables'}.</p></div>`; return; }
   main.innerHTML = '<div class="loader"><span></span></div>';
   try {
     const m = await route[1]();
@@ -196,6 +197,7 @@ function shell(app, path) {
       ${navItem('/', 'dashboard', 'Tableau de bord', path, true)}
       ${navItem('/rapports', 'file', 'Rapports', path)}
       ${navItem('/tournees', 'route', 'Tournées', path)}
+      ${can('responsable') ? navItem('/planification', 'calendar', 'Planification', path) : ''}
       ${navItem('/appareils', 'cpu', 'Appareils', path)}
       ${navItem('/clients', 'building', 'Clients & sites', path)}
     </div>
