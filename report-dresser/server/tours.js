@@ -5,7 +5,7 @@ import express from 'express';
 import { Workbook, splitRef, colToNum } from './xlsx.js';
 import { audit } from './db.js';
 import { hasRole } from './auth.js';
-import { detectColumns, sanitizeTour } from '../shared/tour.js';
+import { detectColumns, sanitizeTour, onsiteOf, validLatLon } from '../shared/tour.js';
 
 const MAX_FILE = 10 * 1024 * 1024;
 const MAX_ROWS = 3000;
@@ -79,6 +79,46 @@ export async function readTable(buf) {
   }
   if (!sheets.length) throw Object.assign(new Error('Le fichier ne contient aucune donnée.'), { status: 400 });
   return sheets.map((s) => ({ ...s, ...detectColumns(s.rows), truncated: s.rows.length >= MAX_ROWS }));
+}
+
+// ---------- tableau de bord : prochaine intervention ----------
+// Dans les tournées de la personne : la première intervention datée, non faite, à partir d'aujourd'hui
+// (date, puis ordre de la tournée ; à date égale, la tournée modifiée le plus récemment) et le nombre
+// d'interventions des jours passés restées non faites.
+export function nextIntervention(db, userId, today) {
+  const rows = db.prepare('SELECT id, name, data FROM tours WHERE owner_id = ? ORDER BY updated_at DESC, id DESC').all(userId);
+  let best = null, overdue = null;
+  for (const t of rows) {
+    let d;
+    try { d = JSON.parse(t.data); } catch { continue; }
+    const stops = Array.isArray(d?.stops) ? d.stops : [];
+    for (const s of stops) {
+      if (!s || s.done || !/^\d{4}-\d{2}-\d{2}$/.test(s.date || '')) continue;
+      if (s.date < today) {
+        overdue ||= { n: 0, from: s.date, tour: { id: t.id, name: t.name } };
+        overdue.n++;
+        if (s.date < overdue.from) Object.assign(overdue, { from: s.date, tour: { id: t.id, name: t.name } });
+      } else if (!best || s.date < best.s.date) best = { s, t, d };
+    }
+  }
+  if (!best && !overdue) return null;
+  let next = null;
+  if (best) {
+    const { s, t, d } = best;
+    const day = d.stops.filter((x) => x?.date === s.date);
+    next = {
+      tour: { id: t.id, name: t.name },
+      stop: {
+        id: String(s.id), site: s.site || '', address: s.address || '', postcode: s.postcode || '', city: s.city || '',
+        date: s.date, time: s.time || '', gi: s.gi || '', type: s.type || '', client: s.client || '', serial: s.serial || '', note: String(s.note || '').slice(0, 140),
+        ...(validLatLon(+s.lat, +s.lon) ? { lat: +s.lat, lon: +s.lon } : {}),
+        ...(s.report?.id ? { report: { id: s.report.id, status: s.report.status } } : {}),
+      },
+      onsite: onsiteOf(s, d.plan || {}),
+      day: { total: day.length, done: day.filter((x) => x.done).length, rank: day.indexOf(s) + 1 },
+    };
+  }
+  return { next, overdue };
 }
 
 // ---------- rapport rattaché à un arrêt (« Commencer le rapport » depuis la tournée) ----------

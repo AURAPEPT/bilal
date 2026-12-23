@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openDb, getSetting, setSetting, audit, tx } from './db.js';
 import { createFeatures } from './features.js';
-import { registerTours, tourLinkOf, tourVisibleTo, updateTourStop } from './tours.js';
+import { registerTours, tourLinkOf, tourVisibleTo, updateTourStop, nextIntervention } from './tours.js';
 import {
   hashPassword, verifyPassword, passwordProblem, createSession, destroySession, sessionMiddleware, setSessionCookie,
   clearSessionCookie, requireAuth, requireRole, hasRole, loginThrottle, loginFailed, loginSucceeded, publicUser, NO_PASSWORD,
@@ -581,6 +581,9 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
       year, thisMonth, drafts, byType, recent, due, equipmentCount: equipment.length,
       refs: { dateFinValidite: config().refs?.dateFinValidite || null },
       certificates: features.certAlerts(),
+      // date du jour de l'appareil (fuseau de la personne), sinon celle du serveur
+      tour: nextIntervention(db, req.user.id, /^\d{4}-\d{2}-\d{2}$/.test(req.query.today || '') ? req.query.today
+        : new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)),
     });
   });
 

@@ -16,7 +16,7 @@ const coarse = () => matchMedia('(pointer: coarse)').matches;
 const kmOf = (m) => km(m / 1000);
 const ROAD_MAX = 25; // points (départ compris) au plus pour un calcul d'ordre par la route
 
-export default async function tour(main, [id]) {
+export default async function tour(main, [id], query) {
   current?.map?.remove(); current = null;
   const t = await get(`/tours/${id}`);
   let name = t.name;
@@ -26,7 +26,9 @@ export default async function tour(main, [id]) {
   data.plan.onsiteByType ||= {};
   const dur = (s) => onsiteOf(s, data.plan);
   const ui = { filter: 'all', q: '', hideDone: false, selected: null, placing: null, undo: null, geocoding: false, roads: 'idle', roadsRetryAt: 0 };
-  if (S().some((s) => s.date === today())) ui.filter = 'd:' + today();
+  const wanted = query?.get?.('jour'); // lien du tableau de bord : la journée de l'intervention
+  if (wanted && S().some((s) => s.date === wanted)) ui.filter = 'd:' + wanted;
+  else if (S().some((s) => s.date === today())) ui.filter = 'd:' + today();
   else if (S().some((s) => s.day)) ui.filter = 'g:' + Math.min(...S().filter((s) => s.day).map((s) => s.day));
   else if (S().length > 25) {
     // tournée sur plusieurs semaines (programmation annuelle) : prochaine journée prévue

@@ -357,3 +357,40 @@ test('tournées : lien vers un rapport conservé par le nettoyage', () => {
   assert.equal(c.stops[1].report, undefined);
   assert.equal(c.stops[2].report.status, 'brouillon');
 });
+
+test('tableau de bord : prochaine intervention des tournées', async () => {
+  const { createApp } = await import('../server/app.js');
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+  const { nextIntervention } = await import('../server/tours.js');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-next-'));
+  const { db } = createApp({ dataDir, log: {} });
+  try {
+    const add = db.prepare("INSERT INTO users(username, email, password_hash, full_name, code, role) VALUES (?, ?, 'x', ?, ?, 'technicien')");
+    const u1 = Number(add.run('n1@exemple.fr', 'n1@exemple.fr', 'Un', 'U1').lastInsertRowid);
+    const u2 = Number(add.run('n2@exemple.fr', 'n2@exemple.fr', 'Deux', 'U2').lastInsertRowid);
+    const tour = (owner, name, stops, when) => Number(db.prepare("INSERT INTO tours(owner_id, name, data, updated_at) VALUES (?, ?, ?, ?)").run(owner, name, JSON.stringify({ stops, plan: { onsite: 45, onsiteByType: { MES: 90 } } }), when).lastInsertRowid);
+    const st = (id, date, extra = {}) => ({ id, site: 'Poste ' + id, city: 'Reims', date, lat: 49.25, lon: 4.03, done: false, ...extra });
+    assert.equal(nextIntervention(db, u1, '2027-03-10'), null, 'aucune tournée');
+    const a = tour(u1, 'Tournée A', [st('a1', '2027-03-08'), st('a2', '2027-03-09', { done: true }), st('a3', '2027-03-12', { type: 'MES' }), st('a4', '2027-03-11'), st('a5', '2027-03-11', { time: '09:30' }), st('a6', null)], '2027-03-01 08:00:00');
+    tour(u1, 'Tournée B', [st('b1', '2027-03-11'), st('b2', '2027-03-05')], '2027-03-02 08:00:00');
+    tour(u2, 'Autre technicien', [st('c1', '2027-03-10')], '2027-03-03 08:00:00');
+    const r = nextIntervention(db, u1, '2027-03-10');
+    // le 11 : tournée B (modifiée en dernier) avant A ; puis l'ordre de la tournée
+    assert.equal(r.next.tour.name, 'Tournée B'); assert.equal(r.next.stop.id, 'b1'); assert.equal(r.next.stop.date, '2027-03-11');
+    assert.deepEqual(r.next.day, { total: 1, done: 0, rank: 1 });
+    assert.deepEqual(r.overdue, { n: 2, from: '2027-03-05', tour: { id: r.overdue.tour.id, name: 'Tournée B' } }, 'a1 et b2 passées, a2 faite ne compte pas');
+    // sans la tournée B : a4 (ordre de la tournée), 2 interventions ce jour-là
+    db.prepare("DELETE FROM tours WHERE name = 'Tournée B'").run();
+    const r2 = nextIntervention(db, u1, '2027-03-10');
+    assert.equal(r2.next.stop.id, 'a4'); assert.equal(r2.next.tour.id, a); assert.deepEqual(r2.next.day, { total: 2, done: 0, rank: 1 });
+    assert.equal(r2.next.onsite, 45); assert.equal(r2.next.stop.lat, 49.25);
+    assert.equal(r2.overdue.n, 1);
+    // a4 et a5 faites : a3 (type MES : 90 min)
+    db.prepare('UPDATE tours SET data = ? WHERE id = ?').run(JSON.stringify({ stops: [st('a3', '2027-03-12', { type: 'MES' })], plan: { onsite: 45, onsiteByType: { MES: 90 } } }), a);
+    const r3 = nextIntervention(db, u1, '2027-03-10');
+    assert.equal(r3.next.stop.id, 'a3'); assert.equal(r3.next.onsite, 90); assert.equal(r3.overdue, null);
+    // tout est fait ou passé non daté : rien
+    db.prepare('UPDATE tours SET data = ? WHERE id = ?').run(JSON.stringify({ stops: [st('a3', '2027-03-12', { done: true }), st('a6', null)] }), a);
+    assert.equal(nextIntervention(db, u1, '2027-03-10'), null);
+  } finally { db.close(); fs.rmSync(dataDir, { recursive: true, force: true }); }
+});
