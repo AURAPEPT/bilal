@@ -10,6 +10,7 @@ import { hashPassword } from '../server/auth.js';
 import { parseCsv, readTable } from '../server/tours.js';
 import {
   fieldOfHeader, detectColumns, parseDate, parseLatLon, rowsToStops, geocodeQuery, optimizeOrder, routeLength, splitDays, wazeUrl, sanitizeTour, haversine,
+  solveOrder, approxOrder, solveBalanced, splitTour, seqCost, planTrails, decodePolyline, splitGeometry, arrivalTimes, fmtMinutes, fmtDuration, EXACT_MAX,
 } from '../shared/tour.js';
 
 // petit classeur .xlsx (chaînes en ligne, nombres) fabriqué pour le test
@@ -99,6 +100,94 @@ test('tournées : ordre de passage plus court', () => {
   assert.equal(wazeUrl({ lat: 49.25, lon: 4.0556 }), 'https://waze.com/ul?ll=49.250000,4.055600&navigate=yes');
 });
 
+// matrice asymétrique pseudo-aléatoire (comme des temps de trajet routiers)
+function randomMatrix(n, rnd) {
+  const P = Array.from({ length: n }, () => [rnd() * 60, rnd() * 60]);
+  const C = new Float64Array(n * n);
+  for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) if (a !== b) C[a * n + b] = Math.hypot(P[a][0] - P[b][0], P[a][1] - P[b][1]) * (1.15 + rnd() * 0.5);
+  return C;
+}
+const perms = (a) => (a.length <= 1 ? [a] : a.flatMap((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).map((p) => [x, ...p])));
+
+test('tournées : ordre optimal sur une matrice de temps de trajet', () => {
+  let seed = 3; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let t = 0; t < 36; t++) {
+    const n = 3 + (t % 6), fixedStart = t % 3 !== 0, roundTrip = fixedStart && t % 2 === 0;
+    const C = randomMatrix(n, rnd);
+    const got = solveOrder(C, n, { fixedStart, roundTrip });
+    assert.equal(new Set(got).size, n);
+    if (fixedStart) assert.equal(got[0], 0);
+    const rest = [...Array(n).keys()].slice(fixedStart ? 1 : 0);
+    const best = Math.min(...perms(rest).map((p) => seqCost(C, n, fixedStart ? [0, ...p] : p, { roundTrip })));
+    assert.ok(Math.abs(seqCost(C, n, got, { roundTrip }) - best) < 1e-6, `cas ${t} : pas l'optimum`);
+  }
+  // 15 arrêts + départ : calcul exact en peu de temps
+  const C = randomMatrix(EXACT_MAX + 1, rnd);
+  const t0 = Date.now();
+  const exact = solveOrder(C, EXACT_MAX + 1, { fixedStart: true, roundTrip: true });
+  assert.ok(Date.now() - t0 < 2000);
+  // recherche locale (au-delà de 15 arrêts) : proche de l'optimum sur des cas connus
+  const approx = approxOrder(C, EXACT_MAX + 1, { fixedStart: true, roundTrip: true });
+  const e = seqCost(C, EXACT_MAX + 1, exact, { roundTrip: true }), h = seqCost(C, EXACT_MAX + 1, approx, { roundTrip: true });
+  assert.ok(h >= e - 1e-6 && h <= e * 1.03, `recherche locale trop loin de l'optimum (${h} / ${e})`);
+  // grande tournée : ordre valide
+  const big = randomMatrix(120, rnd);
+  const s = solveOrder(big, 120, { fixedStart: true });
+  assert.equal(new Set(s).size, 120); assert.equal(s[0], 0);
+});
+
+test('tournées : compromis temps / km et découpage en journées', () => {
+  let seed = 5; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let t = 0; t < 20; t++) {
+    const n = 8, opts = { fixedStart: true, roundTrip: t % 2 === 0 };
+    const D = randomMatrix(n, rnd), T = new Float64Array(n * n);
+    // routes rapides (autoroute) plus longues en km sur certains trajets
+    for (let k = 0; k < n * n; k++) T[k] = D[k] * 60 * (0.6 + rnd() * 0.8);
+    const rt = { roundTrip: opts.roundTrip };
+    const fast = solveOrder(T, n, opts), short = solveOrder(D, n, opts), bal = solveBalanced(T, D, n, opts);
+    const tF = seqCost(T, n, fast, rt);
+    assert.ok(seqCost(T, n, bal, rt) <= tF + Math.max(0.05 * tF, 180) + 1e-6, 'trop lent');
+    assert.ok(seqCost(D, n, bal, rt) <= seqCost(D, n, fast, rt) + 1e-6, 'plus de km que le plus rapide');
+    assert.ok(seqCost(D, n, bal, rt) >= seqCost(D, n, short, rt) - 1e-6);
+  }
+  // découpage : comparé à toutes les découpes possibles (journées de 3 au plus)
+  const pts = Array.from({ length: 8 }, () => ({ lat: 48.8 + rnd(), lon: 3.6 + rnd() }));
+  const start = { lat: 49.25, lon: 4.03 };
+  const dayCost = (c) => routeLength(c, { start, roundTrip: true });
+  const got = splitTour(pts, 3, { start, roundTrip: true });
+  assert.equal(got.length, 3);
+  assert.ok(got.every((c) => c.length >= 1 && c.length <= 3));
+  assert.deepEqual(got.flat(), pts);
+  let best = Infinity;
+  for (let a = 1; a <= 3; a++) for (let b = 1; b <= 3; b++) { const c = 8 - a - b; if (c >= 1 && c <= 3) best = Math.min(best, dayCost(pts.slice(0, a)) + dayCost(pts.slice(a, a + b)) + dayCost(pts.slice(a + b))); }
+  assert.ok(Math.abs(got.reduce((x, c) => x + dayCost(c), 0) - best) < 1e-9);
+  assert.deepEqual(splitTour([], 4), []);
+  assert.equal(splitTour(pts, 20).length, 1);
+});
+
+test('tournées : trajets routiers (requêtes enchaînées, tracés, horaires)', () => {
+  for (const n of [2, 6, 25]) {
+    const arcs = [];
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) if (a !== b) arcs.push([a, b]);
+    const trails = planTrails(arcs);
+    const seen = new Set();
+    for (const tr of trails) {
+      assert.ok(tr.length >= 2 && tr.length <= 17);
+      for (let i = 1; i < tr.length; i++) { assert.notEqual(tr[i - 1], tr[i]); seen.add(tr[i - 1] + '>' + tr[i]); }
+    }
+    assert.equal(seen.size, arcs.length);
+    assert.ok(trails.length <= Math.ceil(arcs.length / 16) + 2, `${trails.length} requêtes pour ${arcs.length} trajets`);
+  }
+  // exemple de la documentation du format « polyline » (précision 5)
+  assert.deepEqual(decodePolyline('_p~iF~ps|U_ulLnnqC_mqNvxq`@'), [[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]]);
+  assert.deepEqual(splitGeometry([[0, 0], [0, 1], [0, 2], [0, 3]], [[0, 2], [0, 3]]), [[[0, 0], [0, 1], [0, 2]], [[0, 2], [0, 3]]]);
+  // départ 8 h 00, 10 min de route, 45 min sur place, 20 min de route…
+  assert.deepEqual(arrivalTimes([600, 1200, 900], '08:00', 45), [490, 555, 615]);
+  assert.deepEqual(arrivalTimes([0, 600, null], '08:30', 30), [510, 550, null]);
+  assert.equal(fmtMinutes(555), '9 h 15');
+  assert.equal(fmtDuration(3900), '1 h 05'); assert.equal(fmtDuration(840), '14 min');
+});
+
 test('tournées : nettoyage des données reçues', () => {
   const d = sanitizeTour({ stops: [{ id: '<x>', site: 'A'.repeat(500), lat: 95, lon: 4, geo: 'bidon', date: '13/01/2027', day: 3, done: 1 }], start: { lat: 'a' } });
   assert.equal(d.stops[0].id, 's1');
@@ -109,6 +198,9 @@ test('tournées : nettoyage des données reçues', () => {
   assert.equal(d.stops[0].day, 3);
   assert.equal(d.stops[0].done, true);
   assert.equal(d.start, null);
+  assert.deepEqual(d.plan, { objective: 'balanced', startTime: '08:00', onsite: 45 });
+  assert.deepEqual(sanitizeTour({ plan: { objective: 'distance', startTime: '07:30', onsite: 60 } }).plan, { objective: 'distance', startTime: '07:30', onsite: 60 });
+  assert.deepEqual(sanitizeTour({ plan: { objective: 'x', startTime: '25:00', onsite: -3 } }).plan, { objective: 'balanced', startTime: '08:00', onsite: 45 });
 });
 
 test('tournées : fichiers Excel et CSV', async () => {

@@ -97,7 +97,7 @@ export default async function tours(main) {
         <div class="table-wrap"><table class="table compact"><thead><tr><th>Date</th><th>Poste / site</th><th>Adresse</th><th>CP</th><th>Commune</th><th>N° de série</th><th>Type</th></tr></thead>
           <tbody>${stops.slice(0, 6).map((s) => `<tr><td class="nowrap">${esc(s.date ? fmtDate(s.date) : s.dateText || '')}</td><td>${esc(s.site)}</td><td>${esc(s.address)}</td><td>${esc(s.postcode)}</td><td>${esc(s.city)}</td><td class="mono">${esc(s.serial)}</td><td>${esc(s.type)}</td></tr>`).join('')
             || '<tr><td colspan="7" class="muted">Aucune ligne exploitable avec ces colonnes.</td></tr>'}</tbody></table></div>
-        <p class="small muted">${icon('info')} Pour placer les postes sur la carte, les adresses (pas les autres colonnes) sont envoyées au service de géocodage de l'IGN (Géoplateforme, service public). Les lignes qui ont déjà des coordonnées GPS ne sont pas envoyées.</p>
+        <p class="small muted">${icon('info')} Pour placer les postes sur la carte, les adresses (pas les autres colonnes) sont envoyées au service de géocodage de l'IGN (Géoplateforme, service public). Les lignes qui ont déjà des coordonnées GPS ne sont pas envoyées. Pour les temps de trajet, seules les positions sur la carte sont envoyées au service d'itinéraire de l'IGN.</p>
         <div class="row"><button class="btn primary" id="create" ${stops.length && !noPlace ? '' : 'disabled'}>${icon('route')}Créer la tournée</button><button class="btn ghost" id="cancel">Annuler</button></div>
       </div>`;
       step.querySelectorAll('select[data-k]').forEach((sel) => { sel.value = map[sel.dataset.k] ?? ''; });
