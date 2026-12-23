@@ -28,6 +28,11 @@ export default async function tour(main, [id]) {
   const ui = { filter: 'all', q: '', hideDone: false, selected: null, placing: null, undo: null, geocoding: false, roads: 'idle', roadsRetryAt: 0 };
   if (S().some((s) => s.date === today())) ui.filter = 'd:' + today();
   else if (S().some((s) => s.day)) ui.filter = 'g:' + Math.min(...S().filter((s) => s.day).map((s) => s.day));
+  else if (S().length > 25) {
+    // tournée sur plusieurs semaines (programmation annuelle) : prochaine journée prévue
+    const next = S().filter((s) => s.date && s.date >= today() && !s.done).map((s) => s.date).sort()[0];
+    if (next) ui.filter = 'd:' + next;
+  }
 
   main.innerHTML = `<div class="tour-page">
   <div class="page-head">
