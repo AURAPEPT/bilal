@@ -1,12 +1,16 @@
 // Tableau de bord
 import { get } from '../api.js';
 import { esc, icon, fmtDate, sanctionBadge, statusBadge, TYPE_LABELS } from '../util.js';
-import { state } from '../main.js';
+import { state, navigate } from '../main.js';
 import { outbox } from '../offline.js';
+import { wazeUrl } from '../../shared/tour.js';
+
+// date du jour sur cet appareil (AAAA-MM-JJ)
+const localToday = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
 export default async function dashboard(main) {
   let d;
-  try { d = await get('/dashboard'); } catch (e) {
+  try { d = await get(`/dashboard?today=${localToday()}`); } catch (e) {
     if (e.status !== 0) throw e;
     main.innerHTML = `<div class="page-head"><div><h1>Hors ligne</h1><div class="sub muted">Le serveur Report-dresser n'est pas joignable.</div></div></div>
       ${localDrafts()}
@@ -30,6 +34,7 @@ export default async function dashboard(main) {
     <div class="sub muted">${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div></div>
   </div>
   ${localDrafts()}
+  ${nextCard(d.tour)}
   ${(d.certificates || []).map((c) => { const n = Math.round((Date.parse(c.valid_until) - Date.now()) / 86400000); return `<div class="banner ${n < 0 ? 'error' : 'warn'}">${icon('award')}<span>Certificat d'étalonnage ${esc(c.label)} <b class="mono">${esc(c.instrument)}</b> : ${n < 0 ? 'expiré depuis le' : `expire dans ${n} jour(s), le`} ${esc(fmtDate(c.valid_until))}.</span>${state.user.role === 'admin' ? '<a class="btn small" href="/admin/etalons">Gérer</a>' : ''}</div>`; }).join('')}
   ${daysLeft !== null && daysLeft < 45 ? `<div class="banner ${daysLeft < 0 ? 'error' : 'warn'}">${icon('alert')}<span>${daysLeft < 0 ? 'La validité des moyens de mesure est dépassée' : `La validité des moyens de mesure expire dans ${daysLeft} jour(s)`} (fin le ${esc(fmtDate(validity))}). Prévenir le gestionnaire des moyens.</span></div>` : ''}
   <div class="stats">
@@ -71,6 +76,55 @@ export default async function dashboard(main) {
       : `<div class="empty small">${icon('file')}<p>Aucun rapport pour l'instant.</p><a class="btn primary" href="/rapports/nouveau">Créer le premier rapport</a></div>`}
     </section>
   </div>`;
+  main.querySelector('[data-ni-report]')?.addEventListener('click', (e) => { e.currentTarget.disabled = true; startReport(d.tour.next).catch(() => { e.currentTarget.disabled = false; }); });
+}
+
+// ---------- rappel : prochaine intervention des tournées ----------
+function nextCard(t) {
+  if (!t) return '';
+  const od = t.overdue;
+  const late = od ? `<a class="ni-late" href="/tournees/${od.tour.id}?jour=${esc(od.from)}">${icon('alert')}<span><b>${od.n}</b> intervention${od.n > 1 ? 's' : ''} des jours passés ${od.n > 1 ? 'ne sont pas cochées' : "n'est pas cochée"} « faite » (depuis le ${esc(fmtDate(od.from))})</span>${icon('chevron')}</a>` : '';
+  if (!t.next) return `<section class="card next-inter only-late">${late}</section>`;
+  const { stop: s, tour, day } = t.next;
+  const today = localToday();
+  const n = Math.round((Date.parse(s.date) - Date.parse(today)) / 864e5);
+  const jour = new Date(s.date + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  const when = n === 0 ? "Aujourd'hui" : n === 1 ? 'Demain' : jour.charAt(0).toUpperCase() + jour.slice(1);
+  const place = [s.address, [s.postcode, s.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const draft = s.report && s.report.status === 'brouillon';
+  return `<section class="card next-inter">
+    <div class="ni-head">
+      <span class="ni-ico">${icon('route')}</span>
+      <div class="grow"><small class="muted">Prochaine intervention</small>
+        <div class="ni-when"><b>${esc(when)}</b>${n > 1 ? `<small class="muted">dans ${n} jours</small>` : ''}${s.time ? `<span class="pill pill-eta">${icon('clock')}RDV ${esc(s.time)}</span>` : ''}${day.total > 1 ? `<small class="muted">${day.rank}<sup>${day.rank === 1 ? 're' : 'e'}</sup> sur ${day.total} ce jour-là${day.done ? ` · ${day.done} faite${day.done > 1 ? 's' : ''}` : ''}</small>` : ''}</div></div>
+    </div>
+    <div class="ni-body">
+      <div class="ni-site">${s.gi ? `<span class="tag tag-gi">${esc(s.gi)}</span>` : ''}<b>${esc(s.site || s.city || 'Intervention')}</b></div>
+      ${place ? `<div class="muted">${esc(place)}</div>` : ''}
+      <div class="small muted">${esc([s.type, s.client].filter(Boolean).join(' · '))}${s.type || s.client ? ' · ' : ''}${t.next.onsite} min sur place${s.note ? ` · ${esc(s.note)}` : ''}</div>
+    </div>
+    <div class="ni-actions">
+      ${s.lat != null ? `<a class="btn primary" href="${wazeUrl(s)}" target="_blank" rel="noopener">${icon('nav')}Waze</a>` : ''}
+      <button class="btn" data-ni-report>${icon('file')}${draft ? 'Reprendre le rapport' : 'Commencer le rapport'}</button>
+      <a class="btn ghost" href="/tournees/${tour.id}?jour=${esc(s.date)}" title="${esc(tour.name)}">${icon('map')}Voir la tournée</a>
+    </div>
+    ${late}
+  </section>`;
+}
+
+// même départ que depuis la tournée : rapport rattaché à l'intervention, fiche de l'appareil reprise
+async function startReport(next) {
+  const s = next.stop;
+  if (s.report && s.report.status !== 'annule') { navigate(s.report.status === 'valide' ? `/rapports/${s.report.id}` : `/rapports/${s.report.id}/modifier`); return; }
+  const q = new URLSearchParams({ tour: String(next.tour.id), stop: s.id });
+  if (s.serial) {
+    try {
+      const e = await get(`/equipment/dcvg/${encodeURIComponent(s.serial)}`);
+      const last = e.history.find((h) => h.status !== 'annule');
+      if (last) q.set('from', String(last.id));
+    } catch { /* appareil jamais vérifié */ }
+  }
+  navigate(`/rapports/nouveau?${q}`);
 }
 
 function due(iso) {
