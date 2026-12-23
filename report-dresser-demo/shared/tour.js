@@ -165,8 +165,192 @@ export function routeLength(points, { start = null, roundTrip = false } = {}) {
   return km;
 }
 
-// Ordre de passage court : plus proche voisin, puis améliorations « 2-opt » et déplacement
-// d'un arrêt. Distances à vol d'oiseau. Renvoie les indices de `points` dans l'ordre proposé ;
+// ---------- ordre de passage sur une matrice de coûts ----------
+// C : tableau plat n×n, C[a*n+b] = coût du trajet a -> b (temps ou distance, peut être
+// asymétrique). Avec `fixedStart`, le nœud 0 est le point de départ (toujours en tête) ;
+// `roundTrip` (avec départ) ajoute le retour au départ. Renvoie l'ordre des nœuds.
+// Jusqu'à EXACT_MAX arrêts : ordre optimal exact (programmation dynamique de Held-Karp) ;
+// au-delà : plus proche voisin puis améliorations locales (2-opt, déplacement de 1 à 3 arrêts).
+export const EXACT_MAX = 15;
+export function solveOrder(C, n, { fixedStart = false, roundTrip = false, timeBudget = 1500 } = {}) {
+  const lo = fixedStart ? 1 : 0;
+  if (n - lo <= 1) return [...Array(n).keys()];
+  const ret = fixedStart && roundTrip;
+  return n - lo <= EXACT_MAX ? heldKarp(C, n, lo, ret) : localSearch(C, n, lo, ret, timeBudget);
+}
+
+// recherche locale seule (au-delà de EXACT_MAX ; exportée pour les tests)
+export const approxOrder = (C, n, { fixedStart = false, roundTrip = false, timeBudget = 1500 } = {}) =>
+  localSearch(C, n, fixedStart ? 1 : 0, fixedStart && roundTrip, timeBudget);
+
+// coût d'un ordre (nœuds) sur la matrice
+export function seqCost(C, n, seq, { roundTrip = false } = {}) {
+  let c = 0;
+  for (let i = 1; i < seq.length; i++) c += C[seq[i - 1] * n + seq[i]];
+  return roundTrip && seq.length > 1 ? c + C[seq[seq.length - 1] * n + seq[0]] : c;
+}
+
+function heldKarp(C, n, lo, ret) {
+  const m = n - lo, full = (1 << m) - 1;
+  const node = (k) => k + lo;
+  const dp = new Float64Array((full + 1) * m).fill(Infinity);
+  const par = new Int8Array((full + 1) * m).fill(-1);
+  for (let k = 0; k < m; k++) dp[(1 << k) * m + k] = lo ? C[node(k)] : 0; // C[0*n + node]
+  for (let mask = 1; mask <= full; mask++) {
+    for (let k = 0; k < m; k++) {
+      if (!(mask & (1 << k))) continue;
+      const v = dp[mask * m + k];
+      if (v === Infinity) continue;
+      const row = node(k) * n;
+      for (let j = 0; j < m; j++) {
+        if (mask & (1 << j)) continue;
+        const nm = mask | (1 << j), w = v + C[row + node(j)];
+        if (w < dp[nm * m + j]) { dp[nm * m + j] = w; par[nm * m + j] = k; }
+      }
+    }
+  }
+  let best = Infinity, last = 0;
+  for (let k = 0; k < m; k++) {
+    const w = dp[full * m + k] + (ret ? C[node(k) * n] : 0);
+    if (w < best) { best = w; last = k; }
+  }
+  const out = [];
+  for (let mask = full, k = last; k >= 0;) { out.push(node(k)); const pk = par[mask * m + k]; mask &= ~(1 << k); k = pk; }
+  out.reverse();
+  return lo ? [0, ...out] : out;
+}
+
+function localSearch(C, n, lo, ret, budget) {
+  const t0 = Date.now();
+  const c = (a, b) => C[a * n + b];
+  const nearest = (first) => {
+    const seq = lo ? (first === null ? [0] : [0, first]) : [first];
+    const used = new Uint8Array(n); for (const x of seq) used[x] = 1;
+    while (seq.length < n) {
+      const last = seq[seq.length - 1];
+      let bj = -1;
+      for (let j = 0; j < n; j++) if (!used[j] && (bj < 0 || c(last, j) < c(last, bj))) bj = j;
+      seq.push(bj); used[bj] = 1;
+    }
+    return seq;
+  };
+  const cost = (seq) => seqCost(C, n, seq, { roundTrip: ret });
+  // plusieurs premiers arrêts essayés (petites tournées), sinon plus proche voisin depuis le départ
+  const firsts = n <= 150 ? [...Array(n).keys()].slice(lo) : [lo ? null : 0];
+  let best = null;
+  for (const f of firsts) {
+    if (best && Date.now() - t0 > budget / 2) break;
+    const s = improve(nearest(f)); const v = cost(s);
+    if (!best || v < best.v - 1e-9) best = { s, v };
+  }
+  return best.s;
+
+  function improve(seq) {
+    const N = seq.length;
+    // coût du trajet seq[i] -> seq[i+1] (et retour éventuel)
+    const nxt = (i) => (i + 1 < N ? seq[i + 1] : ret ? seq[0] : -1);
+    const cc = (a, b) => (a < 0 || b < 0 ? 0 : c(a, b));
+    for (let pass = 0, better = true; better && pass < 50 && Date.now() - t0 < budget; pass++) {
+      better = false;
+      // 2-opt : inverse le tronçon i..j (coûts asymétriques : sommes avant / arrière)
+      const fw = new Float64Array(N), bw = new Float64Array(N);
+      const prefix = () => { for (let k = 1; k < N; k++) { fw[k] = fw[k - 1] + c(seq[k - 1], seq[k]); bw[k] = bw[k - 1] + c(seq[k], seq[k - 1]); } };
+      prefix();
+      for (let i = Math.max(lo, 1); i < N - 1; i++) {
+        for (let j = i + 1; j < N; j++) {
+          const a = seq[i - 1], b = seq[i], d = seq[j], e = nxt(j);
+          const delta = cc(a, d) + (bw[j] - bw[i]) + cc(b, e) - (cc(a, b) + (fw[j] - fw[i]) + cc(d, e));
+          if (delta < -1e-9) {
+            seq = [...seq.slice(0, i), ...seq.slice(i, j + 1).reverse(), ...seq.slice(j + 1)];
+            prefix(); better = true;
+          }
+        }
+      }
+      // sans départ imposé, le tout premier arrêt peut aussi changer : rotation par inversion du début
+      if (!lo) {
+        for (let j = 1; j < N; j++) {
+          const e = nxt(j), d = seq[j], b = seq[0];
+          const delta = (bw[j] - bw[0]) + cc(b, e) - ((fw[j] - fw[0]) + cc(d, e));
+          if (delta < -1e-9) { seq = [...seq.slice(0, j + 1).reverse(), ...seq.slice(j + 1)]; prefix(); better = true; }
+        }
+      }
+      // déplace un groupe de 1 à 3 arrêts consécutifs à un meilleur endroit
+      for (let len = 1; len <= 3; len++) {
+        for (let i = lo; i + len <= N; i++) {
+          const p = i > 0 ? seq[i - 1] : -1, f = seq[i], l = seq[i + len - 1], q = i + len < N ? seq[i + len] : ret ? seq[0] : -1;
+          const gain = cc(p, f) + cc(l, q) - cc(p, q);
+          const rest = [...seq.slice(0, i), ...seq.slice(i + len)];
+          const R = rest.length;
+          let bk = -1, bd = -1e-9;
+          for (let k = lo; k <= R; k++) {
+            if (k === i) continue;
+            const a = k > 0 ? rest[k - 1] : -1, b = k < R ? rest[k] : ret ? rest[0] : -1;
+            const d = cc(a, f) + cc(l, b) - cc(a, b) - gain;
+            if (d < bd) { bd = d; bk = k; }
+          }
+          if (bk >= 0) { seq = [...rest.slice(0, bk), ...seq.slice(i, i + len), ...rest.slice(bk)]; better = true; }
+        }
+      }
+    }
+    return seq;
+  }
+}
+
+// Compromis temps / km : on part de l'ordre le plus rapide, puis on cherche l'ordre qui fait le
+// moins de kilomètres sans dépasser ce temps de plus de `tolerance` (5 %, 3 min au moins), en
+// essayant plusieurs pondérations temps + λ × distance. T en secondes, D en mètres.
+export function solveBalanced(T, D, n, opts = {}, { ratio = 0.05, minSec = 180 } = {}) {
+  const rt = { roundTrip: !!(opts.fixedStart && opts.roundTrip) };
+  const budget = n > EXACT_MAX + 1 ? 300 : undefined;
+  const fast = solveOrder(T, n, { ...opts, ...(budget ? { timeBudget: budget * 2 } : {}) });
+  const tBest = seqCost(T, n, fast, rt), limit = tBest + Math.max(ratio * tBest, minSec);
+  let best = { seq: fast, t: tBest, d: seqCost(D, n, fast, rt) };
+  const C = new Float64Array(n * n);
+  for (const lambda of [0.01, 0.02, 0.04, 0.08, 0.15, 0.3, 0.6, 1.2, 5]) { // secondes par mètre
+    for (let k = 0; k < n * n; k++) C[k] = T[k] + lambda * D[k];
+    const seq = solveOrder(C, n, { ...opts, ...(budget ? { timeBudget: budget } : {}) });
+    const t = seqCost(T, n, seq, rt), d = seqCost(D, n, seq, rt);
+    if (t <= limit && (d < best.d - 1e-6 || (Math.abs(d - best.d) < 1e-6 && t < best.t))) best = { seq, t, d };
+  }
+  return best.seq;
+}
+
+// Découpe en `ceil(n / perDay)` journées de `perDay` arrêts au plus un parcours global déjà
+// ordonné (`order`), en coupant aux meilleurs endroits : chaque journée part du départ (s'il y en
+// a un) et y revient si `roundTrip`. dist(a, b) : distance entre deux points.
+export function splitTour(order, perDay, { start = null, roundTrip = false, dist = haversine } = {}) {
+  const n = order.length, per = Math.max(1, Math.floor(perDay) || 1), K = Math.ceil(n / per);
+  if (n === 0) return [];
+  const st = hasPos(start) ? start : null;
+  const P = new Float64Array(n);
+  for (let i = 1; i < n; i++) P[i] = P[i - 1] + dist(order[i - 1], order[i]);
+  const day = (i, j) => (st ? dist(st, order[i]) : 0) + P[j - 1] - P[i] + (st && roundTrip ? dist(order[j - 1], st) : 0);
+  // f[k][i] : coût minimal des i premiers arrêts en k journées
+  const f = Array.from({ length: K + 1 }, () => new Float64Array(n + 1).fill(Infinity));
+  const cut = Array.from({ length: K + 1 }, () => new Int32Array(n + 1).fill(-1));
+  f[0][0] = 0;
+  for (let k = 1; k <= K; k++) {
+    for (let j = k; j <= n; j++) {
+      for (let i = Math.max(k - 1, j - per); i < j; i++) {
+        if (f[k - 1][i] === Infinity) continue;
+        const v = f[k - 1][i] + day(i, j);
+        if (v < f[k][j]) { f[k][j] = v; cut[k][j] = i; }
+      }
+    }
+  }
+  const out = [];
+  for (let k = K, j = n; k > 0; k--) { const i = cut[k][j]; out.unshift(order.slice(i, j)); j = i; }
+  return out;
+}
+
+// matrice des distances à vol d'oiseau (km)
+export function haversineMatrix(nodes) {
+  const n = nodes.length, C = new Float64Array(n * n);
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) C[a * n + b] = C[b * n + a] = haversine(nodes[a], nodes[b]);
+  return C;
+}
+
+// Ordre de passage court à vol d'oiseau. Renvoie les indices de `points` dans l'ordre proposé ;
 // les points sans position restent à la fin, dans leur ordre d'origine.
 export function optimizeOrder(points, { start = null, roundTrip = false } = {}) {
   const idx = points.map((p, i) => i).filter((i) => hasPos(points[i]));
@@ -174,55 +358,91 @@ export function optimizeOrder(points, { start = null, roundTrip = false } = {}) 
   if (idx.length < 2) return [...idx, ...rest];
   const fixed = hasPos(start);
   const nodes = [...(fixed ? [start] : []), ...idx.map((i) => points[i])];
-  const n = nodes.length;
-  const D = Array.from({ length: n }, (_, a) => Array.from({ length: n }, (_, b) => (a === b ? 0 : haversine(nodes[a], nodes[b]))));
-  const ret = fixed && roundTrip;
-  const cost = (seq) => { let c = 0; for (let i = 1; i < seq.length; i++) c += D[seq[i - 1]][seq[i]]; return ret ? c + D[seq[seq.length - 1]][seq[0]] : c; };
-  const nearest = (first) => {
-    const seq = [first], used = new Set(seq);
-    while (seq.length < n) {
-      const last = seq[seq.length - 1];
-      let bj = -1;
-      for (let j = 0; j < n; j++) if (!used.has(j) && (bj < 0 || D[last][j] < D[last][bj])) bj = j;
-      seq.push(bj); used.add(bj);
-    }
-    return seq;
-  };
-  // départ imposé : 0 ; sinon on essaie plusieurs points de départ (petites tournées)
-  const firsts = fixed ? [0] : n <= 150 ? [...Array(n).keys()] : [0];
-  let best = null;
-  for (const f of firsts) { const s = improve(nearest(f)); const c = cost(s); if (!best || c < best.c - 1e-9) best = { s, c }; }
-  return [...best.s.filter((k) => !(fixed && k === 0)).map((k) => idx[k - (fixed ? 1 : 0)]), ...rest];
+  const seq = solveOrder(haversineMatrix(nodes), nodes.length, { fixedStart: fixed, roundTrip });
+  return [...seq.filter((k) => !(fixed && k === 0)).map((k) => idx[k - (fixed ? 1 : 0)]), ...rest];
+}
 
-  function improve(seq) {
-    const lo = fixed ? 1 : 0;
-    const d = (a, b) => (a === undefined || b === undefined ? 0 : D[a][b]);
-    const after = (s, j) => (j + 1 < s.length ? s[j + 1] : ret ? s[0] : undefined);
-    for (let pass = 0, better = true; better && pass < 60; pass++) {
-      better = false;
-      // 2-opt : inverse le tronçon i..j
-      for (let i = lo; i < n - 1; i++) {
-        for (let j = i + 1; j < n; j++) {
-          const a = seq[i - 1], b = seq[i], c = seq[j], e = after(seq, j);
-          if (d(a, c) + d(b, e) < d(a, b) + d(c, e) - 1e-9) {
-            seq = [...seq.slice(0, i), ...seq.slice(i, j + 1).reverse(), ...seq.slice(j + 1)];
-            better = true;
-          }
-        }
-      }
-      // déplace un arrêt à un meilleur endroit
-      for (let i = lo; i < n; i++) {
-        const without = [...seq.slice(0, i), ...seq.slice(i + 1)];
-        const base = cost(seq);
-        for (let k = lo; k <= without.length; k++) {
-          if (k === i) continue;
-          const cand = [...without.slice(0, k), seq[i], ...without.slice(k)];
-          if (cost(cand) < base - 1e-9) { seq = cand; better = true; break; }
-        }
+// ---------- itinéraires routiers ----------
+// Trajets à demander au service d'itinéraire : chaque requête suit une chaîne de points
+// (départ, étapes, arrivée ; au plus `maxPts` points) et renvoie la distance et la durée de chaque
+// tronçon. On enchaîne les trajets manquants pour en couvrir un maximum par requête.
+// arcs : liste de [a, b] (indices de points, a ≠ b). Renvoie des chaînes d'indices.
+export function planTrails(arcs, maxPts = 17) {
+  const out = new Map();
+  for (const [a, b] of arcs) { if (a === b) continue; if (!out.has(a)) out.set(a, new Set()); out.get(a).add(b); }
+  let left = [...out.values()].reduce((x, s) => x + s.size, 0);
+  const deg = (v) => out.get(v)?.size || 0;
+  const trails = [];
+  let cur = null;
+  while (left > 0) {
+    if (cur === null || !deg(cur)) cur = [...out.keys()].find((v) => deg(v) > 0);
+    const trail = [cur];
+    while (trail.length < maxPts && deg(cur)) {
+      let nx = null;
+      for (const b of out.get(cur)) if (nx === null || deg(b) > deg(nx)) nx = b;
+      out.get(cur).delete(nx); left--;
+      trail.push(nx); cur = nx;
+    }
+    trails.push(trail);
+  }
+  return trails;
+}
+
+// décode une géométrie « polyline » (précision 5) en [[lat, lon], …]
+export function decodePolyline(str, prec = 5) {
+  const f = 10 ** prec, out = [];
+  let i = 0, lat = 0, lon = 0;
+  while (i < str.length) {
+    for (let k = 0; k < 2; k++) {
+      let r = 0, sh = 0, b;
+      do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32 && i <= str.length);
+      const v = r & 1 ? ~(r >> 1) : r >> 1;
+      if (k === 0) lat += v; else lon += v;
+    }
+    out.push([lat / f, lon / f]);
+  }
+  return out;
+}
+
+// découpe la géométrie d'un trajet à étapes en tronçons, aux points d'arrivée de chaque tronçon
+export function splitGeometry(geom, ends) {
+  const parts = [];
+  let from = 0;
+  ends.forEach(([lat, lon], k) => {
+    let bi = from, bd = Infinity;
+    if (k === ends.length - 1) bi = geom.length - 1;
+    else {
+      for (let j = from; j < geom.length; j++) {
+        const d = (geom[j][0] - lat) ** 2 + (geom[j][1] - lon) ** 2;
+        if (d < bd) { bd = d; bi = j; }
+        if (d < 1e-10) break; // sommet confondu avec l'étape (≈ 1 m)
       }
     }
-    return seq;
+    parts.push(geom.slice(from, bi + 1));
+    from = bi;
+  });
+  return parts;
+}
+
+// heures d'arrivée estimées : départ à `startTime` (HH:MM), `onsite` minutes sur place par arrêt,
+// legs[i] = durée (s) du trajet vers l'arrêt i (null si inconnue : calcul arrêté)
+export function arrivalTimes(legs, startTime, onsite) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(startTime || '');
+  if (!m) return legs.map(() => null);
+  let t = +m[1] * 60 + +m[2];
+  const out = [];
+  for (let i = 0; i < legs.length; i++) {
+    if (legs[i] == null) { while (out.length < legs.length) out.push(null); break; }
+    if (i > 0) t += onsite;
+    t += legs[i] / 60;
+    out.push(Math.round(t));
   }
+  return out;
+}
+export const fmtMinutes = (min) => (min == null ? '' : `${Math.floor(min / 60) % 24} h ${String(Math.round(min % 60)).padStart(2, '0')}`);
+export function fmtDuration(sec) {
+  const min = Math.round(sec / 60);
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`;
 }
 
 // découpe un ordre de passage en journées de `perDay` arrêts au plus
@@ -251,5 +471,11 @@ export function sanitizeTour(data) {
     done: !!s?.done, day: Number.isInteger(s?.day) && s.day > 0 && s.day < 1000 ? s.day : null,
   }));
   const start = d.start && validLatLon(+d.start.lat, +d.start.lon) ? { label: str(d.start.label, 200), lat: +d.start.lat, lon: +d.start.lon } : null;
-  return { stops, start, roundTrip: !!d.roundTrip, source: { file: str(d.source?.file, 160), sheet: str(d.source?.sheet, 80) } };
+  const pl = d.plan || {};
+  const plan = {
+    objective: ['time', 'distance', 'balanced'].includes(pl.objective) ? pl.objective : 'balanced',
+    startTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(pl.startTime) ? pl.startTime : '08:00',
+    onsite: Number.isInteger(pl.onsite) && pl.onsite >= 0 && pl.onsite <= 600 ? pl.onsite : 45,
+  };
+  return { stops, start, roundTrip: !!d.roundTrip, plan, source: { file: str(d.source?.file, 160), sheet: str(d.source?.sheet, 80) } };
 }

@@ -822,8 +822,14 @@ tr.inactive td { opacity: .55; }
 .menu-item.danger, .menu-item.danger > .ico { color: var(--ko); }
 .tour-start { width: 100%; height: 40px; margin: 2px 0 4px 26px; max-width: calc(100% - 26px); padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; font: inherit; }
 .tour-start:disabled { background: #f3f5f8; color: var(--ink-3); }
-.tour-days { margin-top: 12px; }
-.tour-days input { width: 90px; height: 38px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; font: inherit; }
+.tour-plan { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.tour-plan input { width: 100%; max-width: 120px; height: 38px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; font: inherit; background: #fff; }
+.tour-plan .row.tight { flex-wrap: nowrap; align-items: center; gap: 6px; }
+.tour-plan input[type=number] { max-width: 76px; }
+.tour-opt-prog { color: var(--blue-700); font-weight: 600; margin: 8px 0 0; }
+.pill-eta { background: var(--ok-bg); color: var(--ok); }
+.tp-leg span[title] { cursor: help; }
+@media (max-width: 560px) { .tour-plan { grid-template-columns: 1fr 1fr; } .tour-plan > :last-child { grid-column: 1 / -1; } }
 .row.tight { margin-top: 0; }
 .leaflet-container { font: 12.5px var(--font); }
 .leaflet-tooltip { border-radius: 8px; padding: 5px 9px; }
