@@ -8,7 +8,9 @@ export const TOUR_FIELDS = [
   { key: 'postcode', label: 'Code postal', re: /\b(code postal|cp|c p|postal)s?\b/ },
   { key: 'city', label: 'Commune', re: /\b(commune|ville|localite|city)s?\b/ },
   { key: 'date', label: 'Date', re: /\b(date|jour|echeance|prevue?|planifiee?|rdv|passage)s?\b/ },
-  { key: 'time', label: 'Heure', re: /\b(heure|horaire|creneau)s?\b/ },
+  { key: 'time', label: 'Heure de RDV', re: /\b(heure|horaire|creneau)s?\b/ },
+  // durée prévue sur place : « Durée », « Durée d'intervention », « Temps sur place », « Temps d'intervention »
+  { key: 'duration', label: 'Durée d’intervention (min)', re: /\b(durees?|temps sur place|temps d intervention|temps inter|temps passe)\b/ },
   // n° GI = n° d'intervention : « N° d'intervention », « Numéro de l'intervention », « Intervention N° », « Bon d'intervention »…
   // (« Type d'intervention » ou « Intervention » seul restent le type)
   { key: 'gi', label: 'N° GI (n° d’intervention)', re: /\b(gi|n gi|num gi|numero gi|ordre de travail|ot|(?:n|num|numero|ref|reference|bon|code|id)(?: (?:de l|de la|de|du|d))? interventions?|interventions? n)s?\b/ },
@@ -102,6 +104,24 @@ function excelTime(v) {
   const m = /(\d{1,2})\s*[:hH]\s*(\d{2})?/.exec(text(x));
   return m ? `${m[1].padStart(2, '0')}:${m[2] || '00'}` : '';
 }
+// durée en minutes : 45 · « 45 min » · « 1 h 30 » · « 1h » · « 01:30 » · « 1,5 h » · heure Excel (fraction de jour)
+export function parseDuration(v) {
+  const x = cell(v);
+  let m;
+  if (typeof x === 'number') m = x > 0 && x < 1 ? x * 1440 : x;
+  else {
+    const t = text(x).toLowerCase().replace(',', '.');
+    if (!t) return null;
+    let r;
+    if ((r = /^(\d{1,2})\s*[:h]\s*(\d{1,2})?\s*(min|mn)?$/.exec(t))) m = +r[1] * 60 + +(r[2] || 0);
+    else if ((r = /^(\d+(?:\.\d+)?)\s*(h|heures?)$/.exec(t))) m = +r[1] * 60;
+    else if ((r = /^(\d+(?:\.\d+)?)\s*(min|mn|minutes?|m)?$/.exec(t))) m = +r[1];
+    else return null;
+  }
+  m = Math.round(m);
+  return Number.isFinite(m) && m >= 0 && m <= 600 ? m : null;
+}
+
 const serialText = (v) => { const x = cell(v); return typeof x === 'number' ? (Number.isInteger(x) ? String(x) : String(x)) : text(x); };
 function postcodeText(v) {
   const x = cell(v);
@@ -124,6 +144,7 @@ export function rowsToStops(rows, headerRow, map) {
       city: text(at(row, 'city')).slice(0, 100),
       date: parseDate(at(row, 'date')),
       time: excelTime(at(row, 'time')),
+      duration: parseDuration(at(row, 'duration')),
       gi: serialText(at(row, 'gi')).slice(0, 40),
       serial: serialText(at(row, 'serial')).slice(0, 40),
       type: text(at(row, 'type')).slice(0, 60),
@@ -428,20 +449,107 @@ export function splitGeometry(geom, ends) {
   return parts;
 }
 
-// heures d'arrivée estimées : départ à `startTime` (HH:MM), `onsite` minutes sur place par arrêt,
-// legs[i] = durée (s) du trajet vers l'arrêt i (null si inconnue : calcul arrêté)
-export function arrivalTimes(legs, startTime, onsite) {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(startTime || '');
-  if (!m) return legs.map(() => null);
-  let t = +m[1] * 60 + +m[2];
+// « HH:MM » -> minutes depuis minuit (null si invalide)
+export const hhmm = (v) => { const m = /^(\d{1,2}):(\d{2})$/.exec(v || ''); return m ? +m[1] * 60 + +m[2] : null; };
+
+// Durée prévue sur place pour un arrêt : la sienne (colonne « Durée » ou saisie), sinon celle de son
+// type d'intervention, sinon la durée par défaut de la tournée.
+export const typeKey = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim().slice(0, 60);
+export function onsiteOf(s, plan = {}) {
+  if (Number.isInteger(s?.duration)) return s.duration;
+  const byType = plan.onsiteByType || {};
+  const k = typeKey(s?.type);
+  if (k && Number.isInteger(byType[k])) return byType[k];
+  return Number.isInteger(plan.onsite) ? plan.onsite : 45;
+}
+
+// Horaires d'une journée : départ à `startTime` (HH:MM) ; legs[i] = durée (s) du trajet vers
+// l'arrêt i (null si inconnue : calcul arrêté) ; onsite[i] = minutes sur place ; rdv[i] = heure de
+// rendez-vous en minutes (ou null). En avance sur un rendez-vous, on attend l'heure prévue.
+// Renvoie pour chaque arrêt { arrive, start, end, wait, late } (minutes ; null si inconnu).
+export function schedule(legs, startTime, onsite, rdv = []) {
+  const t0 = hhmm(startTime);
+  const svc = (i) => (Array.isArray(onsite) ? onsite[i] ?? 0 : onsite ?? 0);
   const out = [];
+  let t = t0, ok = t0 != null;
   for (let i = 0; i < legs.length; i++) {
-    if (legs[i] == null) { while (out.length < legs.length) out.push(null); break; }
-    if (i > 0) t += onsite;
-    t += legs[i] / 60;
-    out.push(Math.round(t));
+    if (!ok || legs[i] == null) { ok = false; out.push({ arrive: null, start: null, end: null, wait: 0, late: 0 }); continue; }
+    const arrive = t + legs[i] / 60;
+    const r = rdv[i] ?? null;
+    const start = r != null && arrive < r ? r : arrive;
+    const end = start + svc(i);
+    out.push({ arrive: Math.round(arrive), start: Math.round(start), end: Math.round(end), wait: Math.round(start - arrive), late: r != null && arrive > r ? Math.round(arrive - r) : 0 });
+    t = end;
   }
   return out;
+}
+
+// heures d'arrivée estimées (sans rendez-vous) : `onsite` minutes sur place par arrêt (nombre ou tableau)
+export function arrivalTimes(legs, startTime, onsite) {
+  return schedule(legs, startTime, onsite).map((x) => x.arrive);
+}
+
+// ---------- ordre de passage avec heures de rendez-vous ----------
+// Même matrice de coût C que solveOrder, plus T (durées en s), l'heure de départ (min), le temps sur
+// place (min) et l'heure de RDV (min ou null) de chaque nœud. On cherche d'abord à ne pas arriver en
+// retard aux rendez-vous (retard total le plus faible, 5 min de marge), puis le coût le plus faible.
+// Jusqu'à 9 arrêts : tous les ordres sont essayés ; au-delà : améliorations locales.
+// Renvoie { seq, late: [{ node, min }] } (late : rendez-vous qu'il reste impossible de tenir).
+export function solveTimed(C, T, n, { fixedStart = false, roundTrip = false, startMin = 480, service = [], rdv = [], timeBudget = 1500, init = null } = {}) {
+  const lo = fixedStart ? 1 : 0, ret = fixedStart && roundTrip;
+  const lateOf = (seq) => {
+    let t = startMin, late = 0;
+    const list = [];
+    for (let i = 0; i < seq.length; i++) {
+      const k = seq[i];
+      if (fixedStart && i === 0) continue;
+      if (i > 0) t += T[seq[i - 1] * n + k] / 60;
+      const r = rdv[k];
+      if (r != null) { if (t > r + 5) { late += t - r; list.push({ node: k, min: Math.round(t - r) }); } else if (t < r) t = r; }
+      t += service[k] || 0;
+    }
+    return { late, list };
+  };
+  const score = (seq) => { const l = lateOf(seq); return { late: Math.round(l.late), cost: seqCost(C, n, seq, { roundTrip: ret }), list: l.list }; };
+  const better = (a, b) => a.late < b.late || (a.late === b.late && a.cost < b.cost - 1e-9);
+  const m = n - lo;
+  const base = [...Array(n).keys()];
+  // points de départ : ordre déjà calculé sans rendez-vous, ordre des rendez-vous
+  const starts = [];
+  if (init && init.length === n) starts.push(init);
+  const byRdv = base.slice(lo).sort((a, b) => (rdv[a] ?? 1e9) - (rdv[b] ?? 1e9));
+  starts.push([...base.slice(0, lo), ...byRdv]);
+  let best = null;
+  for (const s of starts) { const v = score(s); if (!best || better(v, best.v)) best = { seq: s, v }; }
+  if (m <= 9) {
+    // essai de tous les ordres (permutations de Heap)
+    const a = base.slice(lo), c = new Array(m).fill(0);
+    const test = () => { const seq = [...base.slice(0, lo), ...a]; const v = score(seq); if (better(v, best.v)) best = { seq, v }; };
+    test();
+    for (let i = 0; i < m;) {
+      if (c[i] < i) { if (i % 2 === 0) [a[0], a[i]] = [a[i], a[0]]; else [a[c[i]], a[i]] = [a[i], a[c[i]]]; test(); c[i]++; i = 0; } else { c[i] = 0; i++; }
+    }
+  } else {
+    const t0 = Date.now();
+    for (let pass = 0, improved = true; improved && pass < 60 && Date.now() - t0 < timeBudget; pass++) {
+      improved = false;
+      // déplacement d'un arrêt, puis échange de deux arrêts
+      for (let i = lo; i < n && Date.now() - t0 < timeBudget; i++) {
+        for (let j = lo; j < n; j++) {
+          if (i === j) continue;
+          const seq = best.seq.slice(); const [x] = seq.splice(i, 1); seq.splice(j, 0, x);
+          const v = score(seq); if (better(v, best.v)) { best = { seq, v }; improved = true; }
+        }
+      }
+      for (let i = lo; i < n - 1 && Date.now() - t0 < timeBudget; i++) {
+        for (let j = i + 1; j < n; j++) {
+          const seq = best.seq.slice(); [seq[i], seq[j]] = [seq[j], seq[i]];
+          const v = score(seq); if (better(v, best.v)) { best = { seq, v }; improved = true; }
+        }
+      }
+    }
+  }
+  return { seq: best.seq, late: best.v.list };
 }
 export const fmtMinutes = (min) => (min == null ? '' : `${Math.floor(min / 60) % 24} h ${String(Math.round(min % 60)).padStart(2, '0')}`);
 export function fmtDuration(sec) {
@@ -469,10 +577,12 @@ export function sanitizeTour(data) {
     id: /^[\w-]{1,20}$/.test(s?.id) ? s.id : 's' + (i + 1),
     site: str(s?.site, 160), address: str(s?.address, 200), postcode: str(s?.postcode, 10), city: str(s?.city, 100),
     date: /^\d{4}-\d{2}-\d{2}$/.test(s?.date) ? s.date : null, ...(s?.dateText ? { dateText: str(s.dateText, 40) } : {}),
-    time: /^\d{2}:\d{2}$/.test(s?.time) ? s.time : '',
+    time: /^([01]\d|2[0-3]):[0-5]\d$/.test(s?.time) ? s.time : '',
+    duration: Number.isInteger(s?.duration) && s.duration >= 0 && s.duration <= 600 ? s.duration : null,
     gi: str(s?.gi, 40), serial: str(s?.serial, 40), type: str(s?.type, 60), client: str(s?.client, 100), contact: str(s?.contact, 120), note: str(s?.note, 300),
     ...pos(s), geo: ['pending', 'file', 'ok', 'approx', 'manual', 'none'].includes(s?.geo) ? s.geo : 'pending', geoLabel: str(s?.geoLabel, 200),
     done: !!s?.done, day: Number.isInteger(s?.day) && s.day > 0 && s.day < 1000 ? s.day : null,
+    ...(s?.report && Number.isInteger(s.report.id) && s.report.id > 0 ? { report: { id: s.report.id, status: ['brouillon', 'valide', 'annule'].includes(s.report.status) ? s.report.status : 'brouillon', doc: str(s.report.doc, 60) } } : {}),
   }));
   const start = d.start && validLatLon(+d.start.lat, +d.start.lon) ? { label: str(d.start.label, 200), lat: +d.start.lat, lon: +d.start.lon } : null;
   const pl = d.plan || {};
@@ -480,6 +590,8 @@ export function sanitizeTour(data) {
     objective: ['time', 'distance', 'balanced'].includes(pl.objective) ? pl.objective : 'balanced',
     startTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(pl.startTime) ? pl.startTime : '08:00',
     onsite: Number.isInteger(pl.onsite) && pl.onsite >= 0 && pl.onsite <= 600 ? pl.onsite : 45,
+    onsiteByType: Object.fromEntries(Object.entries(pl.onsiteByType && typeof pl.onsiteByType === 'object' ? pl.onsiteByType : {})
+      .map(([k, v]) => [typeKey(k), v]).filter(([k, v]) => k && Number.isInteger(v) && v >= 0 && v <= 600).slice(0, 40)),
   };
   return { stops, start, roundTrip: !!d.roundTrip, plan, source: { file: str(d.source?.file, 160), sheet: str(d.source?.sheet, 80) } };
 }

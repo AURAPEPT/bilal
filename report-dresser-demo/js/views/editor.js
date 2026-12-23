@@ -7,6 +7,7 @@ import { queueDraft, outboxItem, dropDraft, syncedId, lookup } from '../offline.
 import { attachPicker, listPicker, matches } from '../picker.js';
 import { mountAttachments } from '../attachments.js';
 import { scanPlate } from '../scan.js';
+import { mountPad } from '../sigpad.js';
 import { nearSerial } from '../../shared/plate.js';
 import { SECTIONS, FIELD, PRESSURE_READINGS, TEMP_READINGS, TYPES_VERIF, CHECK_LABELS, CHECK_MESSAGES, ANOMALIES_022 } from '../../shared/schema.js';
 import { compute, isErr, errCode } from '../../shared/calc.js';
@@ -18,10 +19,17 @@ const WIZ = [
   { title: 'Appareil', secs: ['dcvg', 'enreg', 'capteurs', 'compteur', 'docs'] },
   { title: 'Mesures', secs: ['site', 'pdf', 'mesures', 'simulation', 'result'] },
   { title: 'Essais & index', secs: ['fonctionnel', 'resultats', 'index', 'annexes', 'result'] },
-  { title: 'Validation', secs: ['verdict', 'divers', 'photos'], final: true },
+  { title: 'Validation', secs: ['verdict', 'divers', 'photos', 'signclient'], final: true },
 ];
 const WIZ_MQ = '(max-width: 900px)';
 const WARN = new Set(['ANOMALIE', 'AJOURNEMENT', 'ALERTE', 'Nom non trouvé']);
+const sameText = (a, b) => !!a && !!b && String(a).trim().toUpperCase() === String(b).trim().toUpperCase();
+// type d'intervention d'une tournée -> type de vérification du rapport (seulement s'il est sans ambiguïté)
+function typeFromTour(t) {
+  const n = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const code = /\b(vpe|pe|periodique)\b/.test(n) ? 'PE' : /\b(mes|mise en service)\b/.test(n) ? 'MES' : /\b(par|reparation)\b/.test(n) ? 'PAR' : null;
+  return code ? TYPES_VERIF.find((x) => x.code === code)?.label || null : null;
+}
 
 export default async function editor(main, params, query) {
   const id = params[0] ? +params[0] : null;
@@ -72,7 +80,27 @@ export default async function editor(main, params, query) {
         toast(`Données reprises depuis ${p.from.doc_number || 'le rapport #' + p.from.id}`, 'success');
       } catch (e) { toast(e.message, 'error'); }
     }
+    // intervention d'une tournée : n° GI, n° de série, client, adresse et type repris de la tournée
+    const tourId = query.get('tour'), stopId = query.get('stop');
+    if (tourId && stopId) {
+      try {
+        const t = await get(`/tours/${encodeURIComponent(tourId)}`);
+        const st = t.data.stops.find((x) => x.id === stopId);
+        if (!st) throw new Error('Intervention introuvable dans la tournée.');
+        extra.tour = { id: t.id, stop: st.id, gi: st.gi || '', name: t.name, site: st.site || '' };
+        if (st.gi) inputs.C9 = st.gi; // « Identification point de comptage » : N° GI, n° de contrat…
+        if (st.serial) inputs.C32 = st.serial;
+        const cl = clientList.find((c) => sameText(c.name, st.client));
+        if (cl) { inputs.C3 = cl.name; if (!inputs.C4 && cl.address) inputs.C4 = cl.address; if (!inputs.C5 && cl.departement) inputs.C5 = cl.departement; }
+        else if (!clientList.length && st.client) inputs.C3 = st.client;
+        const addr = [st.address, [st.postcode, st.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+        if (!inputs.C6 && addr) inputs.C6 = addr;
+        const ty = typeFromTour(st.type);
+        if (ty) inputs.B11 = ty;
+      } catch (e) { toast(`Rapport non rattaché à la tournée : ${e.message}`, 'error', 6000); }
+    }
   }
+  const tourLink = extra.tour && extra.tour.id ? extra.tour : null;
   const lists = { ...cfg.lists, typesVerif: TYPES_VERIF.map((t) => t.label) };
   let techs = [];
   if (can('responsable')) {
@@ -111,9 +139,13 @@ export default async function editor(main, params, query) {
       ${SECTIONS.map((s, i) => `<a href="#sec-${s.id}" class="step" data-sec="${s.id}"><span class="step-n">${i + 1}</span><span class="step-t">${esc(s.title)}</span><span class="step-flag"></span></a>`).join('')}
       <a href="#sec-annexes" class="step" data-sec="annexes"><span class="step-n">${SECTIONS.length + 1}</span><span class="step-t">Documents annexes</span><span class="step-flag"></span></a>
       <a href="#sec-photos" class="step" data-sec="photos"><span class="step-n">${SECTIONS.length + 2}</span><span class="step-t">Photos & pièces jointes</span><span class="step-flag"></span></a>
+      <a href="#sec-signclient" class="step" data-sec="signclient"><span class="step-n">${SECTIONS.length + 3}</span><span class="step-t">Signature du client</span><span class="step-flag"></span></a>
     </nav>
     <form class="sheet" id="sheet" novalidate autocomplete="off">
       <div class="wiz-verdict wiz-only" id="wiz-verdict" data-sec="verdict" aria-live="polite"></div>
+      ${tourLink ? `<section class="card tour-link" data-sec="known"><span class="wk-ico">${icon('route')}</span>
+        <div><b>Intervention${tourLink.gi ? ` <span class="tag tag-gi">${esc(tourLink.gi)}</span>` : ''}${tourLink.site ? ` · ${esc(tourLink.site)}` : ''}</b><small>Tournée « ${esc(tourLink.name || '')} » — à la validation du rapport, l'intervention est cochée « faite » dans la tournée.</small></div>
+        <a class="btn small" href="/tournees/${tourLink.id}">${icon('map')}Voir la tournée</a></section>` : ''}
       ${!id ? `<section class="card wiz-only wiz-known" data-sec="known"><span class="wk-ico">${icon('history')}</span>
         <div><b>Appareil déjà vérifié ?</b><small>Retrouvez-le par son n° de série : client, site et identification sont repris de son dernier rapport.</small></div>
         <button type="button" class="btn" id="wiz-known">${icon('search')}Rechercher un appareil</button></section>` : ''}
@@ -122,6 +154,11 @@ export default async function editor(main, params, query) {
       ${SECTIONS.map(renderSection).join('')}
       ${renderAnnexes()}
       <section class="card sec" id="sec-photos" data-sec="photos"><div id="attach-zone"></div></section>
+      <section class="card sec" id="sec-signclient" data-sec="signclient">
+        <h2><span class="sec-ico">${icon('pen')}</span><span class="sec-n">${SECTIONS.length + 3}.</span> Signature du client</h2>
+        <p class="muted small">Facultatif : faites signer le client sur l'écran en fin d'intervention. La signature apparaît sur la fiche mouvement GRDF (case « Signature du client ») et sur la page du rapport.</p>
+        <div id="client-sign"></div>
+      </section>
       <div class="wiz-result wiz-only" id="wiz-result" data-sec="result"></div>
     </form>
     <aside class="live" id="live" aria-live="polite"></aside>
@@ -483,6 +520,8 @@ export default async function editor(main, params, query) {
       title: 'Valider le rapport',
       body: `<p>Le rapport <b class="mono">${esc(typeof S.C2 === 'string' ? S.C2 : '')}</b> sera figé (il ne pourra plus être modifié, seulement remplacé par une nouvelle version).</p>
         <div class="recap ${S.C113 === 'RECONNU CONFORME' ? 'ok' : 'ko'}">${sanctionBadge(S.C113)} <span>Erreur ${esc(show(S.C111, { fmt: 'pct2' }))} · Incertitude ± ${esc(show(S.C112, { fmt: 'pct2' }))}</span></div>
+        <p class="small ${extra.clientSign?.img ? 'txt-ok' : 'muted'}">${icon(extra.clientSign?.img ? 'check' : 'pen')} Signature du client : ${extra.clientSign?.img ? `présente${extra.clientSign.name ? ` (${esc(extra.clientSign.name)})` : ''}` : 'absente (facultative, à faire avant la validation)'}</p>
+        ${tourLink ? `<p class="small muted">${icon('route')} L'intervention${tourLink.gi ? ` ${esc(tourLink.gi)}` : ''} sera cochée « faite » dans la tournée « ${esc(tourLink.name || '')} ».</p>` : ''}
         <label class="check"><input type="checkbox" id="sign-it" checked ${tech.hasSignature ? '' : 'disabled'}><span>Apposer la signature du responsable de la vérification ${tech.hasSignature ? '' : '<small class="muted">(aucune signature enregistrée — <a href="/profil">ajouter ma signature</a>)</small>'}</span></label>
         ${mailOk ? '<label class="check"><input type="checkbox" id="mail-it"><span>Envoyer ensuite le rapport (PDF) par mail au client</span></label>' : ''}`,
       actions: [{ label: 'Annuler', value: false }, {
@@ -576,6 +615,42 @@ export default async function editor(main, params, query) {
     e.preventDefault();
     $(`#sec-${a.dataset.sec}`, main).scrollIntoView({ behavior: 'smooth', block: 'start' });
   }));
+
+  // ---------- signature du client ----------
+  const signZone = $('#client-sign', form);
+  function renderClientSign() {
+    const cs = extra.clientSign;
+    if (cs?.img) {
+      signZone.innerHTML = `<div class="csign-done"><div class="sig-box"><img src="${esc(cs.img)}" alt="Signature du client"></div>
+        <div><b>${esc(cs.name || 'Client')}</b><small class="muted">Signé le ${esc(cs.at ? new Date(cs.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '')}</small>
+        <span class="row tight"><button type="button" class="btn small" data-sign-redo>${icon('pen')}Refaire</button><button type="button" class="btn small ghost danger" data-sign-del>${icon('trash')}Supprimer</button></span></div></div>`;
+      return;
+    }
+    signZone.innerHTML = `<canvas class="csign-pad" width="600" height="220" aria-label="Zone de signature du client"></canvas>
+      <div class="csign-row"><label class="field w-md"><span class="lbl">Nom du signataire</span><input data-sign-name maxlength="80" autocomplete="off" placeholder="Nom et prénom"></label>
+        <span class="row tight"><button type="button" class="btn small" data-sign-clear>Effacer</button><button type="button" class="btn small primary" data-sign-ok>${icon('check')}Enregistrer la signature</button></span></div>`;
+    pad = mountPad($('.csign-pad', signZone));
+  }
+  let pad = null;
+  signZone.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-sign-clear]')) { pad?.clear(); return; }
+    if (e.target.closest('[data-sign-redo]') || e.target.closest('[data-sign-del]')) {
+      if (e.target.closest('[data-sign-del]') && !(await modal({ title: 'Supprimer la signature du client', body: '<p>La signature sera retirée du rapport.</p>', actions: [{ label: 'Annuler', value: false }, { label: 'Supprimer', kind: 'danger', value: true }] }))) return;
+      delete extra.clientSign; dirty = true; renderClientSign();
+      if (e.target.closest('[data-sign-del]')) save({ silent: true });
+      return;
+    }
+    if (e.target.closest('[data-sign-ok]')) {
+      if (!pad || pad.isEmpty()) { toast('Faites signer le client dans le cadre.', 'error'); return; }
+      const img = pad.toDataURL();
+      if (!img) { toast('Signature trop détaillée : effacez et recommencez plus simplement.', 'error'); return; }
+      extra.clientSign = { img, name: $('[data-sign-name]', signZone).value.trim().slice(0, 80), at: new Date().toISOString() };
+      dirty = true;
+      renderClientSign();
+      if (await save({ silent: true })) toast('Signature du client enregistrée', 'success');
+    }
+  });
+  renderClientSign();
 
   // ---------- listes déroulantes : client, appareils, listes du classeur ----------
   for (const el of $$('[data-list]', form)) listPicker(el, listValues(el.dataset.list));

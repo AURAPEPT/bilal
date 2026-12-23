@@ -929,3 +929,31 @@ tr.inactive td { opacity: .55; }
 @media (max-width: 560px) { .tour-page #print { height: 42px; } }
 /* bouton Imprimer de la tournée : libellé visible aussi sur téléphone */
 .tour-page .page-head .actions .btn#print span { display: inline; }
+
+/* ---- tournée : rapport rattaché, durées par type ---- */
+.tag-rep { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; font-weight: 600; }
+.tag-rep svg { width: 13px; height: 13px; }
+.tag-rep.ok { background: #e7f6ec; border-color: #b9e2c6; color: #1d6b3a; }
+.tag-rep.draft { background: #fff6e0; border-color: #f1dca4; color: #7a5a06; }
+.tag-rep.ko { background: #fdeaea; border-color: #f3c2c2; color: #9b2c2c; text-decoration: line-through; }
+.tour-durs { margin: 6px 0 4px; }
+.tour-durs > summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 4px 0; }
+.tour-durs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px 12px; margin-top: 6px; }
+.tour-durs-grid input { width: 80px; }
+.tps-table td.tps-x > small { display: block; font-size: 8.5px; color: #475569; margin-top: 2px; word-break: break-all; }
+.tps-table td.tps-h > em + em { margin-top: 0; }
+/* ---- rapport : intervention de tournée, signature du client ---- */
+.tour-link { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-left: 4px solid var(--dresser); }
+.tour-link > div { flex: 1 1 220px; display: flex; flex-direction: column; gap: 2px; }
+.tour-link small { color: var(--ink-3); }
+.csign-pad { display: block; width: 100%; max-width: 600px; aspect-ratio: 600 / 220; border: 1.5px dashed var(--line-2); border-radius: 10px; touch-action: none; cursor: crosshair; background: #fff; }
+.csign-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; margin-top: 10px; }
+.csign-done { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.csign-done > div:last-child { display: flex; flex-direction: column; gap: 6px; }
+.csign-mini img { height: 28px; vertical-align: middle; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
+.d-sign-name { display: block; font-size: 8pt; margin-top: 1mm; }
+/* ---- rappel de sauvegarde (version sans serveur) ---- */
+.backup-nag { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 14px; background: #fff4e5; border-bottom: 1px solid #f3d19c; color: #6b4704; font-size: 14px; }
+.backup-nag svg { width: 18px; height: 18px; flex: none; }
+.backup-nag .grow { flex: 1 1 200px; }
+@media print { .backup-nag { display: none !important; } }
