@@ -921,3 +921,5 @@ tr.inactive td { opacity: .55; }
   .tps-table tr, .tps-sum, .tps-head, .tps-obs { break-inside: avoid; }
 }
 @media (max-width: 560px) { .tour-page #print { height: 42px; } }
+/* bouton Imprimer de la tournée : libellé visible aussi sur téléphone */
+.tour-page .page-head .actions .btn#print span { display: inline; }
