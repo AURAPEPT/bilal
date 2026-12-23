@@ -1,5 +1,5 @@
 // Tournée <-> rapport : rapport commencé depuis une intervention, validation, suppression,
-// annulation ; signature du client. Nécessite le classeur modèle (REPORT_DRESSER_TEMPLATE=… npm test).
+// annulation ; signature du client, client absent. Nécessite le classeur modèle (REPORT_DRESSER_TEMPLATE=… npm test).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -104,6 +104,18 @@ test('tournée et rapport : rattachement, validation, signature du client', { sk
   assert.equal((await stop('s2')).report.id, c2.data.id);
   assert.equal((await t1('DELETE', `/reports/${c2.data.id}`)).status, 200);
   assert.equal((await stop('s2')).report, undefined);
+
+  // client absent pendant l'intervention : mention gardée, signature retirée, valeur contrôlée
+  const c4 = await t1('POST', '/reports', { inputs: { ...INPUTS, C32: '1234500780' }, extra: { clientAbsent: true, clientSign: { img: PNG, name: 'X' } } });
+  let r4 = (await t1('GET', `/reports/${c4.data.id}`)).data;
+  assert.deepEqual([r4.extra.clientAbsent, r4.extra.clientSign], [true, undefined]);
+  assert.equal((await t1('PUT', `/reports/${c4.data.id}`, { inputs: INPUTS, extra: { clientAbsent: 'oui', clientSign: { img: PNG, name: 'Jean Dupont' } } })).status, 200);
+  r4 = (await t1('GET', `/reports/${c4.data.id}`)).data;
+  assert.deepEqual([r4.extra.clientAbsent, r4.extra.clientSign?.name], [undefined, 'Jean Dupont'], 'seul « true » vaut client absent');
+  assert.equal((await t1('PUT', `/reports/${c4.data.id}`, { inputs: { ...INPUTS, C32: '1234500780' }, extra: { clientAbsent: true } })).status, 200);
+  assert.equal((await t1('POST', `/reports/${c4.data.id}/validate`, {})).status, 200);
+  const nv4 = await t1('POST', `/reports/${c4.data.id}/new-version`);
+  assert.equal((await t1('GET', `/reports/${nv4.data.id}`)).data.extra.clientAbsent, true, 'nouvelle version : le client était absent');
 
   // tournée d'un autre technicien : pas de rattachement
   const c3 = await t2('POST', '/reports', { inputs: { ...INPUTS, C32: '1234500779' }, extra: { tour: { id: tid, stop: 's2' } } });

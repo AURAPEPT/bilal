@@ -145,6 +145,7 @@ function signatureBox(r, ctx) {
 
 // signature du client recueillie sur l'écran en fin d'intervention (facultative)
 function clientSignBox(r) {
+  if (r.extra?.clientAbsent) return '<div class="d-sign d-sign-absent">Client absent lors de l\'intervention</div>';
   const cs = r.extra?.clientSign;
   return `<div class="d-sign">${cs?.img ? `<img src="${esc(cs.img)}" alt="Signature du client">` : ''}</div>${cs?.img && cs.name ? `<small class="d-sign-name">${esc(cs.name)}</small>` : ''}`;
 }

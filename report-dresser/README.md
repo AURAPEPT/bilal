@@ -9,7 +9,7 @@ légère (parc d'appareils, échéances).
 
 | Domaine | Ce que fait l'application |
 |---|---|
-| Saisie | Formulaire en 16 sections calqué sur la feuille « Saisie » : listes déroulantes avec recherche (listes du classeur, **clients et appareils déjà connus**, client choisi dans une liste fermée — **GRDF** par défaut, modifiable par un administrateur dans « Clients & sites » : choisir un DCVG reprend son identification, son client et son site), dates, relevés de pression et de température (11 + 11), index avant/après, documents annexes, **signature du client** sur l'écran (facultative, reprise sur la fiche mouvement GRDF). Calcul **en direct** : n° de document, erreur, tolérance, incertitude, sanction, contrôles (OK / REFUS / ANOMALIE…). Enregistrement automatique du brouillon. |
+| Saisie | Formulaire en 16 sections calqué sur la feuille « Saisie » : listes déroulantes avec recherche (listes du classeur, **clients et appareils déjà connus**, client choisi dans une liste fermée — **GRDF** par défaut, modifiable par un administrateur dans « Clients & sites » : choisir un DCVG reprend son identification, son client et son site), dates, relevés de pression et de température (11 + 11), index avant/après, documents annexes, **signature du client** sur l'écran (facultative, reprise sur la fiche mouvement GRDF ; case « Client absent pendant l'intervention » s'il n'était pas là, la fiche porte alors cette mention). Calcul **en direct** : n° de document, erreur, tolérance, incertitude, sanction, contrôles (OK / REFUS / ANOMALIE…). Enregistrement automatique du brouillon. |
 | Calculs | Moteur unique (`shared/calc.js`) utilisé par le navigateur et le serveur, qui reproduit les formules des feuilles « Saisie » et « Incert » (sémantique Excel : cellules vides, erreurs `#N/A`/`#VALUE!`, RECHERCHEV approchée, EDATE, PENTE/ORDONNEE…). |
 | Documents | Rapport FOR SCE 019, Constat FOR SCE 020, fiche mouvement GRDF, courrier d'anomalies FOR SCE 022, fiche d'ajournement FOR SCE 119, fiche d'intervention GRT, note de calcul d'incertitude. Impression / PDF au format A4, ajusté à une page. |
 | Export Excel | Pour chaque rapport, le classeur d'origine est régénéré : mêmes feuilles, formules, mises en page, images et macros ; les saisies sont écrites dans « Saisie », la ligne du rapport dans « Données » et Excel recalcule tout à l'ouverture. Export de la base complète (tous les rapports validés) pour les responsables. |
@@ -220,7 +220,7 @@ REPORT_DRESSER_TEMPLATE=/chemin/vers/Logiciel_VP_VPe_Dcvg_Version_16_SM.xlsm npm
   aller-retour), compromis temps / km, découpage en journées, requêtes d'itinéraire enchaînées,
   heures d'arrivée, durées par type et par poste, ordre avec heures de rendez-vous, API et droits.
 - `test/link.test.js` : rapport commencé depuis une tournée (rattachement, validation → intervention
-  faite, nouvelle version, annulation, suppression, droits) et contrôle de la signature du client.
+  faite, nouvelle version, annulation, suppression, droits) et contrôle de la signature du client et de la mention « client absent ».
 
 Sans le classeur, seules les étapes qui n'en ont pas besoin sont exécutées.
 

@@ -957,3 +957,6 @@ tr.inactive td { opacity: .55; }
 .backup-nag svg { width: 18px; height: 18px; flex: none; }
 .backup-nag .grow { flex: 1 1 200px; }
 @media print { .backup-nag { display: none !important; } }
+.csign-absent { margin-bottom: 10px; }
+.csign-note { display: flex; gap: 8px; align-items: center; color: var(--ink-3); font-size: 13px; margin: 0; }
+.d-sign-absent { font-style: italic; font-size: 8.5pt; color: #3b4658; text-align: center; padding: 0 2mm; }

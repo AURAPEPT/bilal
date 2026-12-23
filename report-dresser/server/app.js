@@ -309,6 +309,9 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
       if (ok) e.clientSign = { img: sig.img, name: String(sig.name || '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 80), at: String(sig.at || '').slice(0, 30) };
       else delete e.clientSign;
     }
+    // « client absent pendant l'intervention » : pas de signature du client
+    if (e.clientAbsent === true) delete e.clientSign;
+    else delete e.clientAbsent;
     if (e.tour !== undefined) {
       const l = tourLinkOf(e);
       if (!l) delete e.tour;

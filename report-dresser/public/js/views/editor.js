@@ -156,7 +156,7 @@ export default async function editor(main, params, query) {
       <section class="card sec" id="sec-photos" data-sec="photos"><div id="attach-zone"></div></section>
       <section class="card sec" id="sec-signclient" data-sec="signclient">
         <h2><span class="sec-ico">${icon('pen')}</span><span class="sec-n">${SECTIONS.length + 3}.</span> Signature du client</h2>
-        <p class="muted small">Facultatif : faites signer le client sur l'écran en fin d'intervention. La signature apparaît sur la fiche mouvement GRDF (case « Signature du client ») et sur la page du rapport.</p>
+        <p class="muted small">Facultatif : faites signer le client sur l'écran en fin d'intervention, ou cochez « Client absent » s'il n'était pas là. La signature (ou la mention « Client absent ») apparaît sur la fiche mouvement GRDF (case « Signature du client ») et sur la page du rapport.</p>
         <div id="client-sign"></div>
       </section>
       <div class="wiz-result wiz-only" id="wiz-result" data-sec="result"></div>
@@ -520,7 +520,7 @@ export default async function editor(main, params, query) {
       title: 'Valider le rapport',
       body: `<p>Le rapport <b class="mono">${esc(typeof S.C2 === 'string' ? S.C2 : '')}</b> sera figé (il ne pourra plus être modifié, seulement remplacé par une nouvelle version).</p>
         <div class="recap ${S.C113 === 'RECONNU CONFORME' ? 'ok' : 'ko'}">${sanctionBadge(S.C113)} <span>Erreur ${esc(show(S.C111, { fmt: 'pct2' }))} · Incertitude ± ${esc(show(S.C112, { fmt: 'pct2' }))}</span></div>
-        <p class="small ${extra.clientSign?.img ? 'txt-ok' : 'muted'}">${icon(extra.clientSign?.img ? 'check' : 'pen')} Signature du client : ${extra.clientSign?.img ? `présente${extra.clientSign.name ? ` (${esc(extra.clientSign.name)})` : ''}` : 'absente (facultative, à faire avant la validation)'}</p>
+        <p class="small ${extra.clientSign?.img || extra.clientAbsent ? 'txt-ok' : 'muted'}">${icon(extra.clientSign?.img || extra.clientAbsent ? 'check' : 'pen')} Signature du client : ${extra.clientAbsent ? 'client absent pendant l\'intervention (pas de signature)' : extra.clientSign?.img ? `présente${extra.clientSign.name ? ` (${esc(extra.clientSign.name)})` : ''}` : 'non faite (facultative : à faire avant la validation, ou cocher « Client absent »)'}</p>
         ${tourLink ? `<p class="small muted">${icon('route')} L'intervention${tourLink.gi ? ` ${esc(tourLink.gi)}` : ''} sera cochée « faite » dans la tournée « ${esc(tourLink.name || '')} ».</p>` : ''}
         <label class="check"><input type="checkbox" id="sign-it" checked ${tech.hasSignature ? '' : 'disabled'}><span>Apposer la signature du responsable de la vérification ${tech.hasSignature ? '' : '<small class="muted">(aucune signature enregistrée — <a href="/profil">ajouter ma signature</a>)</small>'}</span></label>
         ${mailOk ? '<label class="check"><input type="checkbox" id="mail-it"><span>Envoyer ensuite le rapport (PDF) par mail au client</span></label>' : ''}`,
@@ -620,18 +620,36 @@ export default async function editor(main, params, query) {
   const signZone = $('#client-sign', form);
   function renderClientSign() {
     const cs = extra.clientSign;
+    const absent = `<label class="check csign-absent"><input type="checkbox" data-sign-absent ${extra.clientAbsent ? 'checked' : ''}><span>Client absent pendant l'intervention <small class="muted">(pas de signature)</small></span></label>`;
+    pad = null;
+    if (extra.clientAbsent) {
+      signZone.innerHTML = `${absent}<p class="csign-note">${icon('info')} Le rapport indiquera « Client absent lors de l'intervention » à la place de la signature.</p>`;
+      return;
+    }
     if (cs?.img) {
-      signZone.innerHTML = `<div class="csign-done"><div class="sig-box"><img src="${esc(cs.img)}" alt="Signature du client"></div>
+      signZone.innerHTML = `${absent}<div class="csign-done"><div class="sig-box"><img src="${esc(cs.img)}" alt="Signature du client"></div>
         <div><b>${esc(cs.name || 'Client')}</b><small class="muted">Signé le ${esc(cs.at ? new Date(cs.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '')}</small>
         <span class="row tight"><button type="button" class="btn small" data-sign-redo>${icon('pen')}Refaire</button><button type="button" class="btn small ghost danger" data-sign-del>${icon('trash')}Supprimer</button></span></div></div>`;
       return;
     }
-    signZone.innerHTML = `<canvas class="csign-pad" width="600" height="220" aria-label="Zone de signature du client"></canvas>
+    signZone.innerHTML = `${absent}<canvas class="csign-pad" width="600" height="220" aria-label="Zone de signature du client"></canvas>
       <div class="csign-row"><label class="field w-md"><span class="lbl">Nom du signataire</span><input data-sign-name maxlength="80" autocomplete="off" placeholder="Nom et prénom"></label>
         <span class="row tight"><button type="button" class="btn small" data-sign-clear>Effacer</button><button type="button" class="btn small primary" data-sign-ok>${icon('check')}Enregistrer la signature</button></span></div>`;
     pad = mountPad($('.csign-pad', signZone));
   }
   let pad = null;
+  signZone.addEventListener('change', async (e) => {
+    const box = e.target.closest('[data-sign-absent]');
+    if (!box) return;
+    if (box.checked) {
+      if (extra.clientSign?.img && !(await modal({ title: 'Client absent', body: '<p>La signature du client déjà faite sera retirée du rapport.</p>', actions: [{ label: 'Annuler', value: false }, { label: 'Retirer la signature', kind: 'danger', value: true }] }))) { box.checked = false; return; }
+      extra.clientAbsent = true;
+      delete extra.clientSign;
+    } else delete extra.clientAbsent;
+    dirty = true;
+    renderClientSign();
+    save({ silent: true });
+  });
   signZone.addEventListener('click', async (e) => {
     if (e.target.closest('[data-sign-clear]')) { pad?.clear(); return; }
     if (e.target.closest('[data-sign-redo]') || e.target.closest('[data-sign-del]')) {
