@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openDb, getSetting, setSetting, audit, tx } from './db.js';
 import { createFeatures } from './features.js';
-import { registerTours } from './tours.js';
+import { registerTours, tourLinkOf, tourVisibleTo, updateTourStop } from './tours.js';
 import {
   hashPassword, verifyPassword, passwordProblem, createSession, destroySession, sessionMiddleware, setSessionCookie,
   clearSessionCookie, requireAuth, requireRole, hasRole, loginThrottle, loginFailed, loginSucceeded, publicUser, NO_PASSWORD,
@@ -268,7 +268,10 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     const refs = existing ? existing.refs : currentRefs();
     if (!refs) return fail(res, 409, "L'application n'est pas encore paramétrée : un administrateur doit importer le classeur modèle.");
     const inputs = sanitizeInputs(req.body?.inputs || {});
-    const extra = typeof req.body?.extra === 'object' && req.body.extra ? req.body.extra : (existing?.extra || {});
+    const extra = cleanExtra(typeof req.body?.extra === 'object' && req.body.extra ? req.body.extra : (existing?.extra || {}), existing);
+    // rapport commencé depuis une tournée : seulement une tournée que l'utilisateur peut voir
+    let link = tourLinkOf(extra);
+    if (link && !existing && !tourVisibleTo(db, req.user, link.id)) { delete extra.tour; link = null; }
     let technicianId = existing ? existing.technician_id : req.user.id;
     if (req.body?.technicianId && hasRole(req.user, 'responsable')) {
       const t = userById(+req.body.technicianId);
@@ -282,6 +285,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
       const sets = Object.keys(fields).map((k) => `${k} = ?`).join(', ');
       db.prepare(`UPDATE reports SET ${sets}, updated_at = datetime('now') WHERE id = ?`).run(...Object.values(fields), existing.id);
       audit(db, req.user.id, 'report.update', existing.id);
+      updateTourStop(db, link, (s) => { if (s.report?.id !== existing.id || s.report.doc === (sum.doc_number || '')) return false; s.report.doc = sum.doc_number || ''; });
       return existing.id;
     }
     const cols = Object.keys(fields);
@@ -289,19 +293,45 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
       .run(...Object.values(fields), JSON.stringify(refs), req.user.id, req.body?.supersedesId ?? null);
     const id = Number(info.lastInsertRowid);
     audit(db, req.user.id, 'report.create', id);
+    updateTourStop(db, link, (s) => {
+      if (s.report && s.report.status !== 'annule' && s.report.id !== req.body?.supersedesId) return false; // un autre rapport est déjà rattaché
+      s.report = { id, status: 'brouillon', doc: sum.doc_number || '' };
+    });
     return id;
+  }
+
+  // données complémentaires du rapport : signature du client contrôlée, taille bornée
+  function cleanExtra(x, existing) {
+    const e = { ...x };
+    const sig = e.clientSign;
+    if (sig !== undefined) {
+      const ok = sig && typeof sig === 'object' && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(String(sig.img || '')) && sig.img.length <= 150000;
+      if (ok) e.clientSign = { img: sig.img, name: String(sig.name || '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 80), at: String(sig.at || '').slice(0, 30) };
+      else delete e.clientSign;
+    }
+    if (e.tour !== undefined) {
+      const l = tourLinkOf(e);
+      if (!l) delete e.tour;
+      else e.tour = { id: l.id, stop: l.stop, gi: String(e.tour.gi || '').slice(0, 40), name: String(e.tour.name || '').slice(0, 120), site: String(e.tour.site || '').slice(0, 160) };
+      // le rattachement d'un rapport existant ne change pas
+      if (existing && JSON.stringify(tourLinkOf(existing.extra)) !== JSON.stringify(tourLinkOf(e))) { if (existing.extra?.tour) e.tour = existing.extra.tour; else delete e.tour; }
+    } else if (existing?.extra?.tour) e.tour = existing.extra.tour;
+    if (JSON.stringify(e).length > 200000) throw Object.assign(new Error('Données du rapport trop volumineuses (signature trop lourde ?).'), { status: 413 });
+    return e;
   }
 
   api.post('/reports', (req, res) => {
     req.body = { ...req.body, supersedesId: null };
-    const id = saveReport(req, res, null);
+    let id;
+    try { id = saveReport(req, res, null); } catch (e) { if (e.status) return fail(res, e.status, e.message); throw e; }
     if (typeof id === 'number') res.json({ id });
   });
   api.put('/reports/:id', (req, res) => {
     const r = parseReport(db.prepare('SELECT * FROM reports WHERE id = ?').get(+req.params.id));
     if (!r || !canView(req.user, r)) return fail(res, 404, 'Rapport introuvable.');
     if (!canEdit(req.user, r)) return fail(res, 403, "Ce rapport n'est plus modifiable (validé) : créez une nouvelle version.");
-    const id = saveReport(req, res, r);
+    let id;
+    try { id = saveReport(req, res, r); } catch (e) { if (e.status) return fail(res, e.status, e.message); throw e; }
     if (typeof id === 'number') res.json({ id });
   });
   api.delete('/reports/:id', (req, res) => {
@@ -310,6 +340,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     if (r.status !== 'brouillon' || !canEdit(req.user, r)) return fail(res, 403, 'Seul un brouillon peut être supprimé.');
     db.prepare('DELETE FROM reports WHERE id = ?').run(r.id);
     audit(db, req.user.id, 'report.delete', r.id, { doc: r.doc_number });
+    updateTourStop(db, tourLinkOf(r.extra), (s) => { if (s.report?.id !== r.id) return false; delete s.report; });
     res.json({ ok: true });
   });
 
@@ -335,6 +366,12 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
       if (r.supersedes_id) db.prepare('UPDATE reports SET superseded_by_id = ? WHERE id = ?').run(r.id, r.supersedes_id);
     });
     audit(db, req.user.id, 'report.validate', r.id, { doc: sum.doc_number, signed: !!signature });
+    // intervention de la tournée : marquée faite, avec le n° du rapport
+    updateTourStop(db, tourLinkOf(r.extra), (s) => {
+      if (s.report && s.report.id !== r.id && s.report.id !== r.supersedes_id && s.report.status !== 'annule') return false;
+      s.report = { id: r.id, status: 'valide', doc: sum.doc_number || '' };
+      s.done = true;
+    });
     res.json({ ok: true, signed: !!signature });
   });
 
@@ -352,7 +389,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     const cols = Object.keys(sum);
     const info = db.prepare(`INSERT INTO reports(${cols.join(', ')}, inputs, computed, refs, extra, technician_id, created_by, supersedes_id)
       VALUES (${cols.map(() => '?').join(', ')}, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(...Object.values(sum), JSON.stringify(inputs), JSON.stringify(computed), JSON.stringify(refs), JSON.stringify(r.extra), req.user.id, req.user.id, r.id);
+      .run(...Object.values(sum), JSON.stringify(inputs), JSON.stringify(computed), JSON.stringify(refs), JSON.stringify({ ...r.extra, clientSign: undefined }), req.user.id, req.user.id, r.id);
     const id = Number(info.lastInsertRowid);
     audit(db, req.user.id, 'report.newVersion', id, { from: r.id });
     res.json({ id });
@@ -366,6 +403,9 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     if (!reason) return fail(res, 400, "Indiquez le motif de l'annulation.");
     db.prepare("UPDATE reports SET status = 'annule', updated_at = datetime('now') WHERE id = ?").run(r.id);
     audit(db, req.user.id, 'report.cancel', r.id, { reason });
+    let ex = {};
+    try { ex = JSON.parse(r.extra || '{}'); } catch { /* ancien rapport */ }
+    updateTourStop(db, tourLinkOf(ex), (s) => { if (s.report?.id !== r.id) return false; s.report.status = 'annule'; });
     res.json({ ok: true });
   });
 

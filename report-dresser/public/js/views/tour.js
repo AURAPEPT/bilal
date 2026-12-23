@@ -2,7 +2,7 @@
 import { get, put } from '../api.js';
 import { $, esc, icon, toast, fmtDate, modal, debounce, download } from '../util.js';
 import { navigate, setLeaveGuard, state } from '../main.js';
-import { optimizeOrder, routeLength, wazeUrl, hasPos, haversine, solveOrder, solveBalanced, splitTour, seqCost, haversineMatrix, arrivalTimes, fmtMinutes, fmtDuration, EXACT_MAX } from '../../shared/tour.js';
+import { optimizeOrder, routeLength, wazeUrl, hasPos, haversine, solveOrder, solveBalanced, splitTour, seqCost, haversineMatrix, fmtMinutes, fmtDuration, EXACT_MAX, schedule, onsiteOf, typeKey, hhmm, solveTimed } from '../../shared/tour.js';
 import { loadLeaflet, baseLayers, geocodeAll, geocodeStop, geocodeText, OfflineError, RouteError, roadLeg, roadGeom, roadMatrix, fetchPath, staticMap } from '../tourmap.js';
 import { deleteTour } from './tours.js';
 
@@ -23,6 +23,8 @@ export default async function tour(main, [id]) {
   const data = t.data;
   const S = () => data.stops;
   data.plan ||= { objective: 'balanced', startTime: '08:00', onsite: 45 };
+  data.plan.onsiteByType ||= {};
+  const dur = (s) => onsiteOf(s, data.plan);
   const ui = { filter: 'all', q: '', hideDone: false, selected: null, placing: null, undo: null, geocoding: false, roads: 'idle', roadsRetryAt: 0 };
   if (S().some((s) => s.date === today())) ui.filter = 'd:' + today();
   else if (S().some((s) => s.day)) ui.filter = 'g:' + Math.min(...S().filter((s) => s.day).map((s) => s.day));
@@ -249,13 +251,13 @@ export default async function tour(main, [id]) {
     const sameDay = ui.filter.startsWith('d:'); // vue d'une date : la date de chaque arrêt est déjà dans le filtre
     const posVis = vis.filter(hasPos);
     const legTo = new Map(posVis.map((s, k) => [s.id, pathLegs[k - (hasPos(data.start) ? 0 : 1)] ?? null]));
-    const eta = new Map();
+    const eta = new Map(); // id -> { arrive, start, end, wait, late } (minutes)
     let endOfDay = null;
     if (dayView && roadOk && posVis.length) {
-      const arr = arrivalTimes(posVis.map((s, k) => (k === 0 && !hasPos(data.start) ? 0 : legTo.get(s.id)?.t ?? null)), data.plan.startTime, data.plan.onsite);
-      posVis.forEach((s, k) => eta.set(s.id, arr[k]));
-      const lastArr = arr[arr.length - 1];
-      if (lastArr != null) endOfDay = lastArr + data.plan.onsite + (data.roundTrip && hasPos(data.start) ? pathLegs[pathLegs.length - 1].t / 60 : 0);
+      const sch = schedule(posVis.map((s, k) => (k === 0 && !hasPos(data.start) ? 0 : legTo.get(s.id)?.t ?? null)), data.plan.startTime, posVis.map(dur), posVis.map((s) => hhmm(s.time)));
+      posVis.forEach((s, k) => { if (sch[k].arrive != null) eta.set(s.id, sch[k]); });
+      const last = sch[sch.length - 1];
+      if (last?.end != null) endOfDay = last.end + (data.roundTrip && hasPos(data.start) ? pathLegs[pathLegs.length - 1].t / 60 : 0);
     }
     $('#tsub', main).innerHTML = `<span>${all.length} arrêt${all.length > 1 ? 's' : ''}</span><span>·</span><span>${done} fait${done > 1 ? 's' : ''}</span>`
       + (located < all.length ? `<span>·</span><span class="txt-warn">${all.length - located} à placer</span>` : '');
@@ -264,13 +266,13 @@ export default async function tour(main, [id]) {
     const next = todo.find(hasPos) || null;
     // prochain arrêt
     $('#next', main).innerHTML = next ? `
-      <div class="tn-txt"><small>Prochain arrêt · n° ${vis.indexOf(next) + 1}${next.gi ? ` · ${esc(next.gi)}` : ''}${eta.get(next.id) != null ? ` · ≈ ${fmtMinutes(eta.get(next.id))}` : ''}</small><b>${esc(title(next))}</b><span class="muted small">${esc(place(next))}</span></div>
+      <div class="tn-txt"><small>Prochain arrêt · n° ${vis.indexOf(next) + 1}${next.gi ? ` · ${esc(next.gi)}` : ''}${eta.get(next.id) ? ` · ≈ ${fmtMinutes(eta.get(next.id).arrive)}` : ''}${next.time ? ` · RDV ${esc(next.time.replace(':', ' h '))}` : ''}</small><b>${esc(title(next))}</b><span class="muted small">${esc(place(next))}</span></div>
       <a class="btn primary tn-waze" href="${wazeUrl(next)}" target="_blank" rel="noopener">${icon('nav')}Waze</a>
       <button class="btn tn-done" data-done="${esc(next.id)}" aria-label="Marquer comme fait">${icon('check')}<span>Fait</span></button>`
       : vis.length && !todo.length ? `<div class="tn-txt"><b>${icon('check')} Tous les arrêts affichés sont faits</b></div>` : '';
     $('#next', main).hidden = !$('#next', main).innerHTML;
     const tot = roadOk ? pathLegs.reduce((a, l) => ({ d: a.d + l.d, t: a.t + l.t }), { d: 0, t: 0 }) : null;
-    const onsite = endOfDay != null && data.plan.onsite > 0 ? posVis.length * data.plan.onsite : 0;
+    const onsite = endOfDay != null ? posVis.reduce((a, s) => a + dur(s), 0) : 0;
     const summary = tot ? ` · <b>${kmOf(tot.d)} km</b> · <b>${fmtDuration(tot.t)}</b> <span class="muted">de route</span>${onsite ? ` · <b>${fmtDuration(onsite * 60)}</b> <span class="muted">d'intervention</span>` : ''}${endOfDay != null ? ` · <span class="muted">fin ≈</span> ${fmtMinutes(endOfDay)}` : ''}`
       : dist ? ` · ≈ ${km(dist)} km <span class="muted">à vol d'oiseau${ui.roads === 'loading' ? ' · calcul des trajets…' : ui.roads === 'error' ? ' (trajets routiers indisponibles)' : ''}</span>` : '';
     $('#lhead', main).innerHTML = `<span><b>${vis.length}</b> arrêt${vis.length > 1 ? 's' : ''} affiché${vis.length > 1 ? 's' : ''}${summary}</span>
@@ -289,15 +291,17 @@ export default async function tour(main, [id]) {
       const warn = s.geo === 'none' ? `<span class="tp-warn">${icon('alert')}Adresse introuvable : placez le poste sur la carte</span>`
         : s.geo === 'approx' ? `<span class="tp-warn">${icon('alert')}Position approximative${s.geoLabel ? ` (${esc(s.geoLabel)})` : ''}</span>`
           : s.geo === 'pending' ? '<span class="tp-warn muted">Placement en cours…</span>' : '';
-      const at = eta.get(s.id);
-      const late = at != null && s.time && at > (+s.time.slice(0, 2) * 60 + +s.time.slice(3)) + 10;
+      const e = eta.get(s.id);
+      const os = dur(s);
+      const late = e && e.late > 5;
+      const rdvTxt = s.time ? s.time.replace(':', ' h ') : '';
       items.push(`<li class="tp-stop ${s.done ? 'done' : ''} ${ui.selected === s.id ? 'sel' : ''} ${s === next ? 'is-next' : ''}" data-id="${esc(s.id)}" ${coarse() ? '' : 'draggable="true"'}>
         <span class="tp-num ${s.done ? 'done' : s === next ? 'next' : ''} ${geoIssue(s) ? 'approx' : ''}">${s.done ? icon('check') : i + 1}</span>
         <div class="tp-body">
           <b class="tp-title">${esc(title(s))}</b>
           ${place(s) && place(s) !== title(s) ? `<span class="tp-addr">${esc(place(s))}</span>` : ''}
-          <span class="tp-tags">${s.gi ? `<span class="tag tag-gi" title="N° GI">${esc(s.gi)}</span>` : ''}${at != null ? `<span class="pill ${late ? 'pill-warn' : 'pill-eta'}" title="Arrivée estimée ≈ ${fmtMinutes(at)}${data.plan.onsite ? ` · ${data.plan.onsite} min d'intervention · départ ≈ ${fmtMinutes(at + data.plan.onsite)}` : ''}${late ? ` · après l'heure prévue (${esc(s.time)})` : ''}">${icon('clock')}${fmtMinutes(at)}${data.plan.onsite ? ` → ${fmtMinutes(at + data.plan.onsite)}` : ''}</span>${data.plan.onsite ? `<span class="pill pill-onsite">${data.plan.onsite} min sur place</span>` : ''}` : ''}${sameDay && s.date >= today() ? (s.time ? `<span class="pill">${icon('calendar')}RDV ${esc(s.time)}</span>` : '') : s.date ? `<span class="pill ${s.date < today() && !s.done ? 'pill-warn' : ''}">${icon('calendar')}${esc(fmtDate(s.date))}${s.time ? ' · ' + esc(s.time) : ''}</span>` : s.dateText ? `<span class="pill">${esc(s.dateText)}</span>` : ''}
-            ${s.type ? `<span class="tag">${esc(s.type)}</span>` : ''}${s.serial ? `<span class="mono small">${esc(s.serial)}</span>` : ''}${s.day && ui.filter.startsWith('g:') === false ? `<span class="pill pill-valid">J${s.day}</span>` : ''}${s.client ? `<span class="small muted">${esc(s.client)}</span>` : ''}</span>
+          <span class="tp-tags">${s.gi ? `<span class="tag tag-gi" title="N° GI">${esc(s.gi)}</span>` : ''}${s.report ? reportTag(s.report) : ''}${e ? `<span class="pill ${late ? 'pill-warn' : 'pill-eta'}" title="Arrivée estimée ≈ ${fmtMinutes(e.arrive)}${e.wait > 0 ? ` · attente du RDV jusqu'à ${fmtMinutes(e.start)}` : ''} · ${os} min d'intervention · départ ≈ ${fmtMinutes(e.end)}">${icon('clock')}${fmtMinutes(e.arrive)} → ${fmtMinutes(e.end)}</span><span class="pill pill-onsite" title="${s.duration != null ? 'Durée propre à ce poste' : data.plan.onsiteByType[typeKey(s.type)] != null ? `Durée prévue pour le type « ${esc(s.type)} »` : 'Durée par défaut de la tournée'}">${os} min sur place</span>` : ''}${s.time && (dayView || sameDay) ? `<span class="pill ${late ? 'pill-warn' : e ? 'pill-valid' : ''}" title="${late ? `Retard estimé ≈ ${e.late} min sur le rendez-vous` : e?.wait > 0 ? `En avance : attente ≈ ${e.wait} min` : 'Heure de rendez-vous'}">${icon('calendar')}RDV ${esc(rdvTxt)}${late ? ` · retard ≈ ${e.late} min` : e?.wait >= 5 ? ` · attente ${e.wait} min` : ''}</span>` : ''}${sameDay ? '' : s.date ? `<span class="pill ${s.date < today() && !s.done ? 'pill-warn' : ''}">${icon('calendar')}${esc(fmtDate(s.date))}${s.time && !dayView ? ' · ' + esc(s.time) : ''}</span>` : s.dateText ? `<span class="pill">${esc(s.dateText)}</span>` : ''}
+            ${s.type ? `<span class="tag">${esc(s.type)}</span>` : ''}${s.serial ? `<span class="mono small">${esc(s.serial)}</span>` : ''}${s.day && ui.filter.startsWith('g:') === false ? `<span class="pill pill-valid">J${s.day}</span>` : ''}${s.client ? `<span class="small muted">${esc(s.client)}</span>` : ''}${!e && !dayView && s.duration != null ? `<span class="pill pill-onsite">${s.duration} min sur place</span>` : ''}</span>
           ${s.contact ? `<span class="small">${icon('user')}${esc(s.contact)}</span>` : ''}
           ${s.note ? `<span class="small muted tp-note">${esc(s.note)}</span>` : ''}
           ${warn}
@@ -313,6 +317,31 @@ export default async function tour(main, [id]) {
     drawMap(vis, next, fit, path);
     if (!roadOk || path.slice(1).some((p, k) => !roadGeom(path[k], p))) fetchRoads(path);
   }
+
+  // rapport rattaché à un arrêt (créé depuis la tournée)
+  function reportTag(r) {
+    const st = r.status === 'valide' ? ['ok', 'validé'] : r.status === 'annule' ? ['ko', 'annulé'] : ['draft', 'brouillon'];
+    return `<a class="tag tag-rep ${st[0]}" href="/rapports/${r.id}" title="Ouvrir le rapport">${icon('file')}${r.doc ? esc(r.doc) : `Rapport #${r.id}`} · ${st[1]}</a>`;
+  }
+  // durées d'intervention : par défaut et selon le type (types présents dans la tournée)
+  const typesOf = () => [...new Map(S().filter((s) => typeKey(s.type)).map((s) => [typeKey(s.type), s.type.trim()])).entries()].slice(0, 12);
+  const clampMin = (v) => Math.min(600, Math.max(0, Math.round(+v || 0)));
+  function durationFields(P) {
+    const types = typesOf();
+    const set = Object.keys(P.onsiteByType || {}).length;
+    return {
+      field: `<label class="field"><span class="lbl">Temps sur place</span><span class="row tight"><input name="onsite" type="number" min="0" max="600" step="5" inputmode="numeric" value="${P.onsite}"> <span class="muted small">min par poste${set ? ' (par défaut)' : ''}</span></span></label>`,
+      more: types.length ? `<details class="tour-durs" ${set ? 'open' : ''}><summary>Durée selon le type d'intervention</summary>
+        <div class="tour-durs-grid">${types.map(([k, label]) => `<label class="field"><span class="lbl">${esc(label)}</span><span class="row tight"><input data-type="${esc(k)}" type="number" min="0" max="600" step="5" inputmode="numeric" placeholder="${P.onsite}" value="${P.onsiteByType?.[k] ?? ''}"> <span class="muted small">min</span></span></label>`).join('')}</div>
+        <p class="small muted">Vide : temps par défaut. Une durée propre à un poste (colonne « Durée » du fichier ou « Modifier l'intervention ») reste prioritaire.</p></details>` : '',
+    };
+  }
+  function readDurations(w) {
+    const byType = {};
+    w.querySelectorAll('[data-type]').forEach((i) => { if (i.value.trim() !== '') byType[i.dataset.type] = clampMin(i.value); });
+    return { onsite: clampMin($('[name=onsite]', w).value), onsiteByType: byType };
+  }
+  const sameDurations = (a, b) => a.onsite === b.onsite && JSON.stringify(Object.entries(a.onsiteByType || {}).sort()) === JSON.stringify(Object.entries(b.onsiteByType || {}).sort());
 
   // ---------- actions sur la liste ----------
   const stopById = (sid) => S().find((s) => s.id === sid);
@@ -404,9 +433,11 @@ export default async function tour(main, [id]) {
   async function stopMenu(s) {
     const act = await menu(title(s), [
       { act: 'done', icon: 'check', label: s.done ? 'Remettre « à faire »' : 'Marquer comme fait' },
-      { act: 'report', icon: 'file', label: 'Commencer le rapport', help: s.serial ? `Reprend le dernier rapport du n° ${s.serial} s'il existe` : 'Nouveau rapport' },
+      s.report && s.report.status !== 'annule'
+        ? { act: 'report', icon: 'file', label: s.report.status === 'valide' ? 'Voir le rapport' : 'Reprendre le rapport', help: `${s.report.doc || 'Rapport #' + s.report.id} · ${s.report.status === 'valide' ? 'validé' : 'brouillon'}` }
+        : { act: 'report', icon: 'file', label: 'Commencer le rapport', help: [s.gi && 'N° GI', s.serial && 'n° de série', s.client && 'client'].filter(Boolean).join(', ') ? `${[s.gi && 'N° GI', s.serial && 'n° de série', s.client && 'client'].filter(Boolean).join(', ')} déjà remplis${s.serial ? ' · fiche de l\'appareil reprise de son dernier rapport' : ''}` : 'Nouveau rapport' },
       hasPos(s) && { act: 'waze', icon: 'nav', label: 'Ouvrir dans Waze' },
-      { act: 'edit', icon: 'edit', label: "Modifier l'intervention", help: 'N° GI, poste, adresse' },
+      { act: 'edit', icon: 'edit', label: "Modifier l'intervention", help: 'N° GI, heure de RDV, durée, poste, adresse' },
       map && { act: 'place', icon: 'map', label: 'Placer sur la carte', help: 'Touchez ensuite la carte au bon endroit' },
       { act: 'remove', icon: 'trash', label: 'Retirer de la tournée', danger: true },
     ]);
@@ -422,16 +453,20 @@ export default async function tour(main, [id]) {
     }
   }
 
+  // rapport de l'intervention : celui déjà commencé depuis la tournée, sinon un nouveau rapport
+  // pré-rempli (n° GI, n° de série, client, type) et, si l'appareil est connu, la fiche de son dernier rapport
   async function startReport(s) {
+    if (s.report && s.report.status !== 'annule') { navigate(s.report.status === 'valide' ? `/rapports/${s.report.id}` : `/rapports/${s.report.id}/modifier`); return; }
+    if (inflight) await inflight.catch(() => {});
+    const q = new URLSearchParams({ tour: String(id), stop: s.id });
     if (s.serial) {
       try {
         const e = await get(`/equipment/dcvg/${encodeURIComponent(s.serial)}`);
         const last = e.history.find((h) => h.status !== 'annule');
-        if (last) { navigate(`/rapports/nouveau?from=${last.id}`); return; }
-      } catch { /* appareil inconnu */ }
+        if (last) q.set('from', String(last.id));
+      } catch { /* appareil jamais vérifié */ }
     }
-    toast(s.serial ? `N° ${s.serial} absent de l'historique : nouveau rapport vierge.` : 'Nouveau rapport vierge.', 'info', 5000);
-    navigate('/rapports/nouveau');
+    navigate(`/rapports/nouveau?${q}`);
   }
 
   async function editStop(s) {
@@ -439,6 +474,9 @@ export default async function tour(main, [id]) {
       title: "Modifier l'intervention",
       body: `<div class="stack">
         <label class="field"><span class="lbl">N° GI</span><input name="gi" maxlength="40" autocapitalize="characters" placeholder="GI0000" value="${esc(s.gi || '')}"></label>
+        <div class="grid-2"><label class="field"><span class="lbl">Heure de RDV</span><input name="time" type="time" value="${esc(s.time || '')}"><small class="help">Vide : pas d'heure imposée</small></label>
+        <label class="field"><span class="lbl">Durée d'intervention</span><span class="row tight"><input name="duration" type="number" min="0" max="600" step="5" inputmode="numeric" placeholder="${onsiteOf({ ...s, duration: null }, data.plan)}" value="${s.duration ?? ''}"> <span class="muted small">min</span></span><small class="help">Vide : durée du type ou par défaut</small></label></div>
+        <label class="field"><span class="lbl">Type d'intervention</span><input name="type" maxlength="60" value="${esc(s.type || '')}"></label>
         <label class="field"><span class="lbl">Poste / site</span><input name="site" maxlength="160" value="${esc(s.site)}"></label>
         <label class="field"><span class="lbl">Adresse</span><input name="address" maxlength="200" value="${esc(s.address)}"></label>
         <div class="grid-2"><label class="field"><span class="lbl">Code postal</span><input name="postcode" maxlength="10" inputmode="numeric" value="${esc(s.postcode)}"></label>
@@ -448,6 +486,9 @@ export default async function tour(main, [id]) {
         label: 'Enregistrer', kind: 'primary', onClick: async (w) => {
           const v = Object.fromEntries(['site', 'address', 'postcode', 'city'].map((k) => [k, $(`[name=${k}]`, w).value.trim()]));
           s.gi = $('[name=gi]', w).value.trim().slice(0, 40);
+          s.time = /^\d{2}:\d{2}$/.test($('[name=time]', w).value) ? $('[name=time]', w).value : '';
+          s.duration = $('[name=duration]', w).value.trim() === '' ? null : clampMin($('[name=duration]', w).value);
+          s.type = $('[name=type]', w).value.trim().slice(0, 60);
           const moved = ['address', 'postcode', 'city'].some((k) => v[k] !== (s[k] || '')) || (v.site !== (s.site || '') && !s.address && !s.city);
           Object.assign(s, v);
           if (moved) Object.assign(s, await geocodeStop(v));
@@ -466,13 +507,13 @@ export default async function tour(main, [id]) {
   // ---------- ordre de passage ----------
   // Calcule l'ordre des arrêts `stops` (placés sur la carte) : par la route (temps ou km) quand
   // c'est possible, sinon à vol d'oiseau. Renvoie { groups: [[arrêts]…], road, exact, before, after, why }
-  async function planOrder(stops, { start, roundTrip, per, objective }, progress, isCancelled) {
+  async function planOrder(stops, { start, roundTrip, per, objective, plan }, progress, isCancelled) {
     const opts = { start, roundTrip };
     // journées : parcours global à vol d'oiseau, découpé aux meilleurs endroits, puis chaque journée par la route
     const chunks = per > 0 && stops.length > per
       ? splitTour(optimizeOrder(stops, { start, roundTrip: hasPos(start) }).map((k) => stops[k]), per, { start, roundTrip })
       : [stops];
-    const res = { groups: [], road: true, exact: true, before: null, after: { d: 0, t: 0 }, why: '' };
+    const res = { groups: [], road: true, exact: true, before: null, after: { d: 0, t: 0 }, why: '', timed: false, late: [], rdvSkipped: false };
     for (let g = 0; g < chunks.length; g++) {
       const c = chunks[g];
       const nodes = [...(hasPos(start) ? [start] : []), ...c];
@@ -492,8 +533,24 @@ export default async function tour(main, [id]) {
       progress('Recherche du meilleur ordre…');
       await new Promise((r) => setTimeout(r, 0));
       const so = { fixedStart, roundTrip };
-      const seq = !M ? solveOrder(haversineMatrix(nodes), n, so)
+      let seq = !M ? solveOrder(haversineMatrix(nodes), n, so)
         : objective === 'balanced' ? solveBalanced(M.T, M.D, n, so) : solveOrder(objective === 'distance' ? M.D : M.T, n, so);
+      // heures de rendez-vous : on arrive à l'heure (ou on attend), en gardant le trajet le plus court possible
+      const rdv = nodes.map((p, k) => (fixedStart && k === 0 ? null : hhmm(p.time)));
+      if (rdv.some((r) => r != null)) {
+        if (!M) res.rdvSkipped = true;
+        else {
+          progress('Prise en compte des heures de rendez-vous…');
+          await new Promise((r) => setTimeout(r, 0));
+          let C = objective === 'distance' ? M.D : M.T;
+          if (objective === 'balanced') { C = new Float64Array(n * n); for (let k = 0; k < n * n; k++) C[k] = M.T[k] + 0.04 * M.D[k]; } // 40 s par km
+          const r = solveTimed(C, M.T, n, { ...so, startMin: hhmm(plan.startTime) ?? 480, service: nodes.map((p, k) => (fixedStart && k === 0 ? 0 : onsiteOf(p, plan))), rdv, init: seq });
+          seq = r.seq;
+          res.timed = true;
+          if (n - (fixedStart ? 1 : 0) > 9) res.exact = false;
+          res.late.push(...r.late.map((x) => ({ stop: nodes[x.node], min: x.min })));
+        }
+      }
       const ordered = seq.filter((k) => !(fixedStart && k === 0)).map((k) => nodes[k]);
       res.groups.push(ordered);
       if (M) {
@@ -518,6 +575,8 @@ export default async function tour(main, [id]) {
     if (nPos < 2) { toast("Il faut au moins 2 arrêts placés sur la carte (et pas encore faits) pour proposer un ordre.", 'error', 5000); return; }
     const st = data.start, P = data.plan;
     const stGps = st?.label === 'Ma position';
+    const durs = durationFields(P);
+    const nRdv = target.filter((s) => s.time && hasPos(s)).length;
     const r = await modal({
       title: "Proposer un ordre de passage",
       body: `<p>Meilleur ordre pour les <b>${target.length} arrêt${target.length > 1 ? 's' : ''} affiché${target.length > 1 ? 's' : ''}</b>${visible().length > target.length ? ' (hors arrêts faits)' : ''}, calculé <b>par la route</b> (voiture, trajet le plus rapide, service d'itinéraire de l'IGN).</p>
@@ -535,9 +594,11 @@ export default async function tour(main, [id]) {
       <label class="check"><input type="checkbox" name="back" ${data.roundTrip ? 'checked' : ''}><span>Revenir au point de départ en fin de journée</span></label>
       <div class="tour-plan">
         <label class="field"><span class="lbl">Départ à</span><input name="t0" type="time" value="${esc(P.startTime)}"></label>
-        <label class="field"><span class="lbl">Temps sur place</span><span class="row tight"><input name="onsite" type="number" min="0" max="600" step="5" inputmode="numeric" value="${P.onsite}"> <span class="muted small">min par poste</span></span></label>
+        ${durs.field}
         <label class="field"><span class="lbl">Découper en journées</span><span class="row tight"><input name="per" type="number" min="0" max="50" placeholder="—" inputmode="numeric"> <span class="muted small">postes par jour</span></span></label>
       </div>
+      ${durs.more}
+      ${nRdv ? `<p class="small banner info">${icon('calendar')}<span><b>${nRdv} heure${nRdv > 1 ? 's' : ''} de rendez-vous</b> prise${nRdv > 1 ? 's' : ''} en compte : l'ordre proposé arrive à l'heure (en avance, attente de l'heure prévue). Un rendez-vous impossible à tenir est signalé.</span></p>` : ''}
       <p class="small muted">Départ et temps sur place servent aux heures d'arrivée estimées. Au-delà de ${ROAD_MAX - 1} arrêts par journée, l'ordre est calculé à vol d'oiseau : choisissez une date ou découpez en journées.</p>
       <p class="small tour-opt-prog" aria-live="polite" hidden></p>`,
       actions: [{ label: 'Annuler', value: null }, {
@@ -553,13 +614,13 @@ export default async function tour(main, [id]) {
             start = st && st.label === q ? st : await geocodeText(q);
             if (!start) throw new Error('Adresse de départ introuvable.');
           }
-          const onsite = Math.min(600, Math.max(0, Math.round(+$('[name=onsite]', w).value || 0)));
+          const d = readDurations(w);
           const t0 = /^\d{2}:\d{2}$/.test($('[name=t0]', w).value) ? $('[name=t0]', w).value : P.startTime;
           const o = { start: start ? { label: start.label || 'Départ', lat: start.lat, lon: start.lon } : null, roundTrip: !!($('[name=back]', w).checked && start),
-            per: Math.max(0, Math.floor(+$('[name=per]', w).value || 0)), objective: $('[name=obj]:checked', w).value };
+            per: Math.max(0, Math.floor(+$('[name=per]', w).value || 0)), objective: $('[name=obj]:checked', w).value, plan: { ...P, ...d, startTime: t0 } };
           const res = await planOrder(target.filter(hasPos), o, say, () => !document.body.contains(w));
           if (!res) return null;
-          return { ...o, onsite, t0, res };
+          return { ...o, ...d, t0, res };
         },
       }],
       onOpen: (w) => {
@@ -571,7 +632,7 @@ export default async function tour(main, [id]) {
     if (!r) return;
     data.start = r.start;
     data.roundTrip = r.roundTrip;
-    Object.assign(data.plan, { objective: r.objective, startTime: r.t0, onsite: r.onsite });
+    Object.assign(data.plan, { objective: r.objective, startTime: r.t0, onsite: r.onsite, onsiteByType: r.onsiteByType });
     const { res } = r;
     ui.undo = { order: S().map((s) => s.id), days: new Map(S().map((s) => [s.id, s.day ?? null])) };
     const split = res.groups.length > 1 || r.per > 0;
@@ -585,7 +646,11 @@ export default async function tour(main, [id]) {
     let msg;
     if (!res.road) msg = `Ordre calculé à vol d'oiseau (${res.why || 'itinéraire routier indisponible'}) : ≈ ${km(res.after.km)} km${res.before ? ` (avant : ${km(res.before.km)} km)` : ''}`;
     else if (res.groups.length > 1) msg = `${res.groups.length} journées proposées · au total ${fmt(res.after)}`;
-    else msg = `${res.exact && r.objective !== 'balanced' ? 'Meilleur ordre possible' : 'Ordre proposé'} : ${fmt(res.after)}${res.before ? ` (avant : ${fmt(res.before)})` : ''}`;
+    else msg = `${res.exact && r.objective !== 'balanced' && !res.timed ? 'Meilleur ordre possible' : 'Ordre proposé'}${res.timed ? ' (heures de RDV prises en compte)' : ''} : ${fmt(res.after)}${res.before ? ` (avant : ${fmt(res.before)})` : ''}`;
+    if (res.late.length) {
+      const l = res.late.slice(0, 3).map((x) => `« ${title(x.stop)} » (RDV ${x.stop.time.replace(':', ' h ')}, ≈ ${x.min} min de retard)`).join(', ');
+      toast(`Rendez-vous impossible${res.late.length > 1 ? 's' : ''} à tenir avec ce départ : ${l}${res.late.length > 3 ? '…' : ''}. Partez plus tôt ou déplacez un rendez-vous.`, 'error', 12000);
+    } else if (res.rdvSkipped) toast("Heures de RDV non prises en compte : temps de trajet par la route indisponibles. Vérifiez l'ordre à la main.", 'info', 9000);
     toast(msg, res.road ? 'success' : 'info', 8000);
     changed({ fit: true });
   };
@@ -621,21 +686,23 @@ export default async function tour(main, [id]) {
     const groups = [...new Set(ch.map((c) => c.g))];
     const opts = groups.map((g) => `<optgroup label="${esc(g)}">${ch.filter((c) => c.g === g).map((c) => `<option value="${esc(c.v)}" ${c.v === def ? 'selected' : ''}>${esc(c.l)}</option>`).join('')}</optgroup>`).join('');
     const P = data.plan;
+    const durs = durationFields(P);
     const o = await modal({
       title: 'Imprimer la feuille de route',
       body: `<label class="field"><span class="lbl">Journée à imprimer</span><select name="day">${opts}</select></label>
       <div class="tour-plan">
         <label class="field"><span class="lbl">Départ à</span><input name="t0" type="time" value="${esc(P.startTime)}"></label>
-        <label class="field"><span class="lbl">Temps sur place</span><span class="row tight"><input name="onsite" type="number" min="0" max="600" step="5" inputmode="numeric" value="${P.onsite}"> <span class="muted small">min par poste</span></span></label>
+        ${durs.field}
       </div>
+      ${durs.more}
       <label class="check"><input type="checkbox" name="map"><span>Ajouter aussi une carte du trajet (facultatif)</span></label>
       <p class="small muted">Les postes sont imprimés dans l'ordre de la liste. ${hasPos(data.start) ? `Départ${data.roundTrip ? ' et retour' : ''} : ${esc(data.start.label || 'point de départ')}.` : 'Sans point de départ, les horaires commencent au premier poste.'}</p>
       <p class="small tour-opt-prog" aria-live="polite" hidden></p>`,
       actions: [{ label: 'Annuler', value: null }, {
         label: 'Aperçu avant impression', kind: 'primary', onClick: async (w) => {
-          const onsite = Math.min(600, Math.max(0, Math.round(+$('[name=onsite]', w).value || 0)));
+          const d = readDurations(w);
           const t0 = /^\d{2}:\d{2}$/.test($('[name=t0]', w).value) ? $('[name=t0]', w).value : P.startTime;
-          if (onsite !== P.onsite || t0 !== P.startTime) { Object.assign(P, { onsite, startTime: t0 }); changed(); }
+          if (!sameDurations(d, P) || t0 !== P.startTime) { Object.assign(P, d, { startTime: t0 }); changed(); }
           const prog = $('.tour-opt-prog', w);
           const say = (t) => { prog.hidden = false; prog.textContent = t; };
           return buildSheet($('[name=day]', w).value, { map: $('[name=map]', w).checked, say, isCancelled: () => !document.body.contains(w) });
@@ -657,12 +724,15 @@ export default async function tour(main, [id]) {
     if (isCancelled()) return null;
     const legs = path.slice(1).map((p, k) => roadLeg(path[k], p));
     const legBefore = new Map(located.map((s, k) => [s.id, k === 0 && !hasStart ? null : legs[k - (hasStart ? 0 : 1)]]));
-    const arr = arrivalTimes(located.map((s, k) => (k === 0 && !hasStart ? 0 : legBefore.get(s.id)?.t ?? null)), P.startTime, P.onsite);
-    const eta = new Map(located.map((s, k) => [s.id, arr[k]]));
+    const sch = schedule(located.map((s, k) => (k === 0 && !hasStart ? 0 : legBefore.get(s.id)?.t ?? null)), P.startTime, located.map(dur), located.map((s) => hhmm(s.time)));
+    const eta = new Map(located.map((s, k) => [s.id, sch[k]]));
     const known = legs.length > 0 && legs.every(Boolean);
     const backLeg = data.roundTrip && hasStart && located.length ? legs[legs.length - 1] : null;
-    const lastArr = arr[arr.length - 1];
-    const end = located.length && lastArr != null ? lastArr + P.onsite + (backLeg ? backLeg.t / 60 : 0) : null;
+    const lastEnd = sch[sch.length - 1]?.end;
+    const end = located.length && lastEnd != null ? lastEnd + (backLeg ? backLeg.t / 60 : 0) : null;
+    const mins = list.map(dur);
+    const uniform = mins.every((x) => x === mins[0]);
+    const onsiteTot = mins.reduce((a, x) => a + x, 0);
     const tot = known ? legs.reduce((a, l) => ({ d: a.d + l.d, t: a.t + l.t }), { d: 0, t: 0 }) : null;
     const straightKm = routeLength(located, { start: data.start, roundTrip: data.roundTrip });
     // carte
@@ -691,7 +761,7 @@ export default async function tour(main, [id]) {
       box('Départ', hasStart || located.length ? fmtMinutes(+P.startTime.slice(0, 2) * 60 + +P.startTime.slice(3)) : '—', hasStart ? esc(data.start.label || 'Point de départ') : 'au premier poste'),
       box('Postes', String(list.length), list.some((s) => s.done) ? `${list.filter((s) => s.done).length} déjà fait(s)` : ''),
       box('Route', tot ? `${kmOf(tot.d)} km · ${fmtDuration(tot.t)}` : straightKm ? `≈ ${km(straightKm)} km` : '—', tot ? (backLeg ? 'retour compris' : '') : "à vol d'oiseau"),
-      box('Intervention', P.onsite ? fmtDuration(list.length * P.onsite * 60) : '—', P.onsite ? `${P.onsite} min par poste` : ''),
+      box('Intervention', onsiteTot ? fmtDuration(onsiteTot * 60) : '—', onsiteTot ? (uniform ? `${mins[0]} min par poste` : 'selon le type de poste') : ''),
       box('Fin estimée', end != null ? `≈ ${fmtMinutes(end)}` : '—', end != null && backLeg ? 'retour au départ' : ''),
     ].join('');
     // tableau
@@ -699,21 +769,23 @@ export default async function tour(main, [id]) {
     if (hasStart) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td colspan="4" class="tps-h"><b>${fmtMinutes(+P.startTime.slice(0, 2) * 60 + +P.startTime.slice(3))}</b><span>départ</span></td><td colspan="3"><b>Départ</b><span>${esc(data.start.label || '')}</span></td><td></td><td></td></tr>`);
     let prev = hasStart ? data.start : null;
     list.forEach((s, i) => {
-      const at = eta.get(s.id);
+      const e = eta.get(s.id);
+      const at = e?.arrive ?? null;
+      const os = dur(s);
       const leg = hasPos(s) ? legTxt(legBefore.get(s.id), prev, s) : '—';
       if (hasPos(s)) prev = s;
-      const late = at != null && s.time && at > (+s.time.slice(0, 2) * 60 + +s.time.slice(3)) + 10;
+      const late = e && e.late > 5;
       rows.push(`<tr>
         <td class="tps-n"><span class="${s.done ? 'done' : ''}">${i + 1}</span></td>
         <td class="tps-gi">${s.gi ? `<b>${esc(s.gi)}</b>` : '<span>—</span>'}</td>
-        <td class="tps-h">${at != null ? `<b>${fmtMinutes(at)}</b>` : '<span>—</span>'}${s.time ? `<em class="${late ? 'late' : ''}">RDV ${esc(s.time)}</em>` : ''}</td>
-        <td class="tps-o">${P.onsite ? `<b>${fmtDuration(P.onsite * 60)}</b>` : '<span>—</span>'}</td>
-        <td class="tps-h">${at != null ? `<b>${fmtMinutes(at + P.onsite)}</b>` : '<span>—</span>'}</td>
+        <td class="tps-h">${at != null ? `<b>${fmtMinutes(at)}</b>` : '<span>—</span>'}${s.time ? `<em class="${late ? 'late' : ''}">RDV ${esc(s.time.replace(':', ' h '))}${late ? ` · retard ≈ ${e.late} min` : ''}</em>` : ''}${e?.wait >= 5 ? `<em>attente ${e.wait} min</em>` : ''}</td>
+        <td class="tps-o">${os ? `<b>${fmtDuration(os * 60)}</b>` : '<span>—</span>'}</td>
+        <td class="tps-h">${e?.end != null ? `<b>${fmtMinutes(e.end)}</b>` : '<span>—</span>'}</td>
         <td class="tps-p"><b>${esc(title(s))}</b>${place(s) && place(s) !== title(s) ? `<span>${esc(place(s))}</span>` : ''}${s.note ? `<i>${esc(s.note)}</i>` : ''}${!hasPos(s) ? '<i>Position inconnue : hors calcul des horaires</i>' : ''}</td>
         <td class="tps-a">${s.type ? `<b>${esc(s.type)}</b>` : ''}${s.serial ? `<span class="mono">${esc(s.serial)}</span>` : ''}</td>
         <td class="tps-c">${s.client ? `<span>${esc(s.client)}</span>` : ''}${s.contact ? `<span>${esc(s.contact)}</span>` : ''}</td>
         <td class="tps-l">${i === 0 && !hasStart ? '' : leg}</td>
-        <td class="tps-x"><span class="box">${s.done ? '✓' : ''}</span></td>
+        <td class="tps-x"><span class="box">${s.done ? '✓' : ''}</span>${s.report?.status === 'valide' ? `<small>${esc(s.report.doc || 'rapport')}</small>` : ''}</td>
       </tr>`);
     });
     if (backLeg || (data.roundTrip && hasStart && located.length)) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td colspan="4" class="tps-h">${end != null ? `<b>≈ ${fmtMinutes(end)}</b><span>arrivée</span>` : ''}</td><td colspan="3"><b>Retour</b><span>${esc(data.start.label || '')}</span></td><td class="tps-l">${legTxt(backLeg, located[located.length - 1], data.start)}</td><td></td></tr>`);
@@ -730,7 +802,7 @@ export default async function tour(main, [id]) {
         <tbody>${rows.join('')}</tbody>
       </table>
       <div class="tps-obs"><b>Observations</b><span></span><span></span><span></span></div>
-      <footer class="tps-foot">Horaires estimés : ${roadsOk && known ? "calcul d'itinéraire de l'IGN (Géoplateforme), sans trafic" : "trajets routiers indisponibles au moment de l'impression"}${P.onsite ? `, ${P.onsite} min d'intervention par poste` : ''}. Ordre de passage : celui de la liste de la tournée.</footer>`;
+      <footer class="tps-foot">Horaires estimés : ${roadsOk && known ? "calcul d'itinéraire de l'IGN (Géoplateforme), sans trafic" : "trajets routiers indisponibles au moment de l'impression"}${onsiteTot ? `, ${uniform ? `${mins[0]} min d'intervention par poste` : "durée d'intervention selon le type de poste"}` : ''}${list.some((x) => x.time) ? ", en avance sur un rendez-vous : attente de l'heure prévue" : ''}. Ordre de passage : celui de la liste de la tournée.</footer>`;
     return { html, title: `Feuille de route · ${dayTitle}`, mapMissing: withMap && path.length > 1 && (!mapImg || mapImg.tiles < mapImg.wanted) };
   }
   function showSheet({ html, title: docTitle, mapMissing }) {
@@ -797,11 +869,11 @@ export default async function tour(main, [id]) {
   };
 
   function exportCsv() {
-    const cols = [['Ordre', (s, i) => i + 1], ['Journée', (s) => s.day || ''], ['Date', (s) => (s.date ? fmtDate(s.date) : s.dateText || '')], ['Heure', (s) => s.time], ['N° GI', (s) => s.gi],
+    const cols = [['Ordre', (s, i) => i + 1], ['Journée', (s) => s.day || ''], ['Date', (s) => (s.date ? fmtDate(s.date) : s.dateText || '')], ['Heure de RDV', (s) => s.time], ['N° GI', (s) => s.gi], ['Durée (min)', (s) => dur(s)],
       ['Poste / site', (s) => s.site], ['Adresse', (s) => s.address], ['Code postal', (s) => s.postcode], ['Commune', (s) => s.city],
       ['N° de série', (s) => s.serial], ['Type', (s) => s.type], ['Client', (s) => s.client], ['Contact', (s) => s.contact], ['Remarque', (s) => s.note],
       ['Latitude', (s) => (hasPos(s) ? String(s.lat).replace('.', ',') : '')], ['Longitude', (s) => (hasPos(s) ? String(s.lon).replace('.', ',') : '')],
-      ['Fait', (s) => (s.done ? 'OUI' : '')], ['Trajet depuis le point précédent (km)', (s) => legOf(s, 'd')], ['Trajet (min)', (s) => legOf(s, 't')]];
+      ['Fait', (s) => (s.done ? 'OUI' : '')], ['Rapport', (s) => (s.report ? `${s.report.doc || '#' + s.report.id} (${s.report.status === 'valide' ? 'validé' : s.report.status === 'annule' ? 'annulé' : 'brouillon'})` : '')], ['Trajet depuis le point précédent (km)', (s) => legOf(s, 'd')], ['Trajet (min)', (s) => legOf(s, 't')]];
     const vis = visible(), path = pathOf(vis);
     const legOf = (s, k) => {
       const j = path.indexOf(s);

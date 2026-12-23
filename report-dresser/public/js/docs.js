@@ -143,6 +143,12 @@ function signatureBox(r, ctx) {
   return `<div class="d-sign">${r.signature ? `<img src="${esc(r.signature)}" alt="Signature">` : r.status === 'valide' ? '' : '<span class="muted">Signature</span>'}</div>`;
 }
 
+// signature du client recueillie sur l'écran en fin d'intervention (facultative)
+function clientSignBox(r) {
+  const cs = r.extra?.clientSign;
+  return `<div class="d-sign">${cs?.img ? `<img src="${esc(cs.img)}" alt="Signature du client">` : ''}</div>${cs?.img && cs.name ? `<small class="d-sign-name">${esc(cs.name)}</small>` : ''}`;
+}
+
 function watermark(r) { return r.status === 'brouillon' ? '<div class="d-watermark">BROUILLON</div>' : r.status === 'annule' ? '<div class="d-watermark">ANNULÉ</div>' : ''; }
 
 // ---------------- Rapport FOR SCE 019 ----------------
@@ -292,7 +298,7 @@ export function ficheGrdf(r, ctx) {
     <div class="d-band">RELEVÉS DES INDEX</div>
     ${indexTable(r)}
     <dl class="d-dl wide"><dt>Observations :</dt><dd class="pre">${t(nz(g('C141')))}</dd></dl>
-    <div class="d-grid2 d-signs"><div><small>Signature du client :</small><div class="d-sign"></div></div><div><small>Signature du prestataire :</small> <b>${esc(r.technician?.code || '')}</b>${signatureBox(r, ctx)}</div></div>
+    <div class="d-grid2 d-signs"><div><small>Signature du client :</small>${clientSignBox(r)}</div><div><small>Signature du prestataire :</small> <b>${esc(r.technician?.code || '')}</b>${signatureBox(r, ctx)}</div></div>
   </article>`;
 }
 

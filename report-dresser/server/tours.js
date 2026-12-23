@@ -81,6 +81,29 @@ export async function readTable(buf) {
   return sheets.map((s) => ({ ...s, ...detectColumns(s.rows), truncated: s.rows.length >= MAX_ROWS }));
 }
 
+// ---------- rapport rattaché à un arrêt (« Commencer le rapport » depuis la tournée) ----------
+// Le lien est gardé dans le rapport (extra.tour = { id, stop }) et dans l'arrêt (report = { id, status, doc }).
+export function tourLinkOf(extra) {
+  const t = extra?.tour;
+  const id = Number(t?.id);
+  return t && Number.isInteger(id) && id > 0 && /^[\w-]{1,20}$/.test(String(t.stop)) ? { id, stop: String(t.stop) } : null;
+}
+export function tourVisibleTo(db, user, tourId) {
+  const t = db.prepare('SELECT owner_id FROM tours WHERE id = ?').get(tourId);
+  return !!t && (t.owner_id === user.id || hasRole(user, 'responsable'));
+}
+// fn(arrêt) modifie l'arrêt ; renvoie false pour ne rien enregistrer
+export function updateTourStop(db, link, fn) {
+  if (!link) return false;
+  const t = db.prepare('SELECT id, data FROM tours WHERE id = ?').get(link.id);
+  if (!t) return false;
+  const d = JSON.parse(t.data);
+  const s = d.stops.find((x) => x.id === link.stop);
+  if (!s || fn(s) === false) return false;
+  db.prepare("UPDATE tours SET data = ?, updated_at = datetime('now') WHERE id = ?").run(JSON.stringify(sanitizeTour(d)), t.id);
+  return true;
+}
+
 export function registerTours(api, { db, fail, wrap }) {
   const canSee = (user, t) => t.owner_id === user.id || hasRole(user, 'responsable');
   const load = (req, res) => {
@@ -122,6 +145,7 @@ export function registerTours(api, { db, fail, wrap }) {
     if (!name) return fail(res, 400, 'Donnez un nom à la tournée.');
     const data = sanitizeTour(req.body?.data);
     if (!data.stops.length) return fail(res, 400, 'La tournée ne contient aucun arrêt.');
+    for (const st of data.stops) delete st.report; // lien vers un rapport : posé par le serveur seulement
     const r = db.prepare('INSERT INTO tours(owner_id, name, data) VALUES (?, ?, ?)').run(req.user.id, name, JSON.stringify(data));
     audit(db, req.user.id, 'tour.create', null, { id: Number(r.lastInsertRowid), name, stops: data.stops.length });
     res.status(201).json({ id: Number(r.lastInsertRowid) });
@@ -132,7 +156,11 @@ export function registerTours(api, { db, fail, wrap }) {
     if (!t) return;
     const name = req.body?.name !== undefined ? cleanName(req.body.name) : t.name;
     if (!name) return fail(res, 400, 'Donnez un nom à la tournée.');
-    const data = req.body?.data !== undefined ? sanitizeTour(req.body.data) : JSON.parse(t.data);
+    const old = JSON.parse(t.data);
+    const data = req.body?.data !== undefined ? sanitizeTour(req.body.data) : old;
+    // rapports rattachés aux arrêts : la version du serveur fait foi
+    const linked = new Map(old.stops.filter((st) => st.report).map((st) => [st.id, st.report]));
+    for (const st of data.stops) { if (linked.has(st.id)) st.report = linked.get(st.id); else delete st.report; }
     db.prepare("UPDATE tours SET name = ?, data = ?, updated_at = datetime('now') WHERE id = ?").run(name, JSON.stringify(data), t.id);
     res.json({ ok: true, updated_at: db.prepare('SELECT updated_at FROM tours WHERE id = ?').get(t.id).updated_at });
   });

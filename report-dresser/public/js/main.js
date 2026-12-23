@@ -150,6 +150,7 @@ export async function render() {
     const params = path.match(route[0]).slice(1);
     await m.default(main, params, pageQuery());
     if (id === renderId) main.focus({ preventScroll: true });
+    if (STATIC && !DEMO) checkBackup();
   } catch (err) {
     console.error(err);
     if (id === renderId) main.innerHTML = `<div class="empty">${icon('alert')}<h2>Impossible d'afficher la page</h2><p>${esc(err.message)}</p></div>`;
@@ -309,6 +310,43 @@ function setupStatic() {
   // adresse modifiée à la main (ou lien #/… ouvert) : on affiche la page demandée
   window.addEventListener('hashchange', () => { if (location.hash !== renderedHash) render(); });
 }
+// ---- rappel de sauvegarde : sans serveur, les données ne sont que dans ce navigateur ----
+const BK_LAST = 'rd-last-backup', BK_SNOOZE = 'rd-backup-snooze', BK_DAYS = 7;
+let bkChecked = 0;
+async function checkBackup({ force = false } = {}) {
+  const now = Date.now();
+  if (!state.user || (!force && now - bkChecked < 60000)) return; // au plus une vérification par minute
+  bkChecked = now;
+  const last = +localStorage.getItem(BK_LAST) || 0, snooze = +localStorage.getItem(BK_SNOOZE) || 0;
+  let nag = document.querySelector('.backup-nag');
+  if (now - last < BK_DAYS * 864e5 || now < snooze) { nag?.remove(); return; }
+  let n = 0;
+  try { const [r, t] = await Promise.all([get('/reports?limit=1'), get('/tours')]); n = (r.total || 0) + (t.rows?.length || 0); } catch { return; }
+  if (!n) { nag?.remove(); return; }
+  if (!nag) {
+    nag = document.createElement('div');
+    nag.className = 'backup-nag';
+    nag.setAttribute('role', 'status');
+    (document.querySelector('.test-banner') || document.body.firstChild)?.after(nag);
+    nag.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-bk-later]')) { localStorage.setItem(BK_SNOOZE, String(Date.now() + 864e5)); nag.remove(); toast('Rappel dans 24 h. La sauvegarde reste possible avec « Données de test » › Exporter.', 'info', 6000); }
+      if (e.target.closest('[data-bk-go]')) exportBackup();
+    });
+  }
+  const days = last ? Math.floor((now - last) / 864e5) : 0;
+  nag.innerHTML = `${icon('hdd')}<span class="grow"><b>${last ? `Dernière sauvegarde il y a ${days} jour${days > 1 ? 's' : ''}` : 'Aucune sauvegarde faite sur cet appareil'}</b> — vos rapports et tournées ne sont que dans ce navigateur : exportez-en une copie (fichier .zip) et rangez-la en lieu sûr.</span>
+    <button class="btn small primary" data-bk-go>${icon('download')}Sauvegarder maintenant</button><button class="btn small ghost" data-bk-later>Plus tard</button>`;
+}
+async function exportBackup() {
+  try {
+    const server = await localServer();
+    download(await server.exportAll(), `report-dresser-${DEMO ? 'demo' : 'sauvegarde'}-${new Date().toISOString().slice(0, 10)}.zip`);
+    localStorage.setItem(BK_LAST, String(Date.now()));
+    localStorage.removeItem(BK_SNOOZE);
+    document.querySelector('.backup-nag')?.remove();
+    toast('Sauvegarde téléchargée : gardez le fichier .zip (Téléchargements, OneDrive…). « Données de test » › Importer la remet en place.', 'success', 8000);
+  } catch (err) { toast(err.message, 'error', 7000); }
+}
 async function testTools() {
   const server = await localServer();
   const choice = await modal({
@@ -325,7 +363,7 @@ async function testTools() {
     ],
   });
   try {
-    if (choice === 'export') download(await server.exportAll(), `report-dresser-test-${new Date().toISOString().slice(0, 10)}.zip`);
+    if (choice === 'export') await exportBackup();
     if (choice === 'reset') {
       if (!(await confirmBox('Tout effacer', 'Comptes, rapports, photos et classeur importé seront supprimés de ce navigateur. Cette action est définitive.', 'Tout effacer', 'danger'))) return;
       await server.resetAll();

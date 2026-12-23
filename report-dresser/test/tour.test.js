@@ -11,6 +11,7 @@ import { parseCsv, readTable } from '../server/tours.js';
 import {
   fieldOfHeader, detectColumns, parseDate, parseLatLon, rowsToStops, geocodeQuery, optimizeOrder, routeLength, splitDays, wazeUrl, sanitizeTour, haversine,
   solveOrder, approxOrder, solveBalanced, splitTour, seqCost, planTrails, decodePolyline, splitGeometry, arrivalTimes, fmtMinutes, fmtDuration, EXACT_MAX,
+  parseDuration, onsiteOf, schedule, solveTimed, hhmm,
 } from '../shared/tour.js';
 
 // petit classeur .xlsx (chaînes en ligne, nombres) fabriqué pour le test
@@ -219,9 +220,9 @@ test('tournées : nettoyage des données reçues', () => {
   assert.equal(d.stops[0].day, 3);
   assert.equal(d.stops[0].done, true);
   assert.equal(d.start, null);
-  assert.deepEqual(d.plan, { objective: 'balanced', startTime: '08:00', onsite: 45 });
-  assert.deepEqual(sanitizeTour({ plan: { objective: 'distance', startTime: '07:30', onsite: 60 } }).plan, { objective: 'distance', startTime: '07:30', onsite: 60 });
-  assert.deepEqual(sanitizeTour({ plan: { objective: 'x', startTime: '25:00', onsite: -3 } }).plan, { objective: 'balanced', startTime: '08:00', onsite: 45 });
+  assert.deepEqual(d.plan, { objective: 'balanced', startTime: '08:00', onsite: 45, onsiteByType: {} });
+  assert.deepEqual(sanitizeTour({ plan: { objective: 'distance', startTime: '07:30', onsite: 60 } }).plan, { objective: 'distance', startTime: '07:30', onsite: 60, onsiteByType: {} });
+  assert.deepEqual(sanitizeTour({ plan: { objective: 'x', startTime: '25:00', onsite: -3 } }).plan, { objective: 'balanced', startTime: '08:00', onsite: 45, onsiteByType: {} });
 });
 
 test('tournées : fichiers Excel et CSV', async () => {
@@ -296,4 +297,63 @@ test('tournées : API (import, enregistrement, droits)', async (t) => {
   assert.equal((await t1('DELETE', `/tours/${id}`)).status, 200);
   assert.equal((await t1('GET', `/tours/${id}`)).status, 404);
   assert.equal((await t1('POST', '/tours/parse', Buffer.from('xx'))).status, 400);
+});
+
+test('tournées : durée d\'intervention (colonne, type, poste)', () => {
+  for (const [v, m] of [[45, 45], ['45', 45], ['45 min', 45], ['1h30', 90], ['1 h', 60], ['01:30', 90], ['1,5 h', 90], [0.03125, 45], ['', null], ['abc', null], [900, null]]) assert.equal(parseDuration(v), m, String(v));
+  for (const h of ['Durée', "Durée d'intervention", 'Temps sur place', "Temps d'intervention", 'Durée prévue']) assert.equal(fieldOfHeader(h), 'duration', h);
+  assert.equal(fieldOfHeader("Type d'intervention"), 'type');
+  const rows = [['Commune', 'Type', 'Durée'], ['Reims', 'VP', '1h'], ['Épernay', 'MES', '']];
+  const st = rowsToStops(rows, 0, { city: 0, type: 1, duration: 2 });
+  assert.deepEqual(st.map((s) => s.duration), [60, null]);
+  const plan = { onsite: 45, onsiteByType: { MES: 90 } };
+  assert.equal(onsiteOf(st[0], plan), 60, 'durée propre au poste');
+  assert.equal(onsiteOf(st[1], plan), 90, 'durée du type (casse et accents ignorés)');
+  assert.equal(onsiteOf({ type: 'Autre' }, plan), 45, 'durée par défaut');
+  const clean = sanitizeTour({ stops: [{ site: 'A', duration: 30, time: '25:00' }, { site: 'B', duration: 9999 }], plan: { onsite: 40, onsiteByType: { 'mes ': 70, VP: -5, x: 'a' } } });
+  assert.deepEqual(clean.stops.map((s) => [s.duration, s.time]), [[30, ''], [null, '']]);
+  assert.deepEqual(clean.plan.onsiteByType, { MES: 70 });
+});
+
+test('tournées : horaires avec rendez-vous (attente, retard)', () => {
+  assert.equal(hhmm('09:30'), 570);
+  assert.equal(hhmm('x'), null);
+  const sch = schedule([1800, 600, 900], '08:00', [45, 30, 60], [null, 570, 600]);
+  assert.deepEqual(sch.map((x) => [x.arrive, x.start, x.end, x.wait, x.late]), [[510, 510, 555, 0, 0], [565, 570, 600, 5, 0], [615, 615, 675, 0, 15]]);
+  assert.deepEqual(arrivalTimes([600, 600], '08:00', 45), [490, 545], 'sans rendez-vous : comme avant');
+  assert.deepEqual(schedule([600, null, 600], '08:00', 30).map((x) => x.arrive), [490, null, null], 'trajet inconnu : calcul arrêté');
+});
+
+test('tournées : ordre de passage qui respecte les heures de rendez-vous', () => {
+  // départ (0) et 4 postes sur une ligne : 0 — 1 — 2 — 3 — 4, 10 min entre voisins
+  const n = 5, T = new Float64Array(n * n);
+  for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) T[a * n + b] = Math.abs(a - b) * 600;
+  const opts = { fixedStart: true, startMin: 480, service: [0, 30, 30, 30, 30] };
+  // sans rendez-vous : dans l'ordre de la ligne
+  assert.deepEqual(solveTimed(T, T, n, { ...opts, rdv: [] }).seq, [0, 1, 2, 3, 4]);
+  // le poste 4 a rendez-vous à 8 h 45 : il passe en premier, sans retard
+  const r = solveTimed(T, T, n, { ...opts, rdv: [null, null, null, null, 525] });
+  assert.equal(r.seq[1], 4);
+  assert.deepEqual(r.late, []);
+  // rendez-vous intenable (8 h 05 au poste 4, à 40 min) : signalé
+  const k = solveTimed(T, T, n, { ...opts, rdv: [null, null, null, null, 485] });
+  assert.equal(k.seq[1], 4);
+  assert.equal(k.late.length, 1);
+  assert.equal(k.late[0].node, 4);
+  assert.equal(k.late[0].min, 35);
+  // plus de 9 postes : recherche locale, rendez-vous tenus
+  const m = 13, T2 = new Float64Array(m * m);
+  for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) T2[a * m + b] = Math.abs(a - b) * 300;
+  const rdv = Array(m).fill(null); rdv[12] = 8 * 60 + 70; rdv[2] = 13 * 60;
+  const big = solveTimed(T2, T2, m, { fixedStart: true, startMin: 480, service: Array(m).fill(20).fill(0, 0, 1), rdv, timeBudget: 2000 });
+  assert.equal(big.seq.length, m);
+  assert.deepEqual([...big.seq].sort((a, b) => a - b), [...Array(m).keys()]);
+  assert.deepEqual(big.late, []);
+});
+
+test('tournées : lien vers un rapport conservé par le nettoyage', () => {
+  const c = sanitizeTour({ stops: [{ site: 'A', report: { id: 12, status: 'valide', doc: 'X-1' } }, { site: 'B', report: { id: 'x' } }, { site: 'C', report: { id: 3, status: 'pirate' } }] });
+  assert.deepEqual(c.stops[0].report, { id: 12, status: 'valide', doc: 'X-1' });
+  assert.equal(c.stops[1].report, undefined);
+  assert.equal(c.stops[2].report.status, 'brouillon');
 });
