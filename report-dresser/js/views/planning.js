@@ -20,6 +20,8 @@ const load = (k, store = localStorage) => { try { return JSON.parse(store.getIte
 const save = (k, v, store = localStorage) => { try { store.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 const title = (s) => s.site || [s.address, s.city].filter(Boolean).join(', ') || s.gi || 'Intervention';
 const jour = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
+// date lue dans le fichier : jour (« 15/03/2027 ») ou mois (« 03/2027 »)
+const fileDate = (s) => (s.date ? fmtDate(s.date) : s.month ? `${s.month.slice(5)}/${s.month.slice(0, 4)}` : s.dateText || '');
 const hm = (min) => { const m = Math.round(min); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`; };
 
 // techniciens de la démo (fictifs) : points de départ à des adresses publiques (communes)
@@ -62,7 +64,7 @@ export default async function planning(main) {
   // ---------- 1. fichier ----------
   const fileBody = $('#p-file-body', main);
   function drawFile() {
-    const n = st.stops.length, placed = st.stops.filter(hasPos).length, dated = st.stops.filter((s) => s.date).length;
+    const n = st.stops.length, placed = st.stops.filter(hasPos).length, dated = st.stops.filter((s) => s.date || s.month).length;
     const pending = st.stops.filter((s) => s.geo === 'pending').length;
     fileBody.innerHTML = `
       ${n ? `<div class="plan-file-ok">${icon('sheet')}<div class="grow"><b>${esc(st.file || 'Fichier')}</b>
@@ -74,7 +76,7 @@ export default async function planning(main) {
         ${icon('sheet')}<p><b>Déposez le fichier des interventions prévues ici</b> ou cliquez pour le choisir<br><small class="muted">Excel (.xlsx, .xlsm) ou CSV — une ligne par intervention</small></p>
         <input type="file" id="file" hidden>
       </div>
-      <p class="small muted" ${n ? 'hidden' : ''}>Colonnes utiles : poste, adresse, code postal, commune, <b>date</b> (échéance, date souhaitée ou date fixée), heure de RDV, durée, type, n° GI, n° de série, client, et <b>technicien</b> si certaines interventions sont déjà attribuées.
+      <p class="small muted" ${n ? 'hidden' : ''}>Colonnes utiles : poste, adresse, code postal, commune, <b>date</b> (échéance au jour ou au mois, date souhaitée ou date fixée ; s'il y a plusieurs dates, l'échéance est prise de préférence), heure de RDV, durée, type, n° GI, n° de série, client, et <b>technicien</b> si certaines interventions sont déjà attribuées.
         <button class="linklike" id="example">Télécharger un exemple de fichier annuel</button></p>
       <div id="f-step"></div>`;
     const drop = $('#drop', fileBody), file = $('#file', fileBody);
@@ -113,7 +115,7 @@ export default async function planning(main) {
   function autoPeriod(stops) {
     const today = new Date().toISOString().slice(0, 10);
     const years = {};
-    for (const s of stops) if (s.date) years[s.date.slice(0, 4)] = (years[s.date.slice(0, 4)] || 0) + 1;
+    for (const s of stops) { const y = (s.date || s.month || '').slice(0, 4); if (y) years[y] = (years[y] || 0) + 1; }
     const y = Object.entries(years).sort((a, b) => b[1] - a[1])[0]?.[0];
     if (!y) return { from: today, to: isoOf(dayNum(today) + 364) }; // pas de date : les 12 prochains mois
     const from = `${y}-01-01` > today ? `${y}-01-01` : today;
@@ -242,7 +244,7 @@ export default async function planning(main) {
         <label class="field w-sm"><span class="lbl">Du</span><input type="date" data-r="from" value="${esc(R.from)}"></label>
         <label class="field w-sm"><span class="lbl">Au</span><input type="date" data-r="to" value="${esc(R.to)}"></label>
         <label class="field w-lg"><span class="lbl">La date du fichier est…</span><select data-r="dateMode">
-          <option value="deadline" ${R.dateMode === 'deadline' ? 'selected' : ''}>une échéance : à faire au plus tard ce jour-là</option>
+          <option value="deadline" ${R.dateMode === 'deadline' ? 'selected' : ''}>une échéance : à faire au plus tard à cette date (ou dans ce mois)</option>
           <option value="target" ${R.dateMode === 'target' ? 'selected' : ''}>une date souhaitée : à quelques jours près</option>
           <option value="fixed" ${R.dateMode === 'fixed' ? 'selected' : ''}>une date imposée : ce jour-là exactement</option></select></label>
         ${R.dateMode === 'deadline' ? `<label class="field w-sm"><span class="lbl">Au plus tôt (jours avant)</span><input type="number" min="0" max="365" data-r="before" value="${R.before}"></label>` : ''}
@@ -380,7 +382,7 @@ export default async function planning(main) {
           const s = S.get(id);
           pts.push([s.lat, s.lon]);
           L.circleMarker([s.lat, s.lon], { radius: 6, color: '#fff', weight: 1.5, fillColor: t.color, fillOpacity: 0.95 })
-            .bindPopup(`<b>${esc(title(s))}</b><br>${esc([s.postcode, s.city].filter(Boolean).join(' '))}<br>${esc(t.tech.name)} · ${esc(jour(d.date))}${s.date ? `<br><small>Date du fichier : ${esc(fmtDate(s.date))}</small>` : ''}`).addTo(map);
+            .bindPopup(`<b>${esc(title(s))}</b><br>${esc([s.postcode, s.city].filter(Boolean).join(' '))}<br>${esc(t.tech.name)} · ${esc(jour(d.date))}${s.date || s.month ? `<br><small>Date du fichier : ${esc(fileDate(s))}</small>` : ''}`).addTo(map);
         }
         if (t.tech.base) {
           pts.push([t.tech.base.lat, t.tech.base.lon]);
@@ -395,7 +397,7 @@ export default async function planning(main) {
 
   // ---------- sorties ----------
   const HEAD = ['Date', 'Heure de RDV', 'N° GI', 'Poste', 'Adresse', 'Code postal', 'Commune', 'N° de série', 'Type', 'Durée (min)', 'Client', 'Contact', 'Remarque', 'Latitude', 'Longitude'];
-  const noteOf = (s) => [s.date && s.date !== st.res.byId[s.id]?.date ? `${st.rules.dateMode === 'deadline' ? 'Échéance' : 'Date prévue'} : ${fmtDate(s.date)}` : '', s.note].filter(Boolean).join(' — ');
+  const noteOf = (s) => [(s.date && s.date !== st.res.byId[s.id]?.date) || s.month ? `${st.rules.dateMode === 'deadline' ? 'Échéance' : 'Date prévue'} : ${fileDate(s)}` : '', s.note].filter(Boolean).join(' — ');
   const lineOf = (s, p) => [p ? fmtDate(p.date) : '', s.time, s.gi, s.site, s.address, s.postcode, s.city, s.serial, s.type, s.duration ?? '', s.client, s.contact, noteOf(s), hasPos(s) ? (+s.lat).toFixed(6) : '', hasPos(s) ? (+s.lon).toFixed(6) : ''];
   const csvOf = (rows) => '\uFEFF' + rows.map((r) => r.map((v) => { v = String(v ?? ''); return /[;"\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }).join(';')).join('\r\n');
   const slug = (x) => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'technicien';

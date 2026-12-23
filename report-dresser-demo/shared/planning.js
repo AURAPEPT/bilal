@@ -81,6 +81,12 @@ const lastLE = (arr, x) => { let lo = 0, hi = arr.length - 1, r = -1; while (lo 
  * rules : PLAN_DEFAULTS + { from: 'AAAA-MM-JJ', to: 'AAAA-MM-JJ' }
  * -> { techs: [{ days: [{ date, ids, minutes, km }], count, minutes, km, workdays }], byId, unplanned, late, unknownTechs }
  */
+// premier et dernier jour d'un mois « AAAA-MM »
+export function monthSpan(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  return [dayNum(`${ym}-01`), dayNum(new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10))];
+}
+
 export function planYear(stops, techs, rules = {}) {
   const R = { ...PLAN_DEFAULTS, ...rules };
   const from = dayNum(R.from), to = dayNum(R.to);
@@ -113,7 +119,15 @@ export function planYear(stops, techs, rules = {}) {
     if (!hasPos(s)) { unplanned.push({ id: s.id, reason: 'adresse non placée sur la carte' }); continue; }
     const d = s.date ? dayNum(s.date) : null;
     let e = from, l = to, fixed = false, isLate = false;
-    if (d !== null) {
+    const mo = !s.date && /^\d{4}-\d{2}$/.test(s.month || '') ? monthSpan(s.month) : null;
+    if (mo) {
+      // échéance au mois (« 03/2027 ») : dans le mois, ou avant selon les règles
+      const [m0, m1] = mo;
+      if (R.dateMode === 'fixed') { e = m0; l = m1; }
+      else if (R.dateMode === 'target') { e = m0 - R.tolerance; l = m1 + R.tolerance; }
+      else if (m1 < from) { isLate = true; e = from; l = from + Math.max(R.before, 7); }
+      else { e = Math.min(m0, m1 - R.before); l = m1; }
+    } else if (d !== null) {
       if (R.dateMode === 'fixed' || s.time) { e = l = d; fixed = true; }
       else if (R.dateMode === 'target') { e = d - R.tolerance; l = d + R.tolerance; }
       else if (d < from) { isLate = true; e = from; l = from + Math.max(R.before, 7); }
