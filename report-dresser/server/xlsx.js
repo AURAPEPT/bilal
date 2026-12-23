@@ -15,6 +15,12 @@ const encode = (s) => String(s)
   // caractères de contrôle interdits en XML
   .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
 
+// format de nombre Excel qui affiche une date au mois, sans jour ni heure (« mmm-yy », « mm/yyyy », « mmmm yyyy »)
+export function isMonthFormat(code) {
+  const c = String(code).split(';')[0].replace(/"[^"]*"/g, '').replace(/\\./g, '').replace(/\[[^\]]*\]/g, '').toLowerCase();
+  return /y/.test(c) && /m/.test(c) && !/[dhs]/.test(c);
+}
+
 export function colToNum(col) { let n = 0; for (const ch of col) n = n * 26 + (ch.charCodeAt(0) - 64); return n; }
 export function numToCol(n) { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
 export function splitRef(ref) { const m = /^([A-Z]+)(\d+)$/.exec(ref); return { col: m[1], row: +m[2] }; }
@@ -60,14 +66,18 @@ export class Workbook {
     }
     const st = wb.zip.file('xl/styles.xml');
     wb.textStyles = new Set();
+    wb.monthStyles = new Set(); // dates affichées au mois (« mars-27 », « 03/2027 ») : échéances au mois
     if (st) {
       const x = await st.async('string');
+      const monthFmts = new Set(['17']); // 17 : format intégré « mmm-yy »
+      for (const m of x.matchAll(/<numFmt\b[^>]*?numFmtId="(\d+)"[^>]*?formatCode="([^"]*)"/g)) if (isMonthFormat(decode(m[2]))) monthFmts.add(m[1]);
       const xfs = /<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/.exec(x);
       if (xfs) {
         let i = 0;
         for (const m of xfs[1].matchAll(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g)) {
           const id = /numFmtId="(\d+)"/.exec(m[0]);
           if (id && id[1] === '49') wb.textStyles.add(i);
+          if (id && monthFmts.has(id[1])) wb.monthStyles.add(i);
           i++;
         }
       }
@@ -87,7 +97,8 @@ export class Workbook {
   }
 
   // Lit toutes les cellules d'une feuille : { A1: valeur }
-  async readSheet(sheet) {
+  // monthText : une date affichée au mois (sans jour) est rendue sous la forme « MM/AAAA »
+  async readSheet(sheet, { monthText = false } = {}) {
     const xml = await this.xml(sheet);
     const out = {};
     for (const m of xml.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
@@ -104,6 +115,10 @@ export class Workbook {
       else if (t === 'b') v = vm ? vm[1] === '1' : null;
       else if (t === 'e') v = vm ? { err: vm[1] } : null;
       else if (vm) v = Number(vm[1]);
+      if (monthText && typeof v === 'number' && v > 20000 && v < 80000 && this.monthStyles.size) {
+        const s = /\bs="(\d+)"/.exec(attrs);
+        if (s && this.monthStyles.has(+s[1])) { const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 864e5); v = `${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`; }
+      }
       const f = /<f\b[^>]*>([\s\S]*?)<\/f>/.exec(body);
       if (v === null && !f) continue;
       out[ref[1]] = f ? { v, f: decode(f[1]) } : v;

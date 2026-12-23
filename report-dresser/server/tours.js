@@ -67,7 +67,7 @@ export async function readTable(buf) {
     sheets = [];
     for (const name of wb.sheetOrder.slice(0, MAX_SHEETS)) {
       let rows;
-      try { rows = cellsToRows(await wb.readSheet(name)); } catch { continue; } // feuille graphique, etc.
+      try { rows = cellsToRows(await wb.readSheet(name, { monthText: true })); } catch { continue; } // feuille graphique, etc.
       if (rows.some((r) => r && r.some((v) => String(v).trim() !== ''))) sheets.push({ name, rows });
     }
   } else if (b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0) {

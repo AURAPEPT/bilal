@@ -7,7 +7,11 @@ export const TOUR_FIELDS = [
   { key: 'address', label: 'Adresse', re: /\b(adresse|adr|rue|voie)s?\b/, not: /\b(mail|e-mail|email|courriel|ip)\b/ },
   { key: 'postcode', label: 'Code postal', re: /\b(code postal|cp|c p|postal)s?\b/ },
   { key: 'city', label: 'Commune', re: /\b(commune|ville|localite|city)s?\b/ },
-  { key: 'date', label: 'Date', re: /\b(date|jour|echeance|prevue?|planifiee?|rdv|passage)s?\b/ },
+  // plusieurs colonnes de dates : l'échéance ou la date prévue l'emporte ; une date passée (dernière visite,
+  // mise en service…) n'est pas prise d'office
+  { key: 'date', label: 'Date', re: /\b(date|jour|echeance|butoir|prevue?|planifiee?|rdv|passage|prochaine? (?:visite|verif\w*|vp|vpe|intervention|controle))s?\b/,
+    prefer: /\b(echeances?|butoir|limite|prochaine?|prevues?|planifiees?|a faire|souhaitees?|rdv)\b/,
+    not: /\b(derniere?|precedente?|realisee?|realisation|effectuee?|faite|creation|mise en service|installation|pose|fabrication|naissance|modification|mise a jour|saisie|maj)\b/ },
   { key: 'time', label: 'Heure de RDV', re: /\b(heure|horaire|creneau)s?\b/ },
   // durée prévue sur place : « Durée », « Durée d'intervention », « Temps sur place », « Temps d'intervention »
   { key: 'duration', label: 'Durée d’intervention (min)', re: /\b(durees?|temps sur place|temps d intervention|temps inter|temps passe)\b/ },
@@ -39,7 +43,7 @@ export function fieldOfHeader(h) {
   if (!n || n.length > 60) return null;
   let best = null;
   for (const f of TOUR_FIELDS) {
-    if (f.not && f.not.test(n)) continue;
+    if (f.not && f.not.test(n) && !(f.prefer && f.prefer.test(n))) continue;
     const m = f.re.exec(n);
     if (m && (!best || m.index < best.at)) best = { key: f.key, at: m.index };
   }
@@ -51,10 +55,13 @@ export function detectColumns(rows) {
   let best = { headerRow: -1, map: {}, score: 0 };
   for (let r = 0; r < Math.min(rows.length, 15); r++) {
     const map = {};
+    const pref = {};
     (rows[r] || []).forEach((v, c) => {
       if (typeof cell(v) !== 'string') return;
       const k = fieldOfHeader(v);
-      if (k && map[k] === undefined) map[k] = c;
+      if (!k) return;
+      const p = TOUR_FIELDS.find((f) => f.key === k).prefer?.test(norm(v)) ? 1 : 0;
+      if (map[k] === undefined || p > pref[k]) { map[k] = c; pref[k] = p; }
     });
     const score = Object.keys(map).length;
     if (score > best.score) best = { headerRow: r, map, score };
@@ -64,6 +71,21 @@ export function detectColumns(rows) {
 }
 
 // date Excel (numéro de série) ou texte jj/mm/aaaa, aaaa-mm-jj… -> AAAA-MM-JJ
+// échéance donnée au mois : « 03/2027 », « 2027-03 », « mars 2027 », « mars-27 » -> « 2027-03 »
+const MONTHS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
+export function parseMonth(v) {
+  const s = text(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  let m = /^(\d{1,2}) (\d{4})$/.exec(s), y, mo;
+  if (m) { mo = +m[1]; y = +m[2]; }
+  else if ((m = /^(\d{4}) (\d{1,2})$/.exec(s))) { y = +m[1]; mo = +m[2]; }
+  else if ((m = /^([a-z]{3,9}) (\d{4}|\d{2})$/.exec(s))) {
+    const hits = MONTHS.filter((x) => x.startsWith(m[1])); // « juil » : juillet ; « jui » : ambigu
+    if (hits.length !== 1) return null;
+    mo = MONTHS.indexOf(hits[0]) + 1; y = m[2].length === 2 ? 2000 + +m[2] : +m[2];
+  } else return null;
+  return mo >= 1 && mo <= 12 && y >= 1990 && y <= 2100 ? `${y}-${String(mo).padStart(2, '0')}` : null;
+}
+
 export function parseDate(v) {
   const x = cell(v);
   const iso = (y, m, d) => {
@@ -156,7 +178,11 @@ export function rowsToStops(rows, headerRow, map) {
       ...(map.tech !== undefined && map.tech !== null && map.tech !== '' && text(at(row, 'tech')) ? { tech: text(at(row, 'tech')).slice(0, 80) } : {}),
       lat: null, lon: null, geo: 'pending', geoLabel: '', done: false,
     };
-    if (!s.date && text(at(row, 'date'))) s.dateText = text(at(row, 'date')).slice(0, 40);
+    if (!s.date && text(at(row, 'date'))) {
+      s.dateText = text(at(row, 'date')).slice(0, 40);
+      const mo = parseMonth(at(row, 'date'));
+      if (mo) s.month = mo; // programmation : à faire dans le mois (ou avant, selon les règles)
+    }
     const lat = num(at(row, 'lat')), lon = num(at(row, 'lon'));
     const gps = validLatLon(lat, lon) ? { lat, lon } : parseLatLon(at(row, 'gps'));
     if (gps) Object.assign(s, gps, { geo: 'file' });

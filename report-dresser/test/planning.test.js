@@ -2,8 +2,11 @@
 // Données 100 % fictives (positions tirées au hasard autour de deux points de départ).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planYear, holidaysFR, easter, isoOf, dayNum, weekday, parseAbsences, techIndex } from '../shared/planning.js';
-import { rowsToStops, detectColumns, fieldOfHeader } from '../shared/tour.js';
+import { planYear, monthSpan, holidaysFR, easter, isoOf, dayNum, weekday, parseAbsences, techIndex } from '../shared/planning.js';
+import { rowsToStops, detectColumns, fieldOfHeader, parseMonth } from '../shared/tour.js';
+import { isMonthFormat } from '../server/xlsx.js';
+import { readTable } from '../server/tours.js';
+import JSZip from 'jszip';
 
 // générateur pseudo-aléatoire reproductible
 const rnd = (seed) => () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
@@ -164,4 +167,56 @@ test('planification : performance (2 000 interventions, 4 techniciens)', () => {
   assert.ok(ms < 15000, `${ms} ms`);
   assert.equal(Object.keys(res.byId).length + res.unplanned.length, 2000);
   console.log(`# 2 000 interventions : ${ms} ms, ${res.unplanned.length} non planifiées, ${res.techs.map((x) => `${x.count} en ${x.days.length} j`).join(' / ')}`);
+});
+
+test('planification : échéances au mois et colonne d\'échéance', async () => {
+  // lecture
+  for (const [x, ym] of [['03/2027', '2027-03'], ['2027-03', '2027-03'], ['mars 2027', '2027-03'], ['Mars-27', '2027-03'], ['févr. 2027', '2027-02'],
+    ['Nov-27', '2027-11'], ['juil. 27', '2027-07'], ['décembre 2027', '2027-12'], ['jui 2027', null], ['13/2027', null], ['12/05', null], ['15/03/2027', null], ['marché 2027', null]]) {
+    assert.equal(parseMonth(x), ym, x);
+  }
+  assert.deepEqual(monthSpan('2027-02').map(isoOf), ['2027-02-01', '2027-02-28']);
+  // plusieurs colonnes de dates : l'échéance l'emporte, une date passée n'est pas prise d'office
+  assert.equal(fieldOfHeader('Date dernière visite'), null);
+  assert.equal(fieldOfHeader('Date de mise en service'), null);
+  assert.equal(fieldOfHeader('Prochaine VP'), 'date');
+  assert.equal(fieldOfHeader('Date de réalisation prévue'), 'date');
+  assert.equal(detectColumns([['Poste', 'Commune', 'Date', 'Échéance']]).map.date, 3);
+  assert.equal(detectColumns([['Poste', 'Commune', 'Date dernière visite', 'Date échéance', 'Date création']]).map.date, 3);
+  const { map } = detectColumns([['Poste', 'Commune', 'Échéance'], ['P1', 'Reims', 'mars 2027'], ['P2', 'Reims', '15/04/2027']]);
+  const st = rowsToStops([['Poste', 'Commune', 'Échéance'], ['P1', 'Reims', 'mars 2027'], ['P2', 'Reims', '15/04/2027']], 0, map);
+  assert.equal(st[0].month, '2027-03'); assert.equal(st[0].date, null); assert.equal(st[0].dateText, 'mars 2027');
+  assert.equal(st[1].date, '2027-04-15'); assert.equal(st[1].month, undefined);
+
+  // programmation : dans le mois de l'échéance (ou avant selon « au plus tôt »)
+  const r = rnd(5);
+  const stops = around(A, 30, r, 'm', () => ({ month: '2027-03' }));
+  const res = planYear(stops, techs(), { ...period });
+  assert.equal(res.unplanned.length, 0);
+  for (const x of stops) { const d = res.byId[x.id].date; assert.ok(d >= '2027-03-01' && d <= '2027-03-31', d); }
+  const early = planYear(stops, techs(), { ...period, before: 60 });
+  for (const x of stops) { const d = early.byId[x.id].date; assert.ok(d >= isoOf(dayNum('2027-03-31') - 60) && d <= '2027-03-31', d); }
+  const fixed = planYear(stops, techs(), { ...period, dateMode: 'fixed' });
+  for (const x of stops) { const d = fixed.byId[x.id].date; assert.ok(d >= '2027-03-01' && d <= '2027-03-31', d); }
+  const late = planYear([{ id: 'r', ...A, month: '2026-11' }], techs(), { ...period });
+  assert.deepEqual(late.late, ['r']);
+
+  // Excel : cellule date affichée au mois (« mmm-yy ») lue « MM/AAAA »
+  assert.ok(isMonthFormat('mmm-yy') && isMonthFormat('[$-40C]mmmm\\ yyyy;@') && isMonthFormat('mm/yyyy'));
+  assert.ok(!isMonthFormat('dd/mm/yyyy') && !isMonthFormat('m/d/yy') && !isMonthFormat('h:mm') && !isMonthFormat('mm:ss') && !isMonthFormat('0.00'));
+  const serial = (iso) => Math.round((Date.parse(iso) - Date.UTC(1899, 11, 30)) / 864e5);
+  const z = new JSZip();
+  z.file('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
+  z.file('xl/workbook.xml', '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Année" sheetId="1" r:id="rId1"/></sheets></workbook>');
+  z.file('xl/_rels/workbook.xml.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+  z.file('xl/styles.xml', '<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="mmm\\-yy"/></numFmts><cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="14" applyNumberFormat="1"/></cellXfs></styleSheet>');
+  const c = (ref, v, st) => (typeof v === 'number' ? `<c r="${ref}"${st ? ` s="${st}"` : ''}><v>${v}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t>${v}</t></is></c>`);
+  z.file('xl/worksheets/sheet1.xml', `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+    <row r="1">${c('A1', 'Poste')}${c('B1', 'Commune')}${c('C1', 'Échéance')}</row>
+    <row r="2">${c('A2', 'P1')}${c('B2', 'Reims')}${c('C2', serial('2027-03-01'), 1)}</row>
+    <row r="3">${c('A3', 'P2')}${c('B3', 'Reims')}${c('C3', serial('2027-04-15'), 2)}</row></sheetData></worksheet>`);
+  const [sh] = await readTable(await z.generateAsync({ type: 'nodebuffer' }));
+  const xs = rowsToStops(sh.rows, sh.headerRow, sh.map);
+  assert.equal(xs[0].month, '2027-03'); assert.equal(xs[0].dateText, '03/2027');
+  assert.equal(xs[1].date, '2027-04-15');
 });
