@@ -48,6 +48,10 @@ test('tournées : intitulés de colonnes, dates, coordonnées', () => {
   assert.equal(fieldOfHeader('N° GI'), 'gi');
   assert.equal(fieldOfHeader('GI'), 'gi');
   assert.equal(fieldOfHeader("N° d'intervention"), 'gi');
+  for (const h of ['N° intervention', "Numéro d'intervention", 'Numéro intervention', "Numéro de l'intervention", "N° de l'intervention", 'Num intervention',
+    'Intervention N°', 'Réf. intervention', 'Référence intervention', "Bon d'intervention", 'Code intervention', 'ID intervention', 'Numéro GI']) assert.equal(fieldOfHeader(h), 'gi', h);
+  for (const [h, k] of [["Date d'intervention", 'date'], ["Heure d'intervention", 'time'], ["Lieu d'intervention", 'site'], ["Adresse d'intervention", 'address'],
+    ["Nature de l'intervention", 'type'], ["Motif d'intervention", 'type'], ['Interventions', 'type']]) assert.equal(fieldOfHeader(h), k, h);
   assert.equal(fieldOfHeader("Type d'intervention"), 'type');
   assert.equal(fieldOfHeader('Intervention'), 'type');
   assert.equal(fieldOfHeader('Origine'), null);

@@ -9,7 +9,9 @@ export const TOUR_FIELDS = [
   { key: 'city', label: 'Commune', re: /\b(commune|ville|localite|city)s?\b/ },
   { key: 'date', label: 'Date', re: /\b(date|jour|echeance|prevue?|planifiee?|rdv|passage)s?\b/ },
   { key: 'time', label: 'Heure', re: /\b(heure|horaire|creneau)s?\b/ },
-  { key: 'gi', label: 'N° GI', re: /\b(gi|n gi|num gi|numero gi|n d intervention|numero d intervention|n intervention|ordre de travail|ot)s?\b/ },
+  // n° GI = n° d'intervention : « N° d'intervention », « Numéro de l'intervention », « Intervention N° », « Bon d'intervention »…
+  // (« Type d'intervention » ou « Intervention » seul restent le type)
+  { key: 'gi', label: 'N° GI (n° d’intervention)', re: /\b(gi|n gi|num gi|numero gi|ordre de travail|ot|(?:n|num|numero|ref|reference|bon|code|id)(?: (?:de l|de la|de|du|d))? interventions?|interventions? n)s?\b/ },
   { key: 'serial', label: 'N° de série', re: /\b(serie|n serie|serial|sn|ns)s?\b/ },
   { key: 'type', label: 'Type d’intervention', re: /\b(type|nature|operation|intervention|prestation|motif)s?\b/ },
   { key: 'client', label: 'Client', re: /\b(client|demandeur|detenteur|donneur d ordre|exploitant)s?\b/ },
