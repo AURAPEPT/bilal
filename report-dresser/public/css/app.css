@@ -865,6 +865,7 @@ tr.inactive td { opacity: .55; }
 .tp-legend span { display: flex; align-items: center; gap: 7px; }
 .tp-legend i { width: 22px; height: 0; border-top: 4px solid #2d60a2; border-radius: 2px; }
 .tp-legend i.back { border-top: 3px dashed #2d60a2; opacity: .8; }
+.tag-gi { background: #0f2a4a; border-color: #0f2a4a; color: #fff; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .pill-onsite { background: var(--bg); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); }
 
 /* ---------- feuille de route imprimable (plan de tournée d'une journée) ---------- */
@@ -889,9 +890,12 @@ tr.inactive td { opacity: .55; }
 .tps-map { display: block; width: 100%; height: auto; margin: 0 0 9px; border: 1px solid #cbd5e1; border-radius: 6px; }
 .tps-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .tps-table th { text-align: left; font-size: 8.5px; text-transform: uppercase; letter-spacing: .05em; color: #fff; background: #1e3a6b; padding: 5px 6px; }
-.tps-table th:nth-child(1) { width: 5%; } .tps-table th:nth-child(2) { width: 8.5%; } .tps-table th:nth-child(3) { width: 8.5%; } .tps-table th:nth-child(4) { width: 8.5%; }
-.tps-table th:nth-child(5) { width: 25.5%; } .tps-table th:nth-child(6) { width: 12%; } .tps-table th:nth-child(7) { width: 12%; } .tps-table th:nth-child(8) { width: 12%; } .tps-table th:nth-child(9) { width: 8%; text-align: center; }
-.tps-table th:nth-child(3) { background: #2d60a2; }
+.tps-table th:nth-child(1) { width: 4.5%; } .tps-table th:nth-child(2) { width: 8.5%; } .tps-table th:nth-child(3) { width: 7.5%; } .tps-table th:nth-child(4) { width: 8%; } .tps-table th:nth-child(5) { width: 7.5%; }
+.tps-table th:nth-child(6) { width: 23.5%; } .tps-table th:nth-child(7) { width: 11%; } .tps-table th:nth-child(8) { width: 11.5%; } .tps-table th:nth-child(9) { width: 11.5%; } .tps-table th:nth-child(10) { width: 6.5%; text-align: center; }
+.tps-table th:nth-child(4) { background: #2d60a2; }
+.tps-table th { padding: 5px 4px; } .tps-table td { padding: 6px 4px; }
+.tps-gi b { font-size: 11px; color: #0f172a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tps-gi span { color: #94a3b8; }
 .tps-table td.tps-o > b { display: inline-block; padding: 1px 6px; border-radius: 4px; background: #e8eef8; color: #1e3a6b; font-size: 11px; white-space: nowrap; }
 .tps-table td { padding: 6px; border-bottom: 1px solid #cbd5e1; vertical-align: top; overflow-wrap: anywhere; }
 .tps-table tbody tr:nth-child(even):not(.tps-edge) td { background: #f8fafc; }

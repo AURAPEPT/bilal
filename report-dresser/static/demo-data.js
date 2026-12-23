@@ -92,11 +92,12 @@ export const CLIENTS = [
   { name: 'Client Démo 2', address: '2 avenue Fictive, 00000 Exempleville', departement: '08' },
 ];
 
-// tournées de démonstration : postes fictifs placés au centre de communes (coordonnées du
+// tournées de démonstration (n° GI fictifs) : postes fictifs placés au centre de communes (coordonnées du
 // service de géocodage de l'IGN). [jour (0 = aujourd'hui), poste, code postal, commune, lat, lon, type, heure, remarque]
 const DEMO_TOURS = [
   {
-    key: 'marne', name: 'Tournée de démonstration (Marne)', serial: 1234500101, start: null, roundTrip: false,
+    key: 'marne-2', replaces: 'Tournée de démonstration (Marne)', gi: 101,
+    name: 'Tournée de démonstration (Marne)', serial: 1234500101, start: null, roundTrip: false,
     stops: [
       [0, 'Poste démo Reims Nord', '51100', 'Reims', 49.250948, 4.055595, 'VP', '', 'Exemple fictif : clé à demander au gardien'],
       [0, 'Poste démo Tinqueux', '51430', 'Tinqueux', 49.249951, 3.989012, 'VP'],
@@ -116,7 +117,7 @@ const DEMO_TOURS = [
   {
     // deux journées simples, déjà dans le meilleur ordre (calcul par la route) : une boucle à l'ouest,
     // une boucle à l'est, départ et retour à l'agence, 45 min d'intervention par poste
-    key: 'idf-2', replaces: 'Tournée de démonstration (Île-de-France)',
+    key: 'idf-3', replaces: 'Tournée de démonstration (Île-de-France)', gi: 201,
     name: 'Tournée de démonstration (Île-de-France)', serial: 1234500201,
     start: { label: 'Agence démo (Rungis)', lat: 48.749989, lon: 2.351473 }, roundTrip: true,
     plan: { objective: 'balanced', startTime: '08:00', onsite: 45 },
@@ -147,7 +148,7 @@ function seedTours(db) {
   for (const t of DEMO_TOURS) {
     if (done.includes(t.key)) continue;
     const stops = t.stops.map(([d, site, postcode, city, lat, lon, type, time = '', note = ''], i) => ({
-      id: 's' + (i + 1), site, address: '', postcode, city, date: day(d), time, serial: String(t.serial + i), type, client: 'Client Démo 1',
+      id: 's' + (i + 1), gi: 'GI' + String(t.gi + i).padStart(4, '0'), site, address: '', postcode, city, date: day(d), time, serial: String(t.serial + i), type, client: 'Client Démo 1',
       contact: '', note, lat, lon, geo: 'ok', geoLabel: city, done: false, day: null,
     }));
     const data = JSON.stringify({ stops, start: t.start, roundTrip: t.roundTrip, ...(t.plan ? { plan: t.plan } : {}), source: { file: 'exemple fictif', sheet: '' } });

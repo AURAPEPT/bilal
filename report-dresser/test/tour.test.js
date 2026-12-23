@@ -45,6 +45,12 @@ test('tournées : intitulés de colonnes, dates, coordonnées', () => {
   assert.equal(fieldOfHeader('Adresse mail'), null);
   assert.equal(fieldOfHeader('Observations'), 'note');
   assert.equal(fieldOfHeader('CP'), 'postcode');
+  assert.equal(fieldOfHeader('N° GI'), 'gi');
+  assert.equal(fieldOfHeader('GI'), 'gi');
+  assert.equal(fieldOfHeader("N° d'intervention"), 'gi');
+  assert.equal(fieldOfHeader("Type d'intervention"), 'type');
+  assert.equal(fieldOfHeader('Intervention'), 'type');
+  assert.equal(fieldOfHeader('Origine'), null);
   const d = detectColumns(ROWS);
   assert.equal(d.headerRow, 2);
   assert.deepEqual(d.map, { date: 0, site: 1, address: 2, postcode: 3, city: 4, serial: 5, type: 6, note: 7 });
@@ -61,6 +67,17 @@ test('tournées : intitulés de colonnes, dates, coordonnées', () => {
   assert.deepEqual(parseLatLon('49,25 ; 4,05'), { lat: 49.25, lon: 4.05 });
   assert.equal(parseLatLon('0 0'), null);
   assert.equal(parseLatLon('Reims'), null);
+});
+
+test('tournées : n° GI lu dans le fichier et conservé', () => {
+  const rows = [['N° GI', 'Poste', 'Commune', 'Type d’intervention'], ['GI0001', 'Poste démo A', 'Reims', 'VP'], [1234, 'Poste démo B', 'Épernay', 'MES']];
+  const { headerRow, map } = detectColumns(rows);
+  assert.deepEqual(map, { gi: 0, site: 1, city: 2, type: 3 });
+  const stops = rowsToStops(rows, headerRow, map);
+  assert.deepEqual(stops.map((s) => s.gi), ['GI0001', '1234']);
+  const t = sanitizeTour({ stops: [{ ...stops[0], gi: 'GI' + '9'.repeat(60) }, { site: 'sans GI' }] });
+  assert.equal(t.stops[0].gi.length, 40);
+  assert.equal(t.stops[1].gi, '');
 });
 
 test('tournées : lignes -> arrêts', () => {
