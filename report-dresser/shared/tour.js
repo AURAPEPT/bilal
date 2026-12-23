@@ -3,34 +3,44 @@
 // l'interface et les tests.
 
 export const TOUR_FIELDS = [
-  { key: 'site', label: 'Poste / site', re: /\b(poste|site|lieu|installation|point de comptage|pdc|pce|emplacement|nom du poste|libelle)s?\b/ },
+  // plusieurs colonnes « poste » : la désignation (nom) l'emporte sur le code
+  { key: 'site', label: 'Poste / site', re: /\b(poste|site|lieu|installation|point de comptage|pdc|emplacement|nom du poste|libelle)s?\b/,
+    prefer: /\b(designation|nom|libelle|raison sociale|enseigne)\b/ },
+  // « N° rue » + « Rue » : le numéro est ajouté devant la rue
+  { key: 'number', label: 'N° dans la rue', re: /\b(n rue|n de rue|n de la rue|num rue|numero de rue|numero rue|n voie|n de voie|numero de voie|no rue)\b/ },
   { key: 'address', label: 'Adresse', re: /\b(adresse|adr|rue|voie)s?\b/, not: /\b(mail|e-mail|email|courriel|ip)\b/ },
   { key: 'postcode', label: 'Code postal', re: /\b(code postal|cp|c p|postal)s?\b/ },
   { key: 'city', label: 'Commune', re: /\b(commune|ville|localite|city)s?\b/ },
   // plusieurs colonnes de dates : l'échéance ou la date prévue l'emporte ; une date passée (dernière visite,
   // mise en service…) n'est pas prise d'office
-  { key: 'date', label: 'Date', re: /\b(date|jour|echeance|butoir|prevue?|planifiee?|rdv|passage|prochaine? (?:visite|verif\w*|vp|vpe|intervention|controle))s?\b/,
-    prefer: /\b(echeances?|butoir|limite|prochaine?|prevues?|planifiees?|a faire|souhaitees?|rdv)\b/,
+  // DLV : date limite de validité ; à défaut d'indication, celle du DCVG (convertisseur) avant celle du compteur
+  { key: 'date', label: 'Date', re: /\b(date|jour|echeance|butoir|dlv|prevue?|planifiee?|rdv|passage|prochaine? (?:visite|verif\w*|vp|vpe|intervention|controle))s?\b/,
+    best: /\b(dlv|echeances?|prochaine?) .*\b(convertisseur|conv|dcvg|vpe|vpec)\b/,
+    prefer: /\b(echeances?|butoir|limite|dlv|prochaine?|prevues?|planifiees?|a faire|souhaitees?|rdv)\b/,
     not: /\b(derniere?|precedente?|realisee?|realisation|effectuee?|faite|creation|mise en service|installation|pose|fabrication|naissance|modification|mise a jour|saisie|maj)\b/ },
   { key: 'time', label: 'Heure de RDV', re: /\b(heure|horaire|creneau)s?\b/ },
   // durée prévue sur place : « Durée », « Durée d'intervention », « Temps sur place », « Temps d'intervention »
   { key: 'duration', label: 'Durée d’intervention (min)', re: /\b(durees?|temps sur place|temps d intervention|temps inter|temps passe)\b/ },
   // n° GI = n° d'intervention : « N° d'intervention », « Numéro de l'intervention », « Intervention N° », « Bon d'intervention »…
   // (« Type d'intervention » ou « Intervention » seul restent le type)
-  { key: 'gi', label: 'N° GI (n° d’intervention)', re: /\b(gi|n gi|num gi|numero gi|ordre de travail|ot|(?:n|num|numero|ref|reference|bon|code|id)(?: (?:de l|de la|de|du|d))? interventions?|interventions? n)s?\b/ },
+  { key: 'gi', label: 'N° GI (n° d’intervention)', re: /\b(gi|n gi|num gi|numero gi|pce|ordre de travail|ot|(?:n|num|numero|ref|reference|bon|code|id)(?: (?:de l|de la|de|du|d))? interventions?|interventions? n)s?\b/,
+    prefer: /\b(gi|n gi|pce)\b/, not: /\b(statut|etat|status|date)\b/ },
   { key: 'serial', label: 'N° de série', re: /\b(serie|n serie|serial|sn|ns)s?\b/ },
   { key: 'type', label: 'Type d’intervention', re: /\b(type|nature|operation|intervention|prestation|motif)s?\b/ },
   { key: 'client', label: 'Client', re: /\b(client|demandeur|detenteur|donneur d ordre|exploitant)s?\b/ },
   { key: 'contact', label: 'Contact / téléphone', re: /\b(contact|tel|telephone|portable|gsm)s?\b/ },
   { key: 'note', label: 'Remarque', re: /\b(remarque|commentaire|observation|note|info|infos)s?\b/ },
-  { key: 'lat', label: 'Latitude', re: /\b(lat|latitude)s?\b/ },
-  { key: 'lon', label: 'Longitude', re: /\b(lon|lng|long|longitude)s?\b/ },
+  // « Coordonnées X / Y » en degrés : X = longitude, Y = latitude
+  { key: 'lat', label: 'Latitude', re: /\b(lat|latitude|coordonnees? y|coord y|gps y)s?\b|^y\b/ },
+  { key: 'lon', label: 'Longitude', re: /\b(lon|lng|long|longitude|coordonnees? x|coord x|gps x)s?\b|^x\b/ },
   { key: 'gps', label: 'Coordonnées GPS', re: /\b(gps|coordonnees|coord|coords|position)s?\b/ },
   // programmation annuelle seulement : technicien désigné dans le fichier
   { key: 'tech', label: 'Technicien (si déjà attribué)', re: /\b(technicien|intervenant|agent|operateur|tech|charge d affaires?)s?\b/, planOnly: true },
 ];
 export const MAX_STOPS = 2000;
 
+// valeur de cellule sans accents ni ponctuation (sans la règle « N° » des intitulés)
+const plain = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/n[°ºo]\s*/g, 'n ').replace(/[^a-z0-9]+/g, ' ').trim();
 const cell = (v) => (v === null || v === undefined ? '' : typeof v === 'object' ? (v.v ?? '') : v);
@@ -60,7 +70,8 @@ export function detectColumns(rows) {
       if (typeof cell(v) !== 'string') return;
       const k = fieldOfHeader(v);
       if (!k) return;
-      const p = TOUR_FIELDS.find((f) => f.key === k).prefer?.test(norm(v)) ? 1 : 0;
+      const f = TOUR_FIELDS.find((x) => x.key === k), h = norm(v);
+      const p = f.best?.test(h) ? 2 : f.prefer?.test(h) ? 1 : 0;
       if (map[k] === undefined || p > pref[k]) { map[k] = c; pref[k] = p; }
     });
     const score = Object.keys(map).length;
@@ -74,7 +85,7 @@ export function detectColumns(rows) {
 // échéance donnée au mois : « 03/2027 », « 2027-03 », « mars 2027 », « mars-27 » -> « 2027-03 »
 const MONTHS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
 export function parseMonth(v) {
-  const s = text(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const s = plain(text(v));
   let m = /^(\d{1,2}) (\d{4})$/.exec(s), y, mo;
   if (m) { mo = +m[1]; y = +m[2]; }
   else if ((m = /^(\d{4}) (\d{1,2})$/.exec(s))) { y = +m[1]; mo = +m[2]; }
@@ -84,6 +95,39 @@ export function parseMonth(v) {
     mo = MONTHS.indexOf(hits[0]) + 1; y = m[2].length === 2 ? 2000 + +m[2] : +m[2];
   } else return null;
   return mo >= 1 && mo <= 12 && y >= 1990 && y <= 2100 ? `${y}-${String(mo).padStart(2, '0')}` : null;
+}
+
+// « 12 » + « RUE DES LILAS » -> « 12 RUE DES LILAS »
+const withNumber = (no, street) => (no && street && !street.startsWith(no) && no.length <= 12 ? `${no} ${street}` : street);
+
+// contact exporté en champs séparés par « ; » (nom;téléphone;…) : parties non vides, numéros au format français
+export function contactText(v) {
+  const t = text(v);
+  if (!t.includes(';')) return t.slice(0, 120);
+  const parts = t.split(';').map((x) => x.trim()).filter(Boolean)
+    .map((x) => (/^33[1-9]\d{8}$/.test(x) ? ('0' + x.slice(2)).replace(/(\d{2})(?=\d)/g, '$1 ') : x));
+  return [...new Set(parts)].join(' · ').slice(0, 120);
+}
+
+// lignes déjà traitées ou à ne pas faire : OT clôturé (CLOT, TCLO), intervention annulée, contrat inactif…
+const CLOSED_VALUE = /^(clot|tclo|clos|close|cloture|cloturee?|termine|terminee|realise|realisee|annule|annulee|supprime|supprimee|resilie|resiliee|inactif|inactive)\b/;
+function closingColumns(header) {
+  const out = [];
+  (header || []).forEach((h, c) => {
+    const n = norm(text(h));
+    if (/\bannul/.test(n)) out.push({ c, label: text(h), cancel: true });
+    else if (/\b(statut|etat|status|contrat)\b/.test(n)) out.push({ c, label: text(h) });
+  });
+  return out;
+}
+function closedOf(row, cols) {
+  for (const { c, label, cancel } of cols) {
+    const v = text(row[c]);
+    if (!v) continue;
+    const n = plain(v);
+    if (cancel ? !/^(non|n|0|faux|false|no)$/.test(n) && n !== '' : CLOSED_VALUE.test(n)) return `${label} : ${v}`.slice(0, 80);
+  }
+  return '';
 }
 
 export function parseDate(v) {
@@ -156,6 +200,7 @@ function postcodeText(v) {
 // lignes du tableau -> arrêts de la tournée
 export function rowsToStops(rows, headerRow, map) {
   const stops = [];
+  const closers = closingColumns(rows[headerRow]);
   const at = (row, k) => (map[k] === undefined || map[k] === null || map[k] === '' ? '' : row[+map[k]]);
   for (let r = headerRow + 1; r < rows.length && stops.length < MAX_STOPS; r++) {
     const row = rows[r] || [];
@@ -163,7 +208,7 @@ export function rowsToStops(rows, headerRow, map) {
     const s = {
       id: 's' + (stops.length + 1),
       site: text(at(row, 'site')).slice(0, 160),
-      address: text(at(row, 'address')).slice(0, 200),
+      address: withNumber(text(at(row, 'number')), text(at(row, 'address'))).slice(0, 200),
       postcode: postcodeText(at(row, 'postcode')),
       city: text(at(row, 'city')).slice(0, 100),
       date: parseDate(at(row, 'date')),
@@ -173,7 +218,7 @@ export function rowsToStops(rows, headerRow, map) {
       serial: serialText(at(row, 'serial')).slice(0, 40),
       type: text(at(row, 'type')).slice(0, 60),
       client: text(at(row, 'client')).slice(0, 100),
-      contact: text(at(row, 'contact')).slice(0, 120),
+      contact: contactText(at(row, 'contact')),
       note: text(at(row, 'note')).slice(0, 300),
       ...(map.tech !== undefined && map.tech !== null && map.tech !== '' && text(at(row, 'tech')) ? { tech: text(at(row, 'tech')).slice(0, 80) } : {}),
       lat: null, lon: null, geo: 'pending', geoLabel: '', done: false,
@@ -183,6 +228,8 @@ export function rowsToStops(rows, headerRow, map) {
       const mo = parseMonth(at(row, 'date'));
       if (mo) s.month = mo; // programmation : à faire dans le mois (ou avant, selon les règles)
     }
+    const why = closedOf(row, closers);
+    if (why) s.closed = why; // programmation : exclue d'office (affichée à part)
     const lat = num(at(row, 'lat')), lon = num(at(row, 'lon'));
     const gps = validLatLon(lat, lon) ? { lat, lon } : parseLatLon(at(row, 'gps'));
     if (gps) Object.assign(s, gps, { geo: 'file' });

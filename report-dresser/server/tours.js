@@ -9,7 +9,7 @@ import { detectColumns, sanitizeTour, onsiteOf, validLatLon } from '../shared/to
 
 const MAX_FILE = 10 * 1024 * 1024;
 const MAX_ROWS = 3000;
-const MAX_COLS = 40;
+const MAX_COLS = 120; // exports de GMAO : souvent plus de 80 colonnes
 const MAX_SHEETS = 20;
 
 const plain = (v) => (v && typeof v === 'object' ? (v.err ? '' : v.v ?? '') : v ?? '');

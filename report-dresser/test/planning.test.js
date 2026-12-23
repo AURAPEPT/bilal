@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planYear, monthSpan, holidaysFR, easter, isoOf, dayNum, weekday, parseAbsences, techIndex } from '../shared/planning.js';
-import { rowsToStops, detectColumns, fieldOfHeader, parseMonth } from '../shared/tour.js';
+import { rowsToStops, detectColumns, fieldOfHeader, parseMonth, sanitizeTour } from '../shared/tour.js';
 import { isMonthFormat } from '../server/xlsx.js';
 import { readTable } from '../server/tours.js';
 import JSZip from 'jszip';
@@ -117,8 +117,13 @@ test('planification : dates fixes, rendez-vous, absences, technicien imposé', (
   assert.ok(j.minutes <= 480 && m && m.minutes <= 480);
   assert.equal(j.ids.length + m.ids.length + full.unplanned.length, 14);
   assert.ok(full.unplanned.length > 0 && full.unplanned.every((u) => /complète/.test(u.reason)));
-  // trop loin pour une journée (≈ 230 km à vol d'oiseau : plus de 6 h de trajet aller-retour estimé)
-  const far = planYear([{ id: 'loin', lat: 47.3, lon: 5.0 }], [techs()[0]], { ...period });
+  // trop loin pour une journée (≈ 480 km à vol d'oiseau : plus de 14 h de trajet aller-retour estimé)
+  const far = planYear([{ id: 'loin', lat: 45.0, lon: 5.0 }], [techs()[0]], { ...period });
+  // ≈ 230 km : autoroute au-delà de 20 km, l'aller-retour (≈ 7 h) et 45 min tiennent dans 8 h
+  const mid = planYear([{ id: 'moyen', lat: 47.3, lon: 5.0 }], [techs()[0]], { ...period });
+  assert.equal(mid.unplanned.length, 0);
+  const slow = planYear([{ id: 'moyen', lat: 47.3, lon: 5.0 }], [techs()[0]], { ...period, speedFar: 50 });
+  assert.match(slow.unplanned[0].reason, /trop loin/, 'à 50 km/h partout : trop loin');
   assert.match(far.unplanned[0].reason, /trop loin/);
 });
 
@@ -219,4 +224,71 @@ test('planification : échéances au mois et colonne d\'échéance', async () =>
   const xs = rowsToStops(sh.rows, sh.headerRow, sh.map);
   assert.equal(xs[0].month, '2027-03'); assert.equal(xs[0].dateText, '03/2027');
   assert.equal(xs[1].date, '2027-04-15');
+});
+
+test('planification : export de GMAO (DLV, PCE, n° de rue, X/Y, OT clôturés)', async () => {
+  // en-têtes du même type qu'un export de programme DCVG ; valeurs 100 % fictives
+  const serial = (iso) => Math.round((Date.parse(iso) - Date.UTC(1899, 11, 30)) / 864e5);
+  const H = ['Statut Piloté', 'Programme', 'Mois DLV', 'DLV Compteur', 'DLV Convertisseur', 'Info de suivi', 'Annulation', 'Intervenant demandé', "Type d'inter. Demandée",
+    'POSTE TECHNIQUE', 'PCE', 'CONTRAT', 'Statut poste GMAO', 'Désignation du poste technique', 'N° rue', 'Rue', 'Code postal', 'localité', 'Coordonnées X PDL', 'Coordonnées Y PDL',
+    'Type de poste', 'Matricule', 'N° de série', 'DLV Convertisseur \r\nGMAO', 'Intervenant 2026', 'Ordre Travail', 'Statut OT', 'Date de référence', 'Adresse', 'Téléphone', 'Mail'];
+  const row = (o) => H.map((h) => o[h] ?? '');
+  const rows = [['SUIVI', '', '', '', '', '', '', '', '', 'INFO PDL'], H,
+    row({ Programme: 'DCVG', 'Mois DLV': 'mars', 'DLV Compteur': serial('2028-05-02'), 'DLV Convertisseur': serial('2027-03-10'), 'POSTE TECHNIQUE': 'D00000-PDL00001', PCE: 'GI900001', CONTRAT: 'Actif',
+      'Désignation du poste technique': 'USINE DÉMO', 'N° rue': 12, Rue: 'RUE DE LA DÉMO', 'Code postal': 51100, 'localité': 'REIMS', 'Coordonnées X PDL': 4.03, 'Coordonnées Y PDL': 49.25,
+      'Type de poste': 'PRESSION AVAL REGLABLE', 'N° de série': '1234500901', 'Statut OT': 'LANC', 'Date de référence': serial('2029-03-10'), Adresse: ';;;51100 REIMS;', Téléphone: 'Contact Démo;33612345678;;', 'Statut poste GMAO': 'EN SERVICE' }),
+    row({ Programme: 'DCVG', 'DLV Convertisseur': serial('2027-04-20'), PCE: 'GI900002', CONTRAT: 'Actif', 'Désignation du poste technique': 'CHAUFFERIE DÉMO', Rue: 'AVENUE DÉMO', 'Code postal': 51100, 'localité': 'REIMS',
+      'Coordonnées X PDL': 0, 'Coordonnées Y PDL': 0, 'Statut OT': 'CLOT' }),
+    row({ Programme: 'DCVG', 'DLV Convertisseur': serial('2027-05-05'), PCE: 'GI900003', CONTRAT: 'Inactif', 'Désignation du poste technique': 'ANCIEN SITE DÉMO', 'Code postal': 51100, 'localité': 'REIMS', 'Coordonnées X PDL': 4.04, 'Coordonnées Y PDL': 49.26 }),
+    row({ Programme: 'DCVG', 'DLV Convertisseur': serial('2027-06-01'), PCE: 'GI900004', CONTRAT: 'Actif', Annulation: 'Oui', 'Désignation du poste technique': 'SITE ANNULÉ DÉMO', 'Code postal': 51100, 'localité': 'REIMS', 'Coordonnées X PDL': 4.05, 'Coordonnées Y PDL': 49.27, 'Statut OT': 'TCLO' }),
+    row({ Programme: 'DCVG', 'DLV Convertisseur': serial('2027-06-15'), PCE: 'GI900005', CONTRAT: 'Actif', Annulation: 'non', 'Désignation du poste technique': 'SITE OUVERT DÉMO', 'Code postal': 51100, 'localité': 'REIMS', 'Coordonnées X PDL': 4.06, 'Coordonnées Y PDL': 49.28, 'Statut OT': 'LANC' }),
+  ];
+  const { headerRow, map } = detectColumns(rows);
+  assert.equal(headerRow, 1);
+  const named = Object.fromEntries(Object.entries(map).map(([k, c]) => [k, H[c]]));
+  assert.equal(named.date, 'DLV Convertisseur', 'échéance du DCVG, pas celle du compteur ni la date de référence');
+  assert.equal(named.gi, 'PCE'); assert.equal(named.site, 'Désignation du poste technique');
+  assert.equal(named.number, 'N° rue'); assert.equal(named.address, 'Rue');
+  assert.equal(named.lon, 'Coordonnées X PDL'); assert.equal(named.lat, 'Coordonnées Y PDL');
+  assert.equal(named.serial, 'N° de série'); assert.equal(named.contact, 'Téléphone'); assert.equal(named.tech, 'Intervenant demandé');
+  const st = rowsToStops(rows, headerRow, map);
+  assert.equal(st.length, 5);
+  assert.deepEqual([st[0].gi, st[0].site, st[0].address, st[0].postcode, st[0].city, st[0].date, st[0].lat, st[0].lon, st[0].geo, st[0].contact],
+    ['GI900001', 'USINE DÉMO', '12 RUE DE LA DÉMO', '51100', 'REIMS', '2027-03-10', 49.25, 4.03, 'file', 'Contact Démo · 06 12 34 56 78']);
+  assert.equal(st[0].closed, undefined);
+  assert.equal(st[1].geo, 'pending', 'coordonnées 0 / 0 : adresse à placer'); assert.equal(st[1].address, 'AVENUE DÉMO');
+  assert.match(st[1].closed, /Statut OT : CLOT/);
+  assert.match(st[2].closed, /CONTRAT : Inactif/);
+  assert.match(st[3].closed, /Annulation : Oui/);
+  assert.equal(st[4].closed, undefined, '« non » dans Annulation, OT lancé : à programmer');
+  // dans la tournée enregistrée, l'indication disparaît
+  assert.equal(sanitizeTour({ stops: st }).stops[1].closed, undefined);
+});
+
+test('planification : interventions en retard nombreuses, placées plus tard plutôt que pas du tout', () => {
+  const r = rnd(9);
+  // 120 interventions longues déjà en retard pour un seul technicien : impossible en 30 jours
+  const stops = around(A, 120, r, 'r', () => ({ date: '2026-11-15', duration: 180 }));
+  const res = planYear(stops, [techs()[0]], { ...period });
+  assert.equal(res.unplanned.length, 0, `non programmées : ${res.unplanned.length}`);
+  assert.equal(res.late.length, 120);
+  const dates = Object.values(res.byId).map((x) => x.date).sort();
+  assert.equal(dates[0], '2027-01-04', 'dès le premier jour travaillé'); // 01/01 férié, 02-03 week-end
+  assert.ok(dates.at(-1) > '2027-02-15', 'au-delà des 30 premiers jours : ' + dates.at(-1));
+  // les plus urgentes d'abord : l'ordre des journées suit la date limite (toutes égales ici) sans trou
+  const days = new Set(dates);
+  assert.ok(days.size >= 40, `${days.size} journées`);
+});
+
+test('planification : aucun jour possible avant l\'échéance, programmée juste après', () => {
+  // échéance le 1er janvier (férié) en début de période ; et une autre pendant l'absence du seul technicien
+  const t = [{ ...techs()[0], off: [{ from: '2027-03-01', to: '2027-03-31' }] }];
+  const res = planYear([{ id: 'jan', ...A, date: '2027-01-01' }, { id: 'mars', ...A, date: '2027-03-20' }, { id: 'fixe', ...A, date: '2027-03-10' }], t, { ...period, before: 10 });
+  assert.equal(res.byId.jan.date, '2027-01-04');
+  assert.equal(res.byId.mars.date, '2027-04-01', 'retour d\'absence');
+  assert.equal(res.byId.fixe.date, '2027-04-01', 'échéance le 10/03 (fenêtre du 28/02, un dimanche) : absent, après');
+  assert.deepEqual(res.late.sort(), ['fixe', 'jan', 'mars']);
+  // date imposée pendant l'absence : laissée à placer à la main
+  const fixed = planYear([{ id: 'fixe', ...A, date: '2027-03-10' }], t, { ...period, dateMode: 'fixed' });
+  assert.match(fixed.unplanned[0].reason, /ne travaille ce jour-là/);
 });
