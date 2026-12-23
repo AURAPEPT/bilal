@@ -852,3 +852,17 @@ tr.inactive td { opacity: .55; }
   .tp-act .tp-waze span { display: none; }
   .tour-item .tour-date, .tour-item .tour-prog { display: none; }
 }
+
+/* carte de tournée : fond atténué pour faire ressortir le trajet, flèches de sens, légende */
+.tour-map .tm-plan { filter: grayscale(.7) contrast(.92) brightness(1.05); }
+.tp-arrow-wrap { background: none; border: 0; }
+.tp-arrow { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px #2d60a2, 0 1px 3px rgba(0, 0, 0, .25); }
+.tp-arrow svg { width: 11px; height: 11px; fill: #2d60a2; }
+.tp-arrow.back { box-shadow: 0 0 0 1.5px #7d93b3, 0 1px 3px rgba(0, 0, 0, .2); }
+.tp-arrow.back svg { fill: #7d93b3; }
+.tp-legend { display: flex; flex-direction: column; gap: 3px; padding: 6px 9px; border-radius: 8px; background: rgba(255, 255, 255, .92); box-shadow: 0 1px 4px rgba(0, 0, 0, .18); color: var(--ink-2); font-size: 11.5px; font-weight: 600; }
+.tp-legend[hidden] { display: none; }
+.tp-legend span { display: flex; align-items: center; gap: 7px; }
+.tp-legend i { width: 22px; height: 0; border-top: 4px solid #2d60a2; border-radius: 2px; }
+.tp-legend i.back { border-top: 3px dashed #2d60a2; opacity: .8; }
+.pill-onsite { background: var(--bg); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); }

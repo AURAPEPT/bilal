@@ -105,7 +105,7 @@ export default async function tour(main, [id]) {
 
   // ---------- carte ----------
   const mapEl = $('#tmap', main);
-  let L = null, map = null, layer = null;
+  let L = null, map = null, layer = null, legend = null;
   const markers = new Map();
   try {
     L = await loadLeaflet();
@@ -115,6 +115,15 @@ export default async function tour(main, [id]) {
     base.Plan.addTo(map);
     L.control.layers(base, null, { position: 'topright' }).addTo(map);
     layer = L.layerGroup().addTo(map);
+    legend = L.control({ position: 'bottomleft' });
+    legend.onAdd = () => {
+      const d = L.DomUtil.create('div', 'tp-legend');
+      d.innerHTML = '<span><i class="go"></i>Trajet</span><span><i class="back"></i>Retour au départ</span>';
+      d.hidden = true;
+      return d;
+    };
+    legend.addTo(map);
+    for (const ev of ['pointerdown', 'wheel', 'keydown']) mapEl.addEventListener(ev, () => { ui.fitPending = false; }, { passive: true });
     current = { map };
     map.on('click', (e) => {
       if (!ui.placing) return;
@@ -129,6 +138,25 @@ export default async function tour(main, [id]) {
     mapEl.innerHTML = `<div class="empty small">${icon('alert')}<p>Carte indisponible : ${esc(e.message)}</p></div>`;
   }
   const pin = (cls, label) => L.divIcon({ className: 'tp-pin-wrap', html: `<span class="tp-pin ${cls}">${label}</span>`, iconSize: [30, 30], iconAnchor: [15, 15] });
+  // flèche de sens, tournée vers la direction du trajet (angle à l'écran, nord en haut)
+  const arrow = (deg, back) => L.divIcon({ className: 'tp-arrow-wrap', html: `<span class="tp-arrow${back ? ' back' : ''}" style="transform:rotate(${deg.toFixed(0)}deg)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5 13 8l-9 5.5 2.2-5.5z"/></svg></span>`, iconSize: [18, 18], iconAnchor: [9, 9] });
+  // point au milieu d'un tracé ([lat, lon]…) et direction du trajet à cet endroit
+  function midDir(line) {
+    const xy = (p) => [p[1] * Math.cos((p[0] * Math.PI) / 180), p[0]];
+    const len = [0];
+    for (let i = 1; i < line.length; i++) { const a = xy(line[i - 1]), b = xy(line[i]); len.push(len[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
+    const total = len[len.length - 1];
+    if (!(total > 0)) return null;
+    const at = (f) => {
+      const d = total * f;
+      let i = 1;
+      while (i < line.length - 1 && len[i] < d) i++;
+      const r = (d - len[i - 1]) / (len[i] - len[i - 1] || 1);
+      return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * r, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * r];
+    };
+    const a = xy(at(0.44)), b = xy(at(0.56));
+    return { at: at(0.5), deg: (Math.atan2(-(b[1] - a[1]), b[0] - a[0]) * 180) / Math.PI };
+  }
   function drawMap(vis, next, fit, path) {
     if (!map) return;
     layer.clearLayers(); markers.clear();
@@ -148,21 +176,29 @@ export default async function tour(main, [id]) {
         .addTo(layer);
       markers.set(s.id, m);
     });
-    // trajets : tracé par la route quand il est connu, sinon trait pointillé (vol d'oiseau)
-    const road = [], straight = [];
+    // trajets : tracé par la route quand il est connu, sinon trait pointillé (vol d'oiseau) ;
+    // le retour au point de départ est tireté, une flèche au milieu de chaque trajet donne le sens
+    const back = data.roundTrip && hasPos(data.start) && path.length > 2 ? path.length - 1 : 0;
+    const go = [], ret = [], straight = [];
     for (let k = 1; k < path.length; k++) {
       const g = roadGeom(path[k - 1], path[k]);
-      if (g) road.push(g); else straight.push([[path[k - 1].lat, path[k - 1].lon], [path[k].lat, path[k].lon]]);
+      const line = g || [[path[k - 1].lat, path[k - 1].lon], [path[k].lat, path[k].lon]];
+      if (!g) straight.push(line); else (k === back ? ret : go).push(g);
+      const dir = midDir(line);
+      if (dir) L.marker(dir.at, { icon: arrow(dir.deg, k === back), interactive: false, keyboard: false, zIndexOffset: -300 }).addTo(layer);
     }
-    if (road.length) {
-      L.polyline(road, { color: '#ffffff', weight: 7, opacity: 0.9, interactive: false }).addTo(layer);
-      L.polyline(road, { color: '#2d60a2', weight: 4, opacity: 0.85, interactive: false }).addTo(layer);
-    }
+    if (go.length || ret.length) L.polyline([...go, ...ret], { color: '#ffffff', weight: 9, opacity: 0.95, interactive: false }).addTo(layer);
+    if (go.length) L.polyline(go, { color: '#2d60a2', weight: 5, opacity: 0.95, interactive: false }).addTo(layer);
+    if (ret.length) L.polyline(ret, { color: '#2d60a2', weight: 4, opacity: 0.8, dashArray: '9 9', interactive: false }).addTo(layer);
     if (straight.length) L.polyline(straight, { color: '#2d60a2', weight: 3, opacity: 0.75, dashArray: '2 9', lineCap: 'round', interactive: false }).addTo(layer);
+    if (legend) legend.getContainer().hidden = !(go.length && ret.length);
     layer.eachLayer((l) => { if (l instanceof L.Marker) l.setZIndexOffset?.(l.options.zIndexOffset); });
-    if (fit && pts.length) {
+    // cadrage : arrêts et tracés routiers ; refait une fois les tracés arrivés, tant que la carte n'a pas été touchée
+    if (fit) ui.fitPending = true;
+    if (ui.fitPending && pts.length) {
       if (pts.length === 1) map.setView(pts[0], 13);
-      else map.fitBounds(L.latLngBounds(pts), { padding: [36, 36], maxZoom: 14 });
+      else map.fitBounds(L.latLngBounds([...pts, ...go.flat(), ...ret.flat()]), { padding: [40, 40], maxZoom: 14 });
+      if (!straight.length || ui.roads === 'error') ui.fitPending = false;
     }
   }
 
@@ -210,6 +246,7 @@ export default async function tour(main, [id]) {
     const dist = routeLength(vis.filter(hasPos), { start: data.start, roundTrip: data.roundTrip });
     // heures d'arrivée : vue d'une seule journée, trajets routiers connus
     const dayView = /^[dg]:/.test(ui.filter);
+    const sameDay = ui.filter.startsWith('d:'); // vue d'une date : la date de chaque arrêt est déjà dans le filtre
     const posVis = vis.filter(hasPos);
     const legTo = new Map(posVis.map((s, k) => [s.id, pathLegs[k - (hasPos(data.start) ? 0 : 1)] ?? null]));
     const eta = new Map();
@@ -233,7 +270,8 @@ export default async function tour(main, [id]) {
       : vis.length && !todo.length ? `<div class="tn-txt"><b>${icon('check')} Tous les arrêts affichés sont faits</b></div>` : '';
     $('#next', main).hidden = !$('#next', main).innerHTML;
     const tot = roadOk ? pathLegs.reduce((a, l) => ({ d: a.d + l.d, t: a.t + l.t }), { d: 0, t: 0 }) : null;
-    const summary = tot ? ` · <b>${kmOf(tot.d)} km</b> · <b>${fmtDuration(tot.t)}</b> <span class="muted">de route</span>${endOfDay != null ? ` · <span class="muted">fin ≈</span> ${fmtMinutes(endOfDay)}` : ''}`
+    const onsite = endOfDay != null && data.plan.onsite > 0 ? posVis.length * data.plan.onsite : 0;
+    const summary = tot ? ` · <b>${kmOf(tot.d)} km</b> · <b>${fmtDuration(tot.t)}</b> <span class="muted">de route</span>${onsite ? ` · <b>${fmtDuration(onsite * 60)}</b> <span class="muted">d'intervention</span>` : ''}${endOfDay != null ? ` · <span class="muted">fin ≈</span> ${fmtMinutes(endOfDay)}` : ''}`
       : dist ? ` · ≈ ${km(dist)} km <span class="muted">à vol d'oiseau${ui.roads === 'loading' ? ' · calcul des trajets…' : ui.roads === 'error' ? ' (trajets routiers indisponibles)' : ''}</span>` : '';
     $('#lhead', main).innerHTML = `<span><b>${vis.length}</b> arrêt${vis.length > 1 ? 's' : ''} affiché${vis.length > 1 ? 's' : ''}${summary}</span>
       ${ui.undo ? `<button class="btn small ghost" id="undo">${icon('history')}Ordre précédent</button>` : ''}`;
@@ -258,7 +296,7 @@ export default async function tour(main, [id]) {
         <div class="tp-body">
           <b class="tp-title">${esc(title(s))}</b>
           ${place(s) && place(s) !== title(s) ? `<span class="tp-addr">${esc(place(s))}</span>` : ''}
-          <span class="tp-tags">${at != null ? `<span class="pill ${late ? 'pill-warn' : 'pill-eta'}" title="Heure d'arrivée estimée${late ? ` : après l'heure prévue (${esc(s.time)})` : ''}">${icon('clock')}≈ ${fmtMinutes(at)}</span>` : ''}${s.date ? `<span class="pill ${s.date < today() && !s.done ? 'pill-warn' : ''}">${icon('calendar')}${esc(fmtDate(s.date))}${s.time ? ' · ' + esc(s.time) : ''}</span>` : s.dateText ? `<span class="pill">${esc(s.dateText)}</span>` : ''}
+          <span class="tp-tags">${at != null ? `<span class="pill ${late ? 'pill-warn' : 'pill-eta'}" title="Arrivée estimée ≈ ${fmtMinutes(at)}${data.plan.onsite ? ` · ${data.plan.onsite} min d'intervention · départ ≈ ${fmtMinutes(at + data.plan.onsite)}` : ''}${late ? ` · après l'heure prévue (${esc(s.time)})` : ''}">${icon('clock')}${fmtMinutes(at)}${data.plan.onsite ? ` → ${fmtMinutes(at + data.plan.onsite)}` : ''}</span>${data.plan.onsite ? `<span class="pill pill-onsite">${data.plan.onsite} min sur place</span>` : ''}` : ''}${sameDay && s.date >= today() ? (s.time ? `<span class="pill">${icon('calendar')}RDV ${esc(s.time)}</span>` : '') : s.date ? `<span class="pill ${s.date < today() && !s.done ? 'pill-warn' : ''}">${icon('calendar')}${esc(fmtDate(s.date))}${s.time ? ' · ' + esc(s.time) : ''}</span>` : s.dateText ? `<span class="pill">${esc(s.dateText)}</span>` : ''}
             ${s.type ? `<span class="tag">${esc(s.type)}</span>` : ''}${s.serial ? `<span class="mono small">${esc(s.serial)}</span>` : ''}${s.day && ui.filter.startsWith('g:') === false ? `<span class="pill pill-valid">J${s.day}</span>` : ''}${s.client ? `<span class="small muted">${esc(s.client)}</span>` : ''}</span>
           ${s.contact ? `<span class="small">${icon('user')}${esc(s.contact)}</span>` : ''}
           ${s.note ? `<span class="small muted tp-note">${esc(s.note)}</span>` : ''}
@@ -290,6 +328,7 @@ export default async function tour(main, [id]) {
   }
   function select(sid, { from } = {}) {
     ui.selected = sid;
+    ui.fitPending = false;
     draw();
     const s = stopById(sid);
     if (from === 'map') $(`.tp-stop[data-id="${CSS.escape(sid)}"]`, main)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
