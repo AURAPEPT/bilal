@@ -220,7 +220,7 @@ export default async function reportView(main, params, query) {
         ${r.validated_at ? kv('Validé', `${esc(fmtDateTime(r.validated_at))} par ${esc(r.validator?.fullName || '')}`) : ''}
         ${kv("Date d'émission", esc(fmtDate(r.emission_date)))}
         ${kv('Signature', r.signature ? '<span class="txt-ok">apposée</span>' : '<span class="muted">non</span>')}
-        ${kv('Signature du client', r.extra?.clientSign?.img ? `<span class="csign-mini"><img src="${esc(r.extra.clientSign.img)}" alt="Signature du client"></span> <span class="txt-ok">${esc(r.extra.clientSign.name || 'apposée')}</span>` : '<span class="muted">non</span>')}
+        ${kv('Signature du client', r.extra?.clientAbsent ? '<span class="muted">client absent pendant l\'intervention</span>' : r.extra?.clientSign?.img ? `<span class="csign-mini"><img src="${esc(r.extra.clientSign.img)}" alt="Signature du client"></span> <span class="txt-ok">${esc(r.extra.clientSign.name || 'apposée')}</span>` : '<span class="muted">non</span>')}
         ${r.extra?.tour?.id ? kv('Tournée', `<a href="/tournees/${+r.extra.tour.id}">${esc(r.extra.tour.name || 'Tournée')}</a>${r.extra.tour.gi ? ` <span class="tag tag-gi">${esc(r.extra.tour.gi)}</span>` : ''}`) : ''}
         ${kv('Paramètres figés', `${esc(r.refs.fichierParametres || '')} <small class="muted">${esc(r.refs.referenceTableur || '')}</small>`)}
       </section>
