@@ -82,7 +82,7 @@ export default async function tour(main, [id]) {
   const visible = () => {
     const q = norm(ui.q);
     return S().filter((s) => inFilter(s) && (!ui.hideDone || !s.done)
-      && (!q || [s.site, s.address, s.city, s.postcode, s.serial, s.client, s.type, s.note].some((x) => norm(x).includes(q))));
+      && (!q || [s.gi, s.site, s.address, s.city, s.postcode, s.serial, s.client, s.type, s.note].some((x) => norm(x).includes(q))));
   };
   const jour = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
   function filterOptions() {
@@ -264,7 +264,7 @@ export default async function tour(main, [id]) {
     const next = todo.find(hasPos) || null;
     // prochain arrêt
     $('#next', main).innerHTML = next ? `
-      <div class="tn-txt"><small>Prochain arrêt · n° ${vis.indexOf(next) + 1}${eta.get(next.id) != null ? ` · ≈ ${fmtMinutes(eta.get(next.id))}` : ''}</small><b>${esc(title(next))}</b><span class="muted small">${esc(place(next))}</span></div>
+      <div class="tn-txt"><small>Prochain arrêt · n° ${vis.indexOf(next) + 1}${next.gi ? ` · ${esc(next.gi)}` : ''}${eta.get(next.id) != null ? ` · ≈ ${fmtMinutes(eta.get(next.id))}` : ''}</small><b>${esc(title(next))}</b><span class="muted small">${esc(place(next))}</span></div>
       <a class="btn primary tn-waze" href="${wazeUrl(next)}" target="_blank" rel="noopener">${icon('nav')}Waze</a>
       <button class="btn tn-done" data-done="${esc(next.id)}" aria-label="Marquer comme fait">${icon('check')}<span>Fait</span></button>`
       : vis.length && !todo.length ? `<div class="tn-txt"><b>${icon('check')} Tous les arrêts affichés sont faits</b></div>` : '';
@@ -296,7 +296,7 @@ export default async function tour(main, [id]) {
         <div class="tp-body">
           <b class="tp-title">${esc(title(s))}</b>
           ${place(s) && place(s) !== title(s) ? `<span class="tp-addr">${esc(place(s))}</span>` : ''}
-          <span class="tp-tags">${at != null ? `<span class="pill ${late ? 'pill-warn' : 'pill-eta'}" title="Arrivée estimée ≈ ${fmtMinutes(at)}${data.plan.onsite ? ` · ${data.plan.onsite} min d'intervention · départ ≈ ${fmtMinutes(at + data.plan.onsite)}` : ''}${late ? ` · après l'heure prévue (${esc(s.time)})` : ''}">${icon('clock')}${fmtMinutes(at)}${data.plan.onsite ? ` → ${fmtMinutes(at + data.plan.onsite)}` : ''}</span>${data.plan.onsite ? `<span class="pill pill-onsite">${data.plan.onsite} min sur place</span>` : ''}` : ''}${sameDay && s.date >= today() ? (s.time ? `<span class="pill">${icon('calendar')}RDV ${esc(s.time)}</span>` : '') : s.date ? `<span class="pill ${s.date < today() && !s.done ? 'pill-warn' : ''}">${icon('calendar')}${esc(fmtDate(s.date))}${s.time ? ' · ' + esc(s.time) : ''}</span>` : s.dateText ? `<span class="pill">${esc(s.dateText)}</span>` : ''}
+          <span class="tp-tags">${s.gi ? `<span class="tag tag-gi" title="N° GI">${esc(s.gi)}</span>` : ''}${at != null ? `<span class="pill ${late ? 'pill-warn' : 'pill-eta'}" title="Arrivée estimée ≈ ${fmtMinutes(at)}${data.plan.onsite ? ` · ${data.plan.onsite} min d'intervention · départ ≈ ${fmtMinutes(at + data.plan.onsite)}` : ''}${late ? ` · après l'heure prévue (${esc(s.time)})` : ''}">${icon('clock')}${fmtMinutes(at)}${data.plan.onsite ? ` → ${fmtMinutes(at + data.plan.onsite)}` : ''}</span>${data.plan.onsite ? `<span class="pill pill-onsite">${data.plan.onsite} min sur place</span>` : ''}` : ''}${sameDay && s.date >= today() ? (s.time ? `<span class="pill">${icon('calendar')}RDV ${esc(s.time)}</span>` : '') : s.date ? `<span class="pill ${s.date < today() && !s.done ? 'pill-warn' : ''}">${icon('calendar')}${esc(fmtDate(s.date))}${s.time ? ' · ' + esc(s.time) : ''}</span>` : s.dateText ? `<span class="pill">${esc(s.dateText)}</span>` : ''}
             ${s.type ? `<span class="tag">${esc(s.type)}</span>` : ''}${s.serial ? `<span class="mono small">${esc(s.serial)}</span>` : ''}${s.day && ui.filter.startsWith('g:') === false ? `<span class="pill pill-valid">J${s.day}</span>` : ''}${s.client ? `<span class="small muted">${esc(s.client)}</span>` : ''}</span>
           ${s.contact ? `<span class="small">${icon('user')}${esc(s.contact)}</span>` : ''}
           ${s.note ? `<span class="small muted tp-note">${esc(s.note)}</span>` : ''}
@@ -406,7 +406,7 @@ export default async function tour(main, [id]) {
       { act: 'done', icon: 'check', label: s.done ? 'Remettre « à faire »' : 'Marquer comme fait' },
       { act: 'report', icon: 'file', label: 'Commencer le rapport', help: s.serial ? `Reprend le dernier rapport du n° ${s.serial} s'il existe` : 'Nouveau rapport' },
       hasPos(s) && { act: 'waze', icon: 'nav', label: 'Ouvrir dans Waze' },
-      { act: 'edit', icon: 'edit', label: "Corriger l'adresse" },
+      { act: 'edit', icon: 'edit', label: "Modifier l'intervention", help: 'N° GI, poste, adresse' },
       map && { act: 'place', icon: 'map', label: 'Placer sur la carte', help: 'Touchez ensuite la carte au bon endroit' },
       { act: 'remove', icon: 'trash', label: 'Retirer de la tournée', danger: true },
     ]);
@@ -436,23 +436,27 @@ export default async function tour(main, [id]) {
 
   async function editStop(s) {
     const ok = await modal({
-      title: "Corriger l'adresse",
+      title: "Modifier l'intervention",
       body: `<div class="stack">
+        <label class="field"><span class="lbl">N° GI</span><input name="gi" maxlength="40" autocapitalize="characters" placeholder="GI0000" value="${esc(s.gi || '')}"></label>
         <label class="field"><span class="lbl">Poste / site</span><input name="site" maxlength="160" value="${esc(s.site)}"></label>
         <label class="field"><span class="lbl">Adresse</span><input name="address" maxlength="200" value="${esc(s.address)}"></label>
         <div class="grid-2"><label class="field"><span class="lbl">Code postal</span><input name="postcode" maxlength="10" inputmode="numeric" value="${esc(s.postcode)}"></label>
         <label class="field"><span class="lbl">Commune</span><input name="city" maxlength="100" value="${esc(s.city)}"></label></div>
-        <p class="small muted">La nouvelle adresse est recherchée auprès du service de géocodage de l'IGN.</p></div>`,
+        <p class="small muted">Si l'adresse change, elle est recherchée auprès du service de géocodage de l'IGN.</p></div>`,
       actions: [{ label: 'Annuler', value: false }, {
         label: 'Enregistrer', kind: 'primary', onClick: async (w) => {
           const v = Object.fromEntries(['site', 'address', 'postcode', 'city'].map((k) => [k, $(`[name=${k}]`, w).value.trim()]));
-          const pos = await geocodeStop(v);
-          Object.assign(s, v, pos);
-          return true;
+          s.gi = $('[name=gi]', w).value.trim().slice(0, 40);
+          const moved = ['address', 'postcode', 'city'].some((k) => v[k] !== (s[k] || '')) || (v.site !== (s.site || '') && !s.address && !s.city);
+          Object.assign(s, v);
+          if (moved) Object.assign(s, await geocodeStop(v));
+          return moved ? 'moved' : 'same';
         },
       }],
     });
     if (!ok) return;
+    if (ok === 'same') { toast('Intervention modifiée', 'success'); changed(); return; }
     toast(s.geo === 'none' ? 'Adresse toujours introuvable : placez le poste sur la carte.' : s.geo === 'approx' ? 'Position approximative : vérifiez sur la carte.' : 'Adresse trouvée', s.geo === 'ok' ? 'success' : 'info', 5000);
     ui.selected = s.id;
     changed();
@@ -692,7 +696,7 @@ export default async function tour(main, [id]) {
     ].join('');
     // tableau
     const rows = [];
-    if (hasStart) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td colspan="3" class="tps-h"><b>${fmtMinutes(+P.startTime.slice(0, 2) * 60 + +P.startTime.slice(3))}</b><span>départ</span></td><td colspan="3"><b>Départ</b><span>${esc(data.start.label || '')}</span></td><td></td><td></td></tr>`);
+    if (hasStart) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td colspan="4" class="tps-h"><b>${fmtMinutes(+P.startTime.slice(0, 2) * 60 + +P.startTime.slice(3))}</b><span>départ</span></td><td colspan="3"><b>Départ</b><span>${esc(data.start.label || '')}</span></td><td></td><td></td></tr>`);
     let prev = hasStart ? data.start : null;
     list.forEach((s, i) => {
       const at = eta.get(s.id);
@@ -701,6 +705,7 @@ export default async function tour(main, [id]) {
       const late = at != null && s.time && at > (+s.time.slice(0, 2) * 60 + +s.time.slice(3)) + 10;
       rows.push(`<tr>
         <td class="tps-n"><span class="${s.done ? 'done' : ''}">${i + 1}</span></td>
+        <td class="tps-gi">${s.gi ? `<b>${esc(s.gi)}</b>` : '<span>—</span>'}</td>
         <td class="tps-h">${at != null ? `<b>${fmtMinutes(at)}</b>` : '<span>—</span>'}${s.time ? `<em class="${late ? 'late' : ''}">RDV ${esc(s.time)}</em>` : ''}</td>
         <td class="tps-o">${P.onsite ? `<b>${fmtDuration(P.onsite * 60)}</b>` : '<span>—</span>'}</td>
         <td class="tps-h">${at != null ? `<b>${fmtMinutes(at + P.onsite)}</b>` : '<span>—</span>'}</td>
@@ -711,7 +716,7 @@ export default async function tour(main, [id]) {
         <td class="tps-x"><span class="box">${s.done ? '✓' : ''}</span></td>
       </tr>`);
     });
-    if (backLeg || (data.roundTrip && hasStart && located.length)) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td colspan="3" class="tps-h">${end != null ? `<b>≈ ${fmtMinutes(end)}</b><span>arrivée</span>` : ''}</td><td colspan="3"><b>Retour</b><span>${esc(data.start.label || '')}</span></td><td class="tps-l">${legTxt(backLeg, located[located.length - 1], data.start)}</td><td></td></tr>`);
+    if (backLeg || (data.roundTrip && hasStart && located.length)) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td colspan="4" class="tps-h">${end != null ? `<b>≈ ${fmtMinutes(end)}</b><span>arrivée</span>` : ''}</td><td colspan="3"><b>Retour</b><span>${esc(data.start.label || '')}</span></td><td class="tps-l">${legTxt(backLeg, located[located.length - 1], data.start)}</td><td></td></tr>`);
     const html = `
       <header class="tps-head">
         <img class="tps-logo" src="img/dresser-logo.png" alt="Dresser Utility Solutions">
@@ -721,7 +726,7 @@ export default async function tour(main, [id]) {
       <div class="tps-sum">${sum}</div>
       ${mapImg ? `<img class="tps-map" src="${mapImg.url}" alt="Carte du trajet">` : ''}
       <table class="tps-table">
-        <thead><tr><th>N°</th><th>Arrivée</th><th>Sur place</th><th>Départ</th><th>Poste et adresse</th><th>Appareil</th><th>Client · contact</th><th>Trajet</th><th>Fait</th></tr></thead>
+        <thead><tr><th>N°</th><th>N° GI</th><th>Arrivée</th><th>Temps d'inter.</th><th>Départ</th><th>Poste et adresse</th><th>Appareil</th><th>Client · contact</th><th>Trajet</th><th>Fait</th></tr></thead>
         <tbody>${rows.join('')}</tbody>
       </table>
       <div class="tps-obs"><b>Observations</b><span></span><span></span><span></span></div>
@@ -792,7 +797,7 @@ export default async function tour(main, [id]) {
   };
 
   function exportCsv() {
-    const cols = [['Ordre', (s, i) => i + 1], ['Journée', (s) => s.day || ''], ['Date', (s) => (s.date ? fmtDate(s.date) : s.dateText || '')], ['Heure', (s) => s.time],
+    const cols = [['Ordre', (s, i) => i + 1], ['Journée', (s) => s.day || ''], ['Date', (s) => (s.date ? fmtDate(s.date) : s.dateText || '')], ['Heure', (s) => s.time], ['N° GI', (s) => s.gi],
       ['Poste / site', (s) => s.site], ['Adresse', (s) => s.address], ['Code postal', (s) => s.postcode], ['Commune', (s) => s.city],
       ['N° de série', (s) => s.serial], ['Type', (s) => s.type], ['Client', (s) => s.client], ['Contact', (s) => s.contact], ['Remarque', (s) => s.note],
       ['Latitude', (s) => (hasPos(s) ? String(s.lat).replace('.', ',') : '')], ['Longitude', (s) => (hasPos(s) ? String(s.lon).replace('.', ',') : '')],
