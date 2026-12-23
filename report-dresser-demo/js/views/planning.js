@@ -42,6 +42,9 @@ export default async function planning(main) {
   const persistTechs = () => save(LS_T, st.techs.map(({ placing, ...t }) => t));
   const persistRules = () => save(LS_R, st.rules);
   const persistFile = () => save(SS_F, { file: st.file, stops: st.stops }, sessionStorage);
+  // interventions à programmer : sans les lignes clôturées, annulées ou inactives du fichier (sauf choix contraire)
+  const live = () => st.stops.filter((s) => !s.closed || st.rules.includeClosed);
+  const closedN = () => st.stops.filter((s) => s.closed).length;
 
   main.innerHTML = `
   <div class="page-head"><div><h1>Planification</h1><div class="sub muted">Importez le fichier des interventions prévues (par exemple celles de l'année) : elles sont réparties entre les techniciens et datées automatiquement, puis chaque technicien reçoit sa tournée.</div></div></div>
@@ -64,11 +67,13 @@ export default async function planning(main) {
   // ---------- 1. fichier ----------
   const fileBody = $('#p-file-body', main);
   function drawFile() {
-    const n = st.stops.length, placed = st.stops.filter(hasPos).length, dated = st.stops.filter((s) => s.date || s.month).length;
-    const pending = st.stops.filter((s) => s.geo === 'pending').length;
+    const L = live(), n = L.length, placed = L.filter(hasPos).length, dated = L.filter((s) => s.date || s.month).length;
+    const pending = L.filter((s) => s.geo === 'pending').length, nc = closedN();
     fileBody.innerHTML = `
       ${n ? `<div class="plan-file-ok">${icon('sheet')}<div class="grow"><b>${esc(st.file || 'Fichier')}</b>
-          <small class="muted">${n} intervention${n > 1 ? 's' : ''} · ${dated} avec une date · ${placed} placée${placed > 1 ? 's' : ''} sur la carte${n - placed - pending > 0 ? ` · <span class="txt-warn">${n - placed - pending} adresse${n - placed - pending > 1 ? 's' : ''} introuvable${n - placed - pending > 1 ? 's' : ''}</span>` : ''}${st.stops.some((s) => s.tech) ? ` · technicien indiqué pour ${st.stops.filter((s) => s.tech).length}` : ''}</small>
+          <small class="muted">${n} intervention${n > 1 ? 's' : ''} · ${dated} avec une date · ${placed} placée${placed > 1 ? 's' : ''} sur la carte${n - placed - pending > 0 ? ` · <span class="txt-warn">${n - placed - pending} adresse${n - placed - pending > 1 ? 's' : ''} introuvable${n - placed - pending > 1 ? 's' : ''}</span>` : ''}${L.some((s) => s.tech) ? ` · technicien indiqué pour ${L.filter((s) => s.tech).length}` : ''}</small>
+          ${nc ? `<div class="plan-closed small"><span>${icon('check')}<b>${nc}</b> ligne${nc > 1 ? 's' : ''} ${st.rules.includeClosed ? 'clôturée' + (nc > 1 ? 's' : '') + ', annulée' + (nc > 1 ? 's' : '') + ' ou inactive' + (nc > 1 ? 's' : '') + ' : programmée' + (nc > 1 ? 's' : '') + ' quand même' : `déjà clôturée${nc > 1 ? 's' : ''}, annulée${nc > 1 ? 's' : ''} ou inactive${nc > 1 ? 's' : ''} dans le fichier : non programmée${nc > 1 ? 's' : ''}`} (${esc(closedSummary())})</span>
+            <label class="check"><input type="checkbox" id="f-closed" ${st.rules.includeClosed ? 'checked' : ''}>Les programmer quand même</label></div>` : ''}
           ${st.geocoding ? `<div class="plan-prog"><i style="width:${Math.round((100 * (n - pending)) / n)}%"></i></div><small class="muted" id="geo-n">Placement des adresses sur la carte… ${n - pending} / ${n}</small>` : ''}
           ${!st.geocoding && pending ? `<div class="banner warn">${icon('alert')}<span>${pending} adresse${pending > 1 ? 's' : ''} pas encore placée${pending > 1 ? 's' : ''}. <button class="linklike" id="geo-retry">Réessayer</button></span></div>` : ''}
         </div><button class="btn small ghost" id="f-change">${icon('upload')}Changer de fichier</button></div>` : ''}
@@ -89,6 +94,10 @@ export default async function planning(main) {
     file.onchange = () => { const f = file.files[0]; file.value = ''; if (f) parse(f); };
     $('#example', fileBody)?.addEventListener('click', exampleFile);
     $('#geo-retry', fileBody)?.addEventListener('click', geocodePending);
+    $('#f-closed', fileBody)?.addEventListener('change', (e) => {
+      st.rules.includeClosed = e.target.checked; st.res = null;
+      persistRules(); drawFile(); drawRules(); drawRes(); geocodePending();
+    });
     $('#f-change', fileBody)?.addEventListener('click', () => {
       st.stops = []; st.file = null; st.res = null; sessionStorage.removeItem(SS_F);
       drawFile(); drawRules(); drawRes();
@@ -103,7 +112,7 @@ export default async function planning(main) {
         planning: true, actionLabel: 'Utiliser ce fichier', actionIcon: 'check',
         onAction: async (stops) => {
           st.file = f.name || 'interventions'; st.stops = stops; st.res = null;
-          if (!st.rules.fromSet) Object.assign(st.rules, autoPeriod(stops));
+          if (!st.rules.fromSet) Object.assign(st.rules, autoPeriod(live()));
           persistFile(); persistRules();
           drawFile(); drawRules(); drawRes();
           geocodePending();
@@ -117,9 +126,17 @@ export default async function planning(main) {
     const years = {};
     for (const s of stops) { const y = (s.date || s.month || '').slice(0, 4); if (y) years[y] = (years[y] || 0) + 1; }
     const y = Object.entries(years).sort((a, b) => b[1] - a[1])[0]?.[0];
-    if (!y) return { from: today, to: isoOf(dayNum(today) + 364) }; // pas de date : les 12 prochains mois
+    // pas de date, ou année du fichier passée ou presque finie : les 12 prochains mois
+    if (!y || dayNum(`${y}-12-31`) < dayNum(today) + 31) return { from: today, to: isoOf(dayNum(today) + 364) };
     const from = `${y}-01-01` > today ? `${y}-01-01` : today;
     return { from, to: `${y}-12-31` > from ? `${y}-12-31` : isoOf(dayNum(from) + 364) };
+  }
+
+  // « Statut OT : CLOT (25), CONTRAT : Inactif (24) » : motif = intitulé de colonne + premier mot de la valeur
+  function closedSummary() {
+    const m = {};
+    for (const s of st.stops) if (s.closed) { const k = s.closed.replace(/^(.*? : \S+).*$/, '$1'); m[k] = (m[k] || 0) + 1; }
+    return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${k} × ${n}`).join(', ');
   }
 
   // positions : coordonnées du fichier, sinon service de géocodage de l'IGN (avec mémoire locale)
@@ -127,12 +144,12 @@ export default async function planning(main) {
   async function geocodePending() {
     if (st.geocoding) return;
     const cache = new Map(load(LS_G) || []);
-    for (const s of st.stops) {
+    for (const s of live()) {
       if (s.geo !== 'pending') continue;
       const c = cache.get(gkey(s));
       if (c) Object.assign(s, { lat: c[0], lon: c[1], geo: c[2], geoLabel: c[3] || '' });
     }
-    const pending = st.stops.filter((s) => s.geo === 'pending');
+    const pending = live().filter((s) => s.geo === 'pending');
     if (!pending.length) { persistFile(); drawFile(); return; }
     st.geocoding = true; drawFile();
     try {
@@ -140,9 +157,9 @@ export default async function planning(main) {
         if (s.geo !== 'none') cache.set(gkey(s), [s.lat, s.lon, s.geo, s.geoLabel]);
         const g = $('#geo-n', fileBody);
         if (g) {
-          const done = st.stops.length - st.stops.filter((x) => x.geo === 'pending').length;
-          g.textContent = `Placement des adresses sur la carte… ${done} / ${st.stops.length}`;
-          g.previousElementSibling.firstElementChild.style.width = `${Math.round((100 * done) / st.stops.length)}%`;
+          const L = live(), done = L.length - L.filter((x) => x.geo === 'pending').length;
+          g.textContent = `Placement des adresses sur la carte… ${done} / ${L.length}`;
+          g.previousElementSibling.firstElementChild.style.width = `${Math.round((100 * done) / L.length)}%`;
         }
       }, () => !main.isConnected);
     } catch (e) {
@@ -182,15 +199,28 @@ export default async function planning(main) {
         <span class="plan-dot" style="background:${COLORS[i % COLORS.length]}"></span>
         <label class="field"><span class="lbl">Nom</span><input data-f="name" maxlength="80" value="${esc(t.name)}" placeholder="Prénom Nom" autocomplete="off"></label>
         <label class="field plan-addr"><span class="lbl">Point de départ</span><input data-f="address" maxlength="200" value="${esc(t.address)}" placeholder="Adresse, code postal, commune" autocomplete="off">
-          <small class="${t.base ? 'txt-ok' : t.address && !t.placing ? 'txt-warn' : 'muted'}">${t.base ? `${icon('check')}${esc(t.base.label)}` : t.placing ? 'Recherche de l\'adresse…' : t.address ? 'Adresse introuvable : précisez-la (rue, code postal, commune)' : ''}</small></label>
+          ${addrStatus(t)}</label>
         <div class="field"><span class="lbl">Jours travaillés</span><div class="wd-chips">${WD.map(([d, l, long]) => `<label class="wd" title="${long}"><input type="checkbox" data-wd="${d}" ${t.days.includes(d) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
         <label class="field w-xs"><span class="lbl">Journée (h)</span><input data-f="hours" type="number" min="2" max="12" step="0.5" inputmode="decimal" value="${t.hours}"></label>
         <label class="field plan-abs"><span class="lbl">Absences</span><input data-f="absences" maxlength="400" value="${esc(t.absences)}" placeholder="jj/mm/aaaa-jj/mm/aaaa ; …" autocomplete="off">
-          ${abs.bad.length ? `<small class="txt-warn">Illisible : ${esc(abs.bad.join(' ; '))}</small>` : abs.ranges.length ? `<small class="muted">${abs.ranges.length} période${abs.ranges.length > 1 ? 's' : ''}</small>` : ''}</label>
+          ${absStatus(abs)}</label>
         <button class="icon-btn danger" data-del title="Retirer ce technicien" aria-label="Retirer ${esc(t.name || 'ce technicien')}">${icon('trash')}</button>
       </div>`;
     }).join('')}
     <button class="btn small" id="t-add">${icon('plus')}Ajouter un technicien</button>`;
+  }
+  // états sous les champs : mis à jour sur place, sans redessiner la liste (une saisie en cours n'est pas perdue)
+  function addrStatus(t) {
+    return `<small data-st="addr" class="${t.base ? 'txt-ok' : t.address && !t.placing ? 'txt-warn' : 'muted'}">${t.base ? `${icon('check')}${esc(t.base.label)}` : t.placing ? 'Recherche de l\'adresse…' : t.address ? 'Adresse introuvable : précisez-la (rue, code postal, commune)' : ''}</small>`;
+  }
+  function absStatus(abs) {
+    return `<small data-st="abs" class="${abs.bad.length ? 'txt-warn' : 'muted'}">${abs.bad.length ? `Illisible : ${esc(abs.bad.join(' ; '))}` : abs.ranges.length ? `${abs.ranges.length} période${abs.ranges.length > 1 ? 's' : ''}` : ''}</small>`;
+  }
+  function refreshTech(t) {
+    const row = techBody.querySelector(`.plan-tech[data-i="${st.techs.indexOf(t)}"]`);
+    if (!row) return;
+    row.querySelector('[data-st=addr]').outerHTML = addrStatus(t);
+    row.querySelector('[data-st=abs]').outerHTML = absStatus(parseAbsences(t.absences));
   }
   techBody.addEventListener('click', async (e) => {
     if (e.target.closest('#t-add')) {
@@ -215,30 +245,32 @@ export default async function planning(main) {
     } else if (e.target.dataset.f === 'hours') t.hours = Math.min(12, Math.max(2, +String(e.target.value).replace(',', '.') || 8));
     else if (e.target.dataset.f === 'address') {
       t.address = e.target.value.trim(); t.base = null;
-      persistTechs(); drawTechs();
+      persistTechs(); refreshTech(t);
       await placeTech(t);
     } else if (e.target.dataset.f) t[e.target.dataset.f] = e.target.value.trim();
     persistTechs();
-    if (e.target.dataset.f === 'absences') drawTechs();
+    if (e.target.dataset.f === 'absences') refreshTech(t);
   });
   async function placeTech(t, { quiet = false } = {}) {
     if (!t.address || t.base) return !!t.base;
-    t.placing = true; drawTechs();
+    const asked = t.address;
+    t.placing = asked; refreshTech(t);
     try {
-      const p = await geocodeText(t.address);
+      const p = await geocodeText(asked);
+      if (t.address !== asked) return placeTech(t, { quiet }); // adresse changée pendant la recherche : la nouvelle compte
       if (!p) { if (!quiet) toast(`Adresse de départ introuvable pour ${t.name || 'un technicien'} : précisez-la.`, 'error', 6000); return false; }
       t.base = { lat: p.lat, lon: p.lon, label: String(p.label).slice(0, 200) };
       persistTechs();
       return true;
-    } catch (e) { if (!quiet) toast(e.message, 'error'); return false; }
-    finally { delete t.placing; if (main.isConnected) drawTechs(); }
+    } catch (e) { if (t.address === asked && !quiet) toast(e.message, 'error'); return false; }
+    finally { if (t.placing === asked) { delete t.placing; if (main.isConnected) refreshTech(t); } }
   }
 
   // ---------- 3. règles ----------
   const rulesBody = $('#p-rules-body', main);
   function drawRules() {
     const R = st.rules;
-    const types = [...new Map(st.stops.filter((s) => s.type).map((s) => [typeKey(s.type), s.type])).entries()].slice(0, 20);
+    const types = [...new Map(live().filter((s) => s.type).map((s) => [typeKey(s.type), s.type])).entries()].slice(0, 20);
     rulesBody.innerHTML = `
       <div class="field-grid">
         <label class="field w-sm"><span class="lbl">Du</span><input type="date" data-r="from" value="${esc(R.from)}"></label>
@@ -262,8 +294,9 @@ export default async function planning(main) {
         <label class="check full"><input type="checkbox" data-r="roundTrip" ${R.roundTrip ? 'checked' : ''}><span>Retour au point de départ en fin de journée</span></label>
       </div>
       <details class="plan-adv"><summary>Estimation des trajets</summary>
-        <p class="small muted">Pour répartir l'année, les trajets sont estimés à vol d'oiseau × ${String(R.detour).replace('.', ',')} à ${R.speed} km/h. L'ordre exact et les temps par la route (service d'itinéraire de l'IGN) sont calculés ensuite, jour par jour, dans la tournée de chaque technicien.</p>
-        <div class="field-grid"><label class="field w-sm"><span class="lbl">Vitesse moyenne (km/h)</span><input type="number" min="20" max="110" data-r="speed" value="${R.speed}"></label></div>
+        <p class="small muted">Pour répartir l'année, les trajets sont estimés à vol d'oiseau × ${String(R.detour).replace('.', ',')} : les 20 premiers km à ${R.speed} km/h, au-delà à ${R.speedFar ?? 90} km/h (voies rapides). L'ordre exact et les temps par la route (service d'itinéraire de l'IGN) sont calculés ensuite, jour par jour, dans la tournée de chaque technicien.</p>
+        <div class="field-grid"><label class="field w-sm"><span class="lbl">Vitesse, trajets courts (km/h)</span><input type="number" min="20" max="110" data-r="speed" value="${R.speed}"></label>
+          <label class="field w-sm"><span class="lbl">Vitesse au-delà de 20 km (km/h)</span><input type="number" min="20" max="130" data-r="speedFar" value="${R.speedFar ?? 90}"></label></div>
       </details>`;
   }
   rulesBody.addEventListener('change', (e) => {
@@ -279,7 +312,7 @@ export default async function planning(main) {
       else if (k === 'dateMode') { R.dateMode = el.value; persistRules(); drawRules(); return; }
       else if (k === 'from' || k === 'to') { R[k] = el.value; R.fromSet = true; }
       else {
-        const lim = { before: [0, 365, 30], tolerance: [0, 180, 15], maxPerDay: [0, 30, 0], onsite: [0, 600, 45], speed: [20, 110, 50] }[k];
+        const lim = { before: [0, 365, 30], tolerance: [0, 180, 15], maxPerDay: [0, 30, 0], onsite: [0, 600, 45], speed: [20, 110, 50], speedFar: [20, 130, 90] }[k];
         const n = Math.round(+el.value);
         R[k] = Number.isFinite(n) && el.value !== '' ? Math.min(lim[1], Math.max(lim[0], n)) : lim[2];
       }
@@ -290,7 +323,7 @@ export default async function planning(main) {
   // ---------- calcul ----------
   $('#p-run', main).addEventListener('click', async (e) => {
     const btn = e.currentTarget;
-    if (!st.stops.length) { toast('Importez d\'abord le fichier des interventions.', 'error'); return; }
+    if (!live().length) { toast(st.stops.length ? 'Toutes les lignes du fichier sont clôturées, annulées ou inactives.' : 'Importez d\'abord le fichier des interventions.', 'error'); return; }
     if (st.geocoding) { toast('Placement des adresses en cours : patientez quelques instants.', 'info'); return; }
     if (!st.techs.length) { toast('Ajoutez au moins un technicien.', 'error'); return; }
     const R = st.rules;
@@ -308,7 +341,7 @@ export default async function planning(main) {
       await new Promise((r) => setTimeout(r, 30));
       const techs = st.techs.map((t) => ({ name: t.name, base: t.base, days: t.days, minutes: Math.round(t.hours * 60), off: parseAbsences(t.absences).ranges }));
       const t0 = performance.now();
-      st.res = planYear(st.stops, techs, { ...R, maxPerDay: R.maxPerDay || 0 });
+      st.res = planYear(live(), techs, { ...R, maxPerDay: R.maxPerDay || 0 });
       st.res.ms = Math.round(performance.now() - t0);
       st.res.techs.forEach((x, i) => { x.tech = st.techs[i]; x.color = COLORS[i % COLORS.length]; });
       st.created = null;
@@ -328,13 +361,14 @@ export default async function planning(main) {
     const res = st.res;
     resEl.hidden = !res;
     if (!res) { resEl.innerHTML = ''; return; }
-    const S = byStop(), total = st.stops.length, planned = Object.keys(res.byId).length;
+    const S = byStop(), total = live().length, planned = Object.keys(res.byId).length;
+    const excluded = st.rules.includeClosed ? [] : st.stops.filter((s) => s.closed);
     const months = [];
     for (let d = new Date(st.rules.from.slice(0, 7) + '-01T00:00:00Z'); d.toISOString().slice(0, 7) <= st.rules.to.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1)) months.push(d.toISOString().slice(0, 7));
     const byMonth = (t) => { const m = {}; for (const day of t.days) m[day.date.slice(0, 7)] = (m[day.date.slice(0, 7)] || 0) + day.ids.length; return m; };
     resEl.innerHTML = `
       <h3>${icon('calendar')}Programmation proposée</h3>
-      <div class="banner ${res.unplanned.length ? 'warn' : 'ok'}">${icon(res.unplanned.length ? 'alert' : 'check')}<span><b>${planned}</b> intervention${planned > 1 ? 's' : ''} programmée${planned > 1 ? 's' : ''} sur ${total}${res.unplanned.length ? ` · <b>${res.unplanned.length}</b> à placer à la main (voir plus bas)` : ''}${res.late.length ? ` · ${res.late.length} déjà en retard (échéance avant le ${esc(fmtDate(st.rules.from))}) : programmée${res.late.length > 1 ? 's' : ''} au plus tôt` : ''}${res.unknownTechs.length ? ` · technicien inconnu dans le fichier : ${esc(res.unknownTechs.slice(0, 3).join(', '))}${res.unknownTechs.length > 3 ? '…' : ''} (réparti automatiquement)` : ''}</span></div>
+      <div class="banner ${res.unplanned.length ? 'warn' : 'ok'}">${icon(res.unplanned.length ? 'alert' : 'check')}<span><b>${planned}</b> intervention${planned > 1 ? 's' : ''} programmée${planned > 1 ? 's' : ''} sur ${total}${res.unplanned.length ? ` · <b>${res.unplanned.length}</b> à placer à la main (voir plus bas)` : ''}${res.late.length ? ` · ${res.late.length} en retard (échéance dépassée, ou aucun jour travaillé possible avant) : programmée${res.late.length > 1 ? 's' : ''} au plus tôt` : ''}${res.unknownTechs.length ? ` · technicien inconnu dans le fichier : ${esc(res.unknownTechs.slice(0, 3).join(', '))}${res.unknownTechs.length > 3 ? '…' : ''} (réparti automatiquement)` : ''}</span></div>
       <div class="table-wrap"><table class="table plan-table">
         <thead><tr><th>Technicien</th><th class="r">Interventions</th><th class="r">Journées</th><th class="r">Charge moy. / journée</th><th class="r">Km estimés</th><th>Période</th><th></th></tr></thead>
         <tbody>${res.techs.map((t, i) => `<tr>
@@ -358,9 +392,14 @@ export default async function planning(main) {
         ${t.days.map((d) => `<tr><td class="nowrap">${esc(jour(d.date))}</td><td class="r">${d.ids.length}</td><td class="small">${d.ids.map((id) => { const s = S.get(id); return `${esc(s.city || title(s))}${s.time ? ` <span class="pill">RDV ${esc(s.time)}</span>` : ''}`; }).join(', ')}</td><td class="r nowrap">≈ ${hm(d.minutes)}</td><td class="r">≈ ${d.km}</td></tr>`).join('')}
         </tbody></table></div></details>`).join('')}
       ${res.unplanned.length ? `<h4>${icon('alert')}Non programmées (${res.unplanned.length})</h4>
+        ${res.unplanned.some((u) => /complète/.test(u.reason)) ? `<p class="small muted">Faute de place avant l'échéance : augmentez « Au plus tôt (jours avant) », allongez la journée ou ajoutez un technicien.</p>` : ''}
         <div class="table-wrap"><table class="table compact"><thead><tr><th>Poste</th><th>Commune</th><th>Date du fichier</th><th>Raison</th></tr></thead><tbody>
         ${res.unplanned.map((u) => { const s = S.get(u.id); return `<tr><td>${esc(title(s))}</td><td>${esc(s.city)}</td><td class="nowrap">${s.date ? esc(fmtDate(s.date)) : esc(s.dateText || '—')}${s.time ? ' · ' + esc(s.time) : ''}</td><td>${esc(u.reason)}</td></tr>`; }).join('')}
-        </tbody></table></div>` : ''}`;
+        </tbody></table></div>` : ''}
+      ${excluded.length ? `<details class="plan-days"><summary>${icon('check')}<b>Exclues du fichier (${excluded.length})</b> — déjà clôturées, annulées ou inactives</summary>
+        <div class="table-wrap"><table class="table compact"><thead><tr><th>Poste</th><th>Commune</th><th>Date du fichier</th><th>Dans le fichier</th></tr></thead><tbody>
+        ${excluded.map((s) => `<tr><td>${esc(title(s))}</td><td>${esc(s.city)}</td><td class="nowrap">${esc(fileDate(s) || '—')}</td><td class="small">${esc(s.closed)}</td></tr>`).join('')}
+        </tbody></table></div></details>` : ''}`;
     $$('[data-csv]', resEl).forEach((b) => b.addEventListener('click', () => exportCsv(+b.dataset.csv)));
     $('#r-csv', resEl).addEventListener('click', () => exportCsv(null));
     $('#r-create', resEl).addEventListener('click', createTours);
@@ -453,7 +492,7 @@ export default async function planning(main) {
     box.innerHTML = `<div class="banner ok">${icon('check')}<span>Tournées créées : ${st.created.map((c) => `<a href="/tournees/${c.id}"><span class="plan-dot" style="background:${c.color}"></span>${esc(c.name)}</a>`).join(' · ')}. Chaque tournée s'ouvre sur la prochaine journée prévue (ordre par la route, feuille de route, Waze).</span></div>`;
   }
 
-  if (!st.rules.from || !st.rules.to) Object.assign(st.rules, autoPeriod(st.stops));
+  if (!st.rules.from || !st.rules.to) Object.assign(st.rules, autoPeriod(live()));
   drawFile(); drawTechs(); drawRules(); drawRes();
   if (st.stops.some((s) => s.geo === 'pending')) geocodePending();
   // points de départ pas encore placés (première ouverture, démo) : recherchés tout de suite

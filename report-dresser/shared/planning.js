@@ -69,7 +69,9 @@ export const PLAN_DEFAULTS = {
   balance: false, // false : par secteur (le plus proche, sauf technicien saturé) ; true : charge équilibrée
   maxPerDay: 0, // nombre maximum d'interventions par jour (0 : pas de limite)
   onsite: 45, onsiteByType: {}, // durée sur place par défaut et par type (minutes)
-  speed: 50, detour: 1.3, // estimation des trajets : km à vol d'oiseau × détour, à la vitesse moyenne (km/h)
+  // estimation des trajets : km à vol d'oiseau × détour ; les 20 premiers km à « speed », au-delà à « speedFar »
+  // (voie rapide, autoroute) : un poste à 150 km n'est pas à 4 h de route
+  speed: 50, speedFar: 90, detour: 1.3,
   roundTrip: true, // retour au point de départ en fin de journée
 };
 
@@ -100,8 +102,9 @@ export function planYear(stops, techs, rules = {}) {
   const kx = 111.32 * Math.cos((lat0 * Math.PI) / 180), ky = 110.57;
   const XY = (p) => [p.lon * kx, p.lat * ky];
   const km = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-  const perKm = (R.detour / R.speed) * 60; // minutes par km à vol d'oiseau
-  const tt = (a, b) => km(a, b) * perKm;
+  // minutes de trajet : distance par la route estimée, vitesse plus élevée au-delà des 20 premiers km
+  const vNear = Math.max(10, +R.speed || 50), vFar = Math.max(vNear, +R.speedFar || 90);
+  const tt = (a, b) => { const D = km(a, b) * R.detour; return (D <= 20 ? D / vNear : 20 / vNear + (D - 20) / vFar) * 60; };
 
   const T = techs.map((t) => {
     const off = (t.off || []).map((r) => [dayNum(r.from), dayNum(r.to)]);
@@ -125,12 +128,12 @@ export function planYear(stops, techs, rules = {}) {
       const [m0, m1] = mo;
       if (R.dateMode === 'fixed') { e = m0; l = m1; }
       else if (R.dateMode === 'target') { e = m0 - R.tolerance; l = m1 + R.tolerance; }
-      else if (m1 < from) { isLate = true; e = from; l = from + Math.max(R.before, 7); }
+      else if (m1 < from) { isLate = true; e = from; l = from + 6; }
       else { e = Math.min(m0, m1 - R.before); l = m1; }
     } else if (d !== null) {
       if (R.dateMode === 'fixed' || s.time) { e = l = d; fixed = true; }
       else if (R.dateMode === 'target') { e = d - R.tolerance; l = d + R.tolerance; }
-      else if (d < from) { isLate = true; e = from; l = from + Math.max(R.before, 7); }
+      else if (d < from) { isLate = true; e = from; l = from + 6; } // en retard : dans la première semaine si possible
       else { e = d - R.before; l = d; }
     }
     e = Math.max(e, from); l = Math.min(l, to);
@@ -138,14 +141,20 @@ export function planYear(stops, techs, rules = {}) {
     let forced = -1;
     if (s.tech) { forced = techIndex(s.tech, techs); if (forced < 0) unknownTechs.add(String(s.tech).slice(0, 80)); }
     const xy = XY(s);
-    S.push({ id: s.id, xy, on: onsiteOf(s, durPlan), e, l, fixed, late: isLate, forced, tech: -1, B: T.map((t) => (t.xy ? tt(t.xy, xy) : Infinity)) });
+    // en retard : au plus tôt (priorité jusqu'à l), sinon plus tard dans la période plutôt que pas du tout (lx)
+    S.push({ id: s.id, xy, on: onsiteOf(s, durPlan), e, l, lx: isLate ? to : l, fixed, late: isLate, forced, tech: -1, B: T.map((t) => (t.xy ? tt(t.xy, xy) : Infinity)) });
   }
   // techniciens possibles : ceux qui travaillent au moins un jour dans la fenêtre
-  const worksIn = (k, i) => { const j = lastLE(T[k].days, S[i].l); return j >= 0 && T[k].days[j] >= S[i].e; };
-  const eligible = S.map((x, i) => {
-    const ks = [];
-    for (let k = 0; k < K; k++) if ((x.forced < 0 || x.forced === k) && worksIn(k, i)) ks.push(k);
-    return ks;
+  const worksIn = (k, i) => { const j = lastLE(T[k].days, S[i].lx); return j >= 0 && T[k].days[j] >= S[i].e; };
+  const whoWorks = (i) => { const ks = []; for (let k = 0; k < K; k++) if ((S[i].forced < 0 || S[i].forced === k) && worksIn(k, i)) ks.push(k); return ks; };
+  const eligible = S.map((_, i) => whoWorks(i));
+  // aucun jour travaillé possible jusqu'à l'échéance (début de période, jours fériés, absences) :
+  // au plus tôt après l'échéance, signalée en retard (date imposée : laissée de côté)
+  S.forEach((x, i) => {
+    if (eligible[i].length || x.fixed || x.late || x.l >= to) return;
+    const e2 = Math.max(from, x.l + 1);
+    Object.assign(x, { e: e2, l: Math.min(to, e2 + 6), lx: to, late: true });
+    eligible[i] = whoWorks(i);
   });
   const cut = new Set();
   S.forEach((x, i) => {
@@ -206,7 +215,8 @@ export function planYear(stops, techs, rules = {}) {
 
   function scheduleTech(k, ids, total, spread) {
     const t = T[k], routes = new Map(), left = new Set(ids), overflow = [];
-    const lastChance = new Map(ids.map((i) => [i, t.days[lastLE(t.days, S[i].l)]]));
+    // dernier jour possible ; en retard : le premier jour travaillé (au plus tôt)
+    const lastChance = new Map(ids.map((i) => [i, S[i].late ? t.days[lastLE(t.days, S[i].e - 1) + 1] : t.days[lastLE(t.days, S[i].l)]]));
     // charge lissée : journées bien remplies (≈ 85 % de la journée), régulièrement espacées sur la période
     const nDays = Math.max(1, Math.ceil(total / (0.85 * t.cap)));
     const perDay = total / nDays;
@@ -218,7 +228,8 @@ export function planYear(stops, techs, rules = {}) {
       if (!pool.length) return;
       const r = { seq: [], load: 0 };
       // A. dernier jour possible : à placer aujourd'hui
-      for (const i of pool.filter((x) => lastChance.get(x) === d).sort((a, b) => S[b].on - S[a].on)) {
+      //    (celles qui peuvent encore être faites avant l'échéance passent avant celles déjà en retard)
+      for (const i of pool.filter((x) => lastChance.get(x) === d).sort((a, b) => S[a].late - S[b].late || S[b].on - S[a].on)) {
         const ins = insertion(r.seq, i, k);
         if (fits(r, i, ins.cost, t.cap)) add(r, i, ins); else overflow.push(i);
         left.delete(i);
@@ -283,11 +294,12 @@ export function planYear(stops, techs, rules = {}) {
     let best = null;
     for (const k of eligible[i]) {
       const t = T[k];
-      for (let j = Math.max(0, lastLE(t.days, S[i].e - 1) + 1); j < t.days.length && t.days[j] <= S[i].l; j++) {
+      for (let j = Math.max(0, lastLE(t.days, S[i].e - 1) + 1); j < t.days.length && t.days[j] <= S[i].lx; j++) {
         const d = t.days[j], r = t.routes.get(d) || { seq: [], load: 0 };
         const ins = insertion(r.seq, i, k);
         if (!fits(r, i, ins.cost, t.cap)) continue;
-        if (!best || ins.cost < best.ins.cost) best = { k, d, r, ins };
+        // en retard : le jour le plus proche d'abord ; sinon le moins de détour
+        if (!best || (S[i].late ? d < best.d || (d === best.d && ins.cost < best.ins.cost) : ins.cost < best.ins.cost)) best = { k, d, r, ins };
       }
     }
     if (!best) {

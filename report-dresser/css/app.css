@@ -1023,3 +1023,7 @@ tr.inactive td { opacity: .55; }
 @media (max-width: 640px) {
   .ni-actions .btn { flex: 1 1 auto; justify-content: center; }
 }
+
+.plan-closed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 6px; color: var(--ink-2); }
+.plan-closed > span { display: inline-flex; align-items: center; gap: 6px; }
+.plan-closed svg { width: 15px; height: 15px; color: var(--ok); }
