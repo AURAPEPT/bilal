@@ -96,7 +96,7 @@ export const CLIENTS = [
 // service de géocodage de l'IGN). [jour (0 = aujourd'hui), poste, code postal, commune, lat, lon, type, heure, remarque]
 const DEMO_TOURS = [
   {
-    name: 'Tournée de démonstration (Marne)', serial: 1234500101, start: null, roundTrip: false,
+    key: 'marne', name: 'Tournée de démonstration (Marne)', serial: 1234500101, start: null, roundTrip: false,
     stops: [
       [0, 'Poste démo Reims Nord', '51100', 'Reims', 49.250948, 4.055595, 'VP', '', 'Exemple fictif : clé à demander au gardien'],
       [0, 'Poste démo Tinqueux', '51430', 'Tinqueux', 49.249951, 3.989012, 'VP'],
@@ -114,48 +114,49 @@ const DEMO_TOURS = [
     ],
   },
   {
+    // deux journées simples, déjà dans le meilleur ordre (calcul par la route) : une boucle à l'ouest,
+    // une boucle à l'est, départ et retour à l'agence, 45 min d'intervention par poste
+    key: 'idf-2', replaces: 'Tournée de démonstration (Île-de-France)',
     name: 'Tournée de démonstration (Île-de-France)', serial: 1234500201,
     start: { label: 'Agence démo (Rungis)', lat: 48.749989, lon: 2.351473 }, roundTrip: true,
+    plan: { objective: 'balanced', startTime: '08:00', onsite: 45 },
     stops: [
-      [0, 'Poste démo Boulogne', '92100', 'Boulogne-Billancourt', 48.836976, 2.242716, 'VP', '', 'Exemple fictif : accès par le parking'],
-      [0, 'Poste démo Poissy', '78300', 'Poissy', 48.930299, 2.033457, 'VP'],
-      [0, 'Poste démo Nanterre', '92000', 'Nanterre', 48.898095, 2.202314, 'MES'],
-      [0, 'Poste démo Versailles', '78000', 'Versailles', 48.802928, 2.121128, 'VP', '13:30', 'Exemple fictif : rendez-vous avec le gardien'],
+      [0, 'Poste démo Versailles', '78000', 'Versailles', 48.802928, 2.121128, 'VP', '', 'Exemple fictif : accès par le parking'],
       [0, 'Poste démo Saint-Germain', '78100', 'Saint-Germain-en-Laye', 48.923869, 2.111227, 'VP'],
       [0, 'Poste démo Rueil', '92500', 'Rueil-Malmaison', 48.874531, 2.180455, 'VP'],
+      [0, 'Poste démo Nanterre', '92000', 'Nanterre', 48.898095, 2.202314, 'MES'],
+      [0, 'Poste démo Boulogne', '92100', 'Boulogne-Billancourt', 48.836976, 2.242716, 'VP'],
       [1, 'Poste démo Créteil', '94000', 'Créteil', 48.784506, 2.452976, 'VP'],
-      [1, 'Poste démo Massy', '91300', 'Massy', 48.728133, 2.269556, 'VP'],
-      [1, 'Poste démo Paris 13e', '75013', 'Paris', 48.830193, 2.365001, 'MES'],
-      [1, 'Poste démo Évry', '91000', 'Évry-Courcouronnes', 48.62729, 2.43251, 'VP'],
       [1, 'Poste démo Champigny', '94500', 'Champigny-sur-Marne', 48.817209, 2.521265, 'VP'],
-      [1, 'Poste démo Vitry-sur-Seine', '94400', 'Vitry-sur-Seine', 48.789458, 2.395685, 'VP'],
-      [2, 'Poste démo Meaux', '77100', 'Meaux', 48.959417, 2.900232, 'VP'],
-      [2, 'Poste démo Saint-Denis', '93200', 'Saint-Denis', 48.937483, 2.361503, 'VP'],
-      [2, 'Poste démo Noisy-le-Grand', '93160', 'Noisy-le-Grand', 48.840106, 2.551491, 'MES'],
-      [2, 'Poste démo Cergy', '95000', 'Cergy', 49.04227, 2.045547, 'VP'],
-      [2, 'Poste démo Bobigny', '93000', 'Bobigny', 48.907365, 2.443342, 'VP'],
-      [2, 'Poste démo Argenteuil', '95100', 'Argenteuil', 48.948465, 2.248202, 'VP'],
+      [1, 'Poste démo Noisy-le-Grand', '93160', 'Noisy-le-Grand', 48.840106, 2.551491, 'MES'],
+      [1, 'Poste démo Montreuil', '93100', 'Montreuil', 48.863728, 2.449364, 'VP'],
+      [1, 'Poste démo Ivry', '94200', 'Ivry-sur-Seine', 48.812752, 2.386427, 'VP'],
     ],
   },
 ];
-// ajoute les tournées de démonstration pas encore proposées (une tournée supprimée ne revient pas)
+// ajoute les tournées de démonstration pas encore proposées (une tournée supprimée ne revient pas) ;
+// une nouvelle version d'une tournée de démonstration remplace l'ancienne
+const LEGACY = { 'Tournée de démonstration (Marne)': 'marne', 'Tournée de démonstration (Île-de-France)': 'idf-1' };
 function seedTours(db) {
   const owner = db.prepare('SELECT id FROM users ORDER BY id LIMIT 1').get();
   if (!owner) return;
   // démo ouverte avant cette liste : la tournée de la Marne avait déjà été proposée
-  const done = getSetting(db, 'demoTours') || (db.prepare('SELECT COUNT(*) n FROM tours').get().n ? [DEMO_TOURS[0].name] : []);
+  const saved = getSetting(db, 'demoTours') || (db.prepare('SELECT COUNT(*) n FROM tours').get().n ? ['marne'] : []);
+  const done = saved.map((k) => LEGACY[k] || k);
   const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
   for (const t of DEMO_TOURS) {
-    if (done.includes(t.name)) continue;
+    if (done.includes(t.key)) continue;
     const stops = t.stops.map(([d, site, postcode, city, lat, lon, type, time = '', note = ''], i) => ({
       id: 's' + (i + 1), site, address: '', postcode, city, date: day(d), time, serial: String(t.serial + i), type, client: 'Client Démo 1',
       contact: '', note, lat, lon, geo: 'ok', geoLabel: city, done: false, day: null,
     }));
-    db.prepare('INSERT INTO tours(owner_id, name, data) VALUES (?, ?, ?)')
-      .run(owner.id, t.name, JSON.stringify({ stops, start: t.start, roundTrip: t.roundTrip, source: { file: 'exemple fictif', sheet: '' } }));
-    done.push(t.name);
+    const data = JSON.stringify({ stops, start: t.start, roundTrip: t.roundTrip, ...(t.plan ? { plan: t.plan } : {}), source: { file: 'exemple fictif', sheet: '' } });
+    const old = t.replaces && db.prepare('SELECT id FROM tours WHERE name = ? ORDER BY id LIMIT 1').get(t.replaces);
+    if (old) db.prepare("UPDATE tours SET name = ?, data = ?, updated_at = datetime('now') WHERE id = ?").run(t.name, data, old.id);
+    else db.prepare('INSERT INTO tours(owner_id, name, data) VALUES (?, ?, ?)').run(owner.id, t.name, data);
+    done.push(t.key);
   }
-  setSetting(db, 'demoTours', done);
+  setSetting(db, 'demoTours', [...new Set(done)]);
 }
 
 // première ouverture de la démo : compte, listes et paramètres fictifs
