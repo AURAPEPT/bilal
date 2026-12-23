@@ -692,7 +692,7 @@ export default async function tour(main, [id]) {
     ].join('');
     // tableau
     const rows = [];
-    if (hasStart) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td><b>${fmtMinutes(+P.startTime.slice(0, 2) * 60 + +P.startTime.slice(3))}</b></td><td colspan="4"><b>Départ</b><span>${esc(data.start.label || '')}</span></td><td></td></tr>`);
+    if (hasStart) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td colspan="3" class="tps-h"><b>${fmtMinutes(+P.startTime.slice(0, 2) * 60 + +P.startTime.slice(3))}</b><span>départ</span></td><td colspan="3"><b>Départ</b><span>${esc(data.start.label || '')}</span></td><td></td><td></td></tr>`);
     let prev = hasStart ? data.start : null;
     list.forEach((s, i) => {
       const at = eta.get(s.id);
@@ -701,7 +701,9 @@ export default async function tour(main, [id]) {
       const late = at != null && s.time && at > (+s.time.slice(0, 2) * 60 + +s.time.slice(3)) + 10;
       rows.push(`<tr>
         <td class="tps-n"><span class="${s.done ? 'done' : ''}">${i + 1}</span></td>
-        <td class="tps-h">${at != null ? `<b>${fmtMinutes(at)}</b>${P.onsite ? `<span>→ ${fmtMinutes(at + P.onsite)}</span>` : ''}` : '<span>—</span>'}${s.time ? `<em class="${late ? 'late' : ''}">RDV ${esc(s.time)}</em>` : ''}</td>
+        <td class="tps-h">${at != null ? `<b>${fmtMinutes(at)}</b>` : '<span>—</span>'}${s.time ? `<em class="${late ? 'late' : ''}">RDV ${esc(s.time)}</em>` : ''}</td>
+        <td class="tps-o">${P.onsite ? `<b>${fmtDuration(P.onsite * 60)}</b>` : '<span>—</span>'}</td>
+        <td class="tps-h">${at != null ? `<b>${fmtMinutes(at + P.onsite)}</b>` : '<span>—</span>'}</td>
         <td class="tps-p"><b>${esc(title(s))}</b>${place(s) && place(s) !== title(s) ? `<span>${esc(place(s))}</span>` : ''}${s.note ? `<i>${esc(s.note)}</i>` : ''}${!hasPos(s) ? '<i>Position inconnue : hors calcul des horaires</i>' : ''}</td>
         <td class="tps-a">${s.type ? `<b>${esc(s.type)}</b>` : ''}${s.serial ? `<span class="mono">${esc(s.serial)}</span>` : ''}</td>
         <td class="tps-c">${s.client ? `<span>${esc(s.client)}</span>` : ''}${s.contact ? `<span>${esc(s.contact)}</span>` : ''}</td>
@@ -709,7 +711,7 @@ export default async function tour(main, [id]) {
         <td class="tps-x"><span class="box">${s.done ? '✓' : ''}</span></td>
       </tr>`);
     });
-    if (backLeg || (data.roundTrip && hasStart && located.length)) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td>${end != null ? `<b>≈ ${fmtMinutes(end)}</b>` : ''}</td><td colspan="3"><b>Retour</b><span>${esc(data.start.label || '')}</span></td><td class="tps-l">${legTxt(backLeg, located[located.length - 1], data.start)}</td><td></td></tr>`);
+    if (backLeg || (data.roundTrip && hasStart && located.length)) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td colspan="3" class="tps-h">${end != null ? `<b>≈ ${fmtMinutes(end)}</b><span>arrivée</span>` : ''}</td><td colspan="3"><b>Retour</b><span>${esc(data.start.label || '')}</span></td><td class="tps-l">${legTxt(backLeg, located[located.length - 1], data.start)}</td><td></td></tr>`);
     const html = `
       <header class="tps-head">
         <img class="tps-logo" src="img/dresser-logo.png" alt="Dresser Utility Solutions">
@@ -719,7 +721,7 @@ export default async function tour(main, [id]) {
       <div class="tps-sum">${sum}</div>
       ${mapImg ? `<img class="tps-map" src="${mapImg.url}" alt="Carte du trajet">` : ''}
       <table class="tps-table">
-        <thead><tr><th>N°</th><th>Horaire</th><th>Poste et adresse</th><th>Appareil</th><th>Client · contact</th><th>Trajet</th><th>Fait</th></tr></thead>
+        <thead><tr><th>N°</th><th>Arrivée</th><th>Sur place</th><th>Départ</th><th>Poste et adresse</th><th>Appareil</th><th>Client · contact</th><th>Trajet</th><th>Fait</th></tr></thead>
         <tbody>${rows.join('')}</tbody>
       </table>
       <div class="tps-obs"><b>Observations</b><span></span><span></span><span></span></div>

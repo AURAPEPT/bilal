@@ -889,14 +889,16 @@ tr.inactive td { opacity: .55; }
 .tps-map { display: block; width: 100%; height: auto; margin: 0 0 9px; border: 1px solid #cbd5e1; border-radius: 6px; }
 .tps-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .tps-table th { text-align: left; font-size: 8.5px; text-transform: uppercase; letter-spacing: .05em; color: #fff; background: #1e3a6b; padding: 5px 6px; }
-.tps-table th:nth-child(1) { width: 7%; } .tps-table th:nth-child(2) { width: 12%; } .tps-table th:nth-child(3) { width: 31%; }
-.tps-table th:nth-child(4) { width: 14%; } .tps-table th:nth-child(5) { width: 15%; } .tps-table th:nth-child(6) { width: 13%; } .tps-table th:nth-child(7) { width: 8%; text-align: center; }
+.tps-table th:nth-child(1) { width: 5%; } .tps-table th:nth-child(2) { width: 8.5%; } .tps-table th:nth-child(3) { width: 8.5%; } .tps-table th:nth-child(4) { width: 8.5%; }
+.tps-table th:nth-child(5) { width: 25.5%; } .tps-table th:nth-child(6) { width: 12%; } .tps-table th:nth-child(7) { width: 12%; } .tps-table th:nth-child(8) { width: 12%; } .tps-table th:nth-child(9) { width: 8%; text-align: center; }
+.tps-table th:nth-child(3) { background: #2d60a2; }
+.tps-table td.tps-o > b { display: inline-block; padding: 1px 6px; border-radius: 4px; background: #e8eef8; color: #1e3a6b; font-size: 11px; white-space: nowrap; }
 .tps-table td { padding: 6px; border-bottom: 1px solid #cbd5e1; vertical-align: top; overflow-wrap: anywhere; }
 .tps-table tbody tr:nth-child(even):not(.tps-edge) td { background: #f8fafc; }
 .tps-table td > b, .tps-table td > span, .tps-table td > i, .tps-table td > em { display: block; }
 .tps-table td.tps-n > span { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #2d60a2; color: #fff; font-weight: 700; font-size: 10px; }
 .tps-table td.tps-n > span.done { background: #1d7a4a; }
-.tps-h b { font-size: 12px; } .tps-h span { color: #475569; }
+.tps-h b { font-size: 12px; white-space: nowrap; } .tps-h span { color: #475569; }
 .tps-h em { font-style: normal; font-weight: 700; color: #475569; font-size: 9px; margin-top: 2px; } .tps-h em.late { color: #b45309; }
 .tps-p b { font-size: 11.5px; } .tps-p span { color: #334155; } .tps-p i { color: #64748b; margin-top: 2px; }
 .tps-a b { color: #2d60a2; } .tps-a .mono { font-size: 10px; }
