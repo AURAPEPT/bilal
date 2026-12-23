@@ -88,6 +88,7 @@ export async function readTable(buf) {
 export function nextIntervention(db, userId, today) {
   const rows = db.prepare('SELECT id, name, data FROM tours WHERE owner_id = ? ORDER BY updated_at DESC, id DESC').all(userId);
   let best = null, overdue = null;
+  const upcoming = new Set(); // tournées avec au moins une intervention à venir
   for (const t of rows) {
     let d;
     try { d = JSON.parse(t.data); } catch { continue; }
@@ -98,7 +99,10 @@ export function nextIntervention(db, userId, today) {
         overdue ||= { n: 0, from: s.date, tour: { id: t.id, name: t.name } };
         overdue.n++;
         if (s.date < overdue.from) Object.assign(overdue, { from: s.date, tour: { id: t.id, name: t.name } });
-      } else if (!best || s.date < best.s.date) best = { s, t, d };
+      } else {
+        upcoming.add(t.id);
+        if (!best || s.date < best.s.date) best = { s, t, d };
+      }
     }
   }
   if (!best && !overdue) return null;
@@ -116,6 +120,7 @@ export function nextIntervention(db, userId, today) {
       },
       onsite: onsiteOf(s, d.plan || {}),
       day: { total: day.length, done: day.filter((x) => x.done).length, rank: day.indexOf(s) + 1 },
+      tours: upcoming.size,
     };
   }
   return { next, overdue };

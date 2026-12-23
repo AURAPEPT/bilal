@@ -101,6 +101,7 @@ function nextCard(t) {
     <div class="ni-body">
       <div class="ni-site">${s.gi ? `<span class="tag tag-gi">${esc(s.gi)}</span>` : ''}<b>${esc(s.site || s.city || 'Intervention')}</b></div>
       ${place ? `<div class="muted">${esc(place)}</div>` : ''}
+      ${t.next.tours > 1 ? `<div class="small"><span class="muted">Tournée :</span> ${esc(tour.name)}</div>` : ''}
       <div class="small muted">${esc([s.type, s.client].filter(Boolean).join(' · '))}${s.type || s.client ? ' · ' : ''}${t.next.onsite} min sur place${s.note ? ` · ${esc(s.note)}` : ''}</div>
     </div>
     <div class="ni-actions">
