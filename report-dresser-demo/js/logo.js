@@ -1,0 +1,72 @@
+// Logo Dresser Utility Solutions dessiné en vecteurs (tracé d'après img/dresser-logo.png) et son
+// animation d'arrivée : DRESSER d'abord, le bleu se resserre en bloc, UTILITY SOLUTIONS se place dessous.
+// L'animation est entièrement en CSS (voir « arrivée du logo » dans app.css) ; ici, le dessin et le départ.
+const ARC = "M10.0 36.1C96.7 29.9 181.9 26.0 268.9 28.5C366.9 31.4 661.7 48.7 718.0 130.0L720 130L720 201L625 201L632.6 195.8C654.8 183.0 679.7 168.0 664.4 139.2C654.9 121.3 618.7 106.8 600.4 100.0C566.6 87.4 536.7 80.8 501.5 74.1C409.5 56.4 323.1 50.2 228.9 48.2C154.7 46.6 83.7 47.9 10.0 54.3Z";
+const LETTERS = [
+  "M24 182.5L55.5 113H99C116 113 124.5 119 124.2 132.5C123.6 150 103 182.5 69 182.5ZM75.5 129L58.4 166.5H71C85 166.5 94 154 95.4 139C96 133 94 129 87 129Z",
+  "M110 182.5L142.3 113H194C207 113 212.2 117 211.3 126C210 138.5 203 146 190 149.7C195.5 152 197 156.5 195.4 162L188.6 182.5H161.4L167.4 165.5C169 160.5 166 158.5 160 158.5H148.4L137 182.5ZM162.4 129L155.4 143.4H168C176 143.4 181 141 182.7 135.5C183.7 131.5 182 129 176 129Z",
+  "M198.3 182.6L230.8 113.2L299.0 113.2L291.5 129.1L250.9 129.1L245.4 139.4L280.4 139.4L272.9 155.5L238.4 155.5L232.8 166.7L275.5 166.7L268.1 182.6L198.3 182.6Z",
+  "M369 133C371.5 117 362 111 343.5 111C315 111 295 123 294.5 141C294.3 151.5 303 153.5 315 155.3C325 156.8 331 158.5 331 162.5C331 167.5 323 170 316.5 170C310 170 307 166.5 307 161.5H281.8C279 176 286 184.5 306 184.5C337 184.5 359.5 172 360 153.5C360.2 142.5 350 140.5 339 138.5C329.5 136.7 324 135 324 131.5C324 128.5 329 126.7 335 126.7C342 126.7 345 129 344.5 133Z",
+  "M449.2 133C451.7 117 442.2 111 423.7 111C395.2 111 375.2 123 374.7 141C374.5 151.5 383.2 153.5 395.2 155.3C405.2 156.8 411.2 158.5 411.2 162.5C411.2 167.5 403.2 170 396.7 170C390.2 170 387.2 166.5 387.2 161.5H362C359.2 176 366.2 184.5 386.2 184.5C417.2 184.5 439.7 172 440.2 153.5C440.4 142.5 430.2 140.5 419.2 138.5C409.7 136.7 404.2 135 404.2 131.5C404.2 128.5 409.2 126.7 415.2 126.7C422.2 126.7 425.2 129 424.7 133Z",
+  "M437.4 182.6L469.9 113.2L538.0 113.2L530.6 129.1L490.1 129.1L484.3 139.4L519.5 139.4L511.9 155.5L477.6 155.5L471.7 166.7L514.5 166.7L507.2 182.6L437.4 182.6Z",
+  "M516.4 182.5L548.7 113H600.4C613.4 113 618.6 117 617.7 126C616.4 138.5 609.4 146 596.4 149.7C601.9 152 603.4 156.5 601.8 162L595 182.5H567.8L573.8 165.5C575.4 160.5 572.4 158.5 566.4 158.5H554.8L543.4 182.5ZM568.8 129L561.8 143.4H574.4C582.4 143.4 587.4 141 589.1 135.5C590.1 131.5 588.4 129 582.4 129Z"
+];
+const UTILITY = [
+  "M17.2 214H28V248C28 257.5 31 260.5 38.8 260.5C46.5 260.5 49.3 257.5 49.3 248V214H60.2V248C60.2 263 53 270 38.7 270C24.4 270 17.2 263 17.2 248Z",
+  "M81.3 268.2L81.3 223.5L64.2 223.5L64.2 213.8L108.1 213.8L108.1 223.5L92.0 223.5L92.0 268.2L81.3 268.2Z",
+  "M112.1 268.2L112.1 213.8L122.8 213.8L122.8 268.2L112.1 268.2Z",
+  "M130.9 268.2L130.9 213.8L141.5 213.8L141.5 259.2L169.0 259.2L169.0 268.2L130.9 268.2Z",
+  "M173.6 268.2L173.6 213.8L184.6 213.8L184.6 268.2L173.6 268.2Z",
+  "M188 214H232V223.4H215.6V268.3H205V223.4H188Z",
+  "M232.5 214H244.3L255.7 237.5L267.2 214H279L261.2 248.5V268.3H250.2V248.5Z",
+  "M341.8 229.5H331.6C330.8 224 327.5 221.3 320.8 221.3C314.5 221.3 310.6 223.8 310.6 227.6C310.6 232 314.5 233.3 324 235.6C337.5 238.8 343.8 242.5 343.8 253C343.8 264 335.5 270.2 322 270.2C307.5 270.2 299.4 264 299.2 251.8H309.6C310 258 314 261.2 322 261.2C329 261.2 333.2 258.4 333.2 254C333.2 249.3 329.5 247.8 319 245.2C306.5 242.2 300.4 238.5 300.4 228.8C300.4 218.6 308 212.7 321 212.7C334 212.7 341.4 218.5 341.8 229.5Z",
+  "M373.5 270.0C355.4 270.0 347.2 256.6 347.2 239.8C347.2 222.7 357.8 213.0 374.5 213.0C392.0 213.0 399.2 225.6 399.2 241.6C399.2 257.9 390.7 270.0 373.5 270.0ZM373.5 260.5C385.1 260.5 388.4 250.3 388.4 240.7C388.4 231.9 384.1 221.5 373.8 221.5C363.7 221.5 358.0 231.4 358.0 240.5C358.0 250.2 362.3 260.5 373.5 260.5Z",
+  "M406.3 268.2L406.3 213.8L417.0 213.8L417.0 259.2L444.3 259.2L444.3 268.2L406.3 268.2Z",
+  "M450 214H460.8V248C460.8 257.5 463.8 260.5 471.6 260.5C479.3 260.5 482.1 257.5 482.1 248V214H493V248C493 263 485.8 270 471.5 270C457.2 270 450 263 450 248Z",
+  "M513.7 268.2L513.7 223.5L496.7 223.5L496.7 213.8L540.6 213.8L540.6 223.5L524.6 223.5L524.6 268.2L513.7 268.2Z",
+  "M544.6 268.2L544.6 213.8L555.4 213.8L555.4 268.2L544.6 268.2Z",
+  "M587.0 270.0C569.7 270.0 560.9 257.4 560.9 240.9C560.9 224.3 569.7 212.9 586.9 212.9C604.3 212.9 612.7 223.9 612.7 240.7C612.7 257.3 604.9 270.0 587.0 270.0ZM602.0 241.1C602.0 232.0 597.7 221.5 587.2 221.5C576.5 221.5 571.6 232.0 571.6 241.2C571.6 250.4 576.1 260.5 586.7 260.5C598.2 260.5 602.0 251.0 602.0 241.1Z",
+  "M620 214H631.4L652.8 249V214H663.4V268.3H652.2L630.6 233.4V268.3H620Z",
+  "M711.4 229.5H701.2C700.4 224 697.1 221.3 690.4 221.3C684.1 221.3 680.2 223.8 680.2 227.6C680.2 232 684.1 233.3 693.6 235.6C707.1 238.8 713.4 242.5 713.4 253C713.4 264 705.1 270.2 691.6 270.2C677.1 270.2 669 264 668.8 251.8H679.2C679.6 258 683.6 261.2 691.6 261.2C698.6 261.2 702.8 258.4 702.8 254C702.8 249.3 699.1 247.8 688.6 245.2C676.1 242.2 670 238.5 670 228.8C670 218.6 677.6 212.7 690.6 212.7C703.6 212.7 711 218.5 711.4 229.5Z"
+];
+
+const path = (cls, from, step) => (d, i) => `<path class="${cls}" style="animation-delay:${(from + i * step).toFixed(3)}s" d="${d}"/>`;
+export const logoSvg = () => `<svg viewBox="0 0 728 280" role="img" aria-label="Dresser Utility Solutions">
+  <defs><clipPath id="lg-wipe"><rect class="lg-w" width="728" height="210"/></clipPath></defs>
+  <g fill="#2d60a2" fill-rule="evenodd">${UTILITY.map(path('lg-u', 1.45, 0.022)).join('')}<rect class="lg-s" x="10" y="10" width="708" height="190"/></g>
+  <g fill="#fff" fill-rule="evenodd"><g clip-path="url(#lg-wipe)"><path d="${ARC}"/></g><g class="lg-z">${LETTERS.map(path('lg-l', 0.1, 0.05)).join('')}</g></g>
+  <g class="lg-r" fill="none" stroke="#fff" stroke-width="1.5"><circle cx="621" cy="178" r="8.4"/><path d="M618 183V173.4h3.6a2.5 2.5 0 0 1 0 5H618M621.6 178.4l3 4.6"/></g>
+</svg>`;
+
+const SEEN = 'rd-intro';
+const DURATION = 3500;
+const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const seen = () => { try { return sessionStorage.getItem(SEEN) === '1'; } catch { return true; } };
+
+// root : page de connexion (.auth) ; logo : bouton contenant le logo à sa place définitive
+export function playIntro(root, logo, { force = false } = {}) {
+  if (calm() || (!force && (seen() || document.hidden))) return;
+  try { sessionStorage.setItem(SEEN, '1'); } catch { /* stockage refusé */ }
+  root.classList.remove('intro');
+  const r = logo.getBoundingClientRect(), b = root.getBoundingClientRect();
+  if (!r.width) return;
+  // départ : logo agrandi au centre de l'écran, d'où il rejoint sa place
+  const vw = innerWidth, vh = innerHeight - Math.max(0, b.top);
+  const k = Math.min(vw < 700 ? (vw * 0.84) / r.width : Math.min(820, vw * 0.56) / r.width, 3);
+  root.style.setProperty('--ix', `${(vw / 2 - (r.left + r.width / 2)).toFixed(1)}px`);
+  root.style.setProperty('--iy', `${(Math.max(0, b.top) + vh / 2 - (r.top + r.height / 2)).toFixed(1)}px`);
+  root.style.setProperty('--ik', k.toFixed(3));
+  void root.offsetWidth; // redémarre l'animation si on la rejoue
+  root.classList.add('intro');
+  const skip = root.querySelector('.intro-skip');
+  let timer = 0;
+  const end = () => {
+    clearTimeout(timer);
+    root.classList.remove('intro');
+    skip?.removeEventListener('click', end);
+    document.removeEventListener('keydown', end, true);
+  };
+  timer = setTimeout(end, DURATION);
+  skip?.addEventListener('click', end);
+  document.addEventListener('keydown', end, true); // toute frappe passe l'animation, sans perdre la touche
+}

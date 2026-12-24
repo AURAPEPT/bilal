@@ -3,27 +3,30 @@ import { esc, icon } from '../util.js';
 import { afterLogin } from '../main.js';
 import { installApp, isInstalled } from '../install.js';
 import { DEMO } from '../env.js';
+import { logoSvg, playIntro } from '../logo.js';
 // compte de la démo (données fictives, voir static/demo-data.js)
 const DEMO_LOGIN = { email: 'demo@exemple.fr', password: 'Demo2027ok' };
 
 export default function login(app) {
   app.innerHTML = `
   <div class="auth">
-    <div class="auth-art" aria-hidden="true">
+    <div class="intro-veil" aria-hidden="true"></div>
+    <section class="auth-art">
       <div class="auth-art-inner">
-        <span class="logo-plate big"><img class="auth-logo" src="img/dresser-logo.png" alt="Dresser Utility Solutions"></span>
-        <span class="auth-tag">Report-dresser</span>
-        <h1>Rapports de vérification DCVG</h1>
-        <p>Vérifications des dispositifs de conversion de volume de gaz : saisie terrain, calcul d'incertitude, rapports, constats et historique des appareils.</p>
-        <ul>
-          <li>${icon('check')}Calculs identiques au logiciel VP VPE DCVG</li>
-          <li>${icon('check')}Rapports & constats prêts à imprimer</li>
-          <li>${icon('check')}Export Excel conforme au classeur d'origine</li>
-        </ul>
+        <button type="button" class="auth-mark" id="auth-mark" title="Revoir l'animation" aria-label="Dresser Utility Solutions : revoir l'animation du logo"><span>${logoSvg()}</span></button>
+        <div class="auth-pitch">
+          <h1>Rapports de vérification DCVG</h1>
+          <p>Vérifications des dispositifs de conversion de volume de gaz : saisie terrain, calcul d'incertitude, rapports, constats et historique des appareils.</p>
+          <ul>
+            <li>Calculs identiques au logiciel VP VPE DCVG</li>
+            <li>Rapports & constats prêts à imprimer</li>
+            <li>Export Excel conforme au classeur d'origine</li>
+          </ul>
+        </div>
       </div>
-    </div>
+    </section>
+    <div class="auth-side">
     <form class="auth-card" id="login-form" novalidate>
-      <img class="auth-logo sm" src="img/dresser-logo.png" alt="Dresser Utility Solutions">
       <h2>Connexion</h2>
       <p class="muted">Utilisez votre compte Report-dresser.</p>
       ${DEMO ? `<div class="banner info">${icon('info')}<span><b>Démo :</b> le compte de démonstration est déjà rempli, touchez « Se connecter ».<br><small>${esc(DEMO_LOGIN.email)} · ${esc(DEMO_LOGIN.password)}</small></span></div>` : ''}
@@ -36,7 +39,6 @@ export default function login(app) {
       <button class="btn ghost block" type="button" id="install-app" data-install-app ${isInstalled() ? 'hidden' : ''}>${icon('download')} Installer l'application sur cet appareil</button>
     </form>
     <form class="auth-card" id="forgot-form" novalidate hidden>
-      <img class="auth-logo sm" src="img/dresser-logo.png" alt="Dresser Utility Solutions">
       <h2>${icon('key')} Mon mot de passe</h2>
       <div class="stack" id="fg-step1">
         <p class="muted">Première connexion ou mot de passe oublié : saisissez l'adresse mail de votre compte, vous recevrez un <b>code à 6 chiffres</b> pour choisir votre mot de passe.</p>
@@ -55,7 +57,6 @@ export default function login(app) {
       <button class="btn ghost block" type="button" id="fg-back">Retour à la connexion</button>
     </form>
     <form class="auth-card" id="mfa-form" novalidate hidden>
-      <img class="auth-logo sm" src="img/dresser-logo.png" alt="Dresser Utility Solutions">
       <h2>${icon('shield')} Double authentification</h2>
       <p class="muted">Saisissez le code à 6 chiffres affiché par votre application d'authentification (Google Authenticator, Microsoft Authenticator…), ou un code de secours.</p>
       <label class="field"><span>Code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required class="mono otp"></label>
@@ -63,7 +64,12 @@ export default function login(app) {
       <button class="btn primary block" type="submit">Vérifier</button>
       <button class="btn ghost block" type="button" id="mfa-back">Retour</button>
     </form>
+    </div>
+    <button type="button" class="intro-skip">Passer</button>
   </div>`;
+  const auth = app.querySelector('.auth'), mark = app.querySelector('#auth-mark');
+  playIntro(auth, mark);
+  mark.onclick = () => playIntro(auth, mark, { force: true });
   const form = app.querySelector('#login-form');
   const mfa = app.querySelector('#mfa-form');
   const fg = app.querySelector('#forgot-form');

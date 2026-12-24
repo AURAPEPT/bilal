@@ -32,7 +32,7 @@ export default async function reports(main, params, query) {
     <label class="date-f"><span>au</span><input type="date" name="to" value="${esc(f.to)}"></label>
     <button type="button" class="btn ghost" id="reset">Réinitialiser</button>
   </form>
-  <div class="card no-pad"><div class="table-wrap"><table class="table" id="tbl">
+  <div class="card no-pad"><div class="table-wrap"><table class="table fold" id="tbl">
     <thead><tr><th>N° de rapport</th><th>Date</th><th>Type</th><th>Client / site</th><th>Appareil</th><th class="r">Erreur</th><th class="r">Incert.</th><th>Sanction</th><th>Technicien</th></tr></thead>
     <tbody></tbody></table></div>
     <div class="table-foot" id="foot"></div>
@@ -49,14 +49,14 @@ export default async function reports(main, params, query) {
     if (!append) tbody.innerHTML = `<tr><td colspan="9"><div class="loader small"><span></span></div></td></tr>`;
     const r = await get('/reports?' + qs);
     const rows = r.rows.map((x) => `<tr class="click" data-href="/rapports/${x.id}" tabindex="0">
-      <td><a href="/rapports/${x.id}" class="mono strong">${esc(x.doc_number || 'Brouillon #' + x.id)}</a><br>${statusBadge(x.status)}${x.superseded_by_id ? ' <small class="muted">remplacé</small>' : ''}</td>
-      <td class="nowrap">${esc(fmtDate(x.verif_date))}</td>
-      <td><span class="tag">${esc(x.type_code || '—')}</span></td>
+      <td class="f-row f-num"><a href="/rapports/${x.id}" class="mono strong">${esc(x.doc_number || 'Brouillon #' + x.id)}</a><br>${statusBadge(x.status)}${x.superseded_by_id ? ' <small class="muted">remplacé</small>' : ''}</td>
+      <td class="nowrap f-a">${esc(fmtDate(x.verif_date))}</td>
+      <td class="f-end f-z"><span class="tag">${esc(x.type_code || '—')}</span></td>
       <td><b>${esc(x.demandeur || '')}</b><br><small class="muted">${esc(x.site || '')}</small></td>
-      <td><span class="mono">${esc(x.dcvg_serial || '')}</span><br><small class="muted">${esc(x.dcvg_ident || '')}</small></td>
-      <td class="r mono">${esc(fmtPct(x.error, 2))}</td>
-      <td class="r mono">${x.uncertainty !== null ? '± ' + esc(fmtPct(x.uncertainty, 2)) : ''}</td>
-      <td>${x.status === 'brouillon' ? '<span class="muted small">provisoire</span><br>' : ''}${sanctionBadge(x.sanction, x.status)}</td>
+      <td class="f-end"><span class="mono">${esc(x.dcvg_serial || '')}</span><br><small class="muted">${esc(x.dcvg_ident || '')}</small></td>
+      <td class="r mono" data-l="Erreur">${esc(fmtPct(x.error, 2))}</td>
+      <td class="r mono f-end" data-l="Incert.">${x.uncertainty !== null ? '± ' + esc(fmtPct(x.uncertainty, 2)) : ''}</td>
+      <td class="f-end f-b">${x.status === 'brouillon' ? '<span class="muted small">provisoire</span><br>' : ''}${sanctionBadge(x.sanction, x.status)}</td>
       <td class="small">${esc(x.technician || '')}</td></tr>`).join('');
     if (append) tbody.insertAdjacentHTML('beforeend', rows); else tbody.innerHTML = rows || `<tr><td colspan="9"><div class="empty small">${icon('search')}<p>Aucun rapport ne correspond à ces critères.</p></div></td></tr>`;
     offset += r.rows.length;

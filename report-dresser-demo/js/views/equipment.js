@@ -15,7 +15,7 @@ export default async function equipment(main, params, query) {
     <div class="search inline grow">${icon('search')}<input id="q" type="search" placeholder="N° de série, client, site, PDC, modèle…" value="${esc(f.q)}" aria-label="Rechercher un appareil"></div>
     <label class="check"><input type="checkbox" id="due" ${f.due ? 'checked' : ''}><span>Échéance &lt; 60 jours</span></label>
   </div>
-  <div class="card no-pad"><div class="table-wrap"><table class="table"><thead id="th"></thead><tbody id="tb"></tbody></table></div></div>`;
+  <div class="card no-pad"><div class="table-wrap"><table class="table fold"><thead id="th"></thead><tbody id="tb"></tbody></table></div></div>`;
 
   const tb = $('#tb', main);
   async function load() {
@@ -29,14 +29,14 @@ export default async function equipment(main, params, query) {
     const dc = f.kind === 'dcvg';
     $('#th', main).innerHTML = `<tr><th>N° de série</th><th>${dc ? 'Modèle' : 'Désignation'}</th><th>Client / site</th><th>${dc ? 'Compteur associé' : 'DCVG associé'}</th><th>Dernière vérif.</th><th>Sanction</th><th>Prochaine VPE</th><th>VP compteur</th><th class="r">Rapports</th></tr>`;
     tb.innerHTML = r.rows.map((e) => `<tr class="click" data-href="/appareils/${e.kind}/${encodeURIComponent(e.serial)}" tabindex="0">
-      <td><a class="mono strong" href="/appareils/${e.kind}/${encodeURIComponent(e.serial)}">${esc(e.serial)}</a></td>
-      <td>${esc(e.fabricant || '')} ${esc(e.ident || '')}${dc && e.conversion ? `<br><small class="tag">${esc(e.conversion)}</small>` : e.calibre ? `<br><small class="muted">${esc(e.calibre)}</small>` : ''}</td>
-      <td><b>${esc(e.client || '')}</b><br><small class="muted">${esc(e.site || '')}</small></td>
-      <td class="mono small">${esc(e.linked || '')}</td>
-      <td class="nowrap">${esc(fmtDate(e.lastDate))}</td>
-      <td>${sanctionBadge(e.lastSanction, e.lastStatus)}</td>
-      <td>${dueCell(e.nextVPE)}</td><td>${dueCell(e.nextCompteurVP)}</td>
-      <td class="r">${e.count}</td></tr>`).join('') || `<tr><td colspan="9"><div class="empty small">${icon('cpu')}<p>Aucun appareil. Les appareils apparaissent automatiquement dès qu'un rapport est enregistré.</p></div></td></tr>`;
+      <td class="f-num"><a class="mono strong" href="/appareils/${e.kind}/${encodeURIComponent(e.serial)}">${esc(e.serial)}</a></td>
+      <td class="f-b">${esc(e.fabricant || '')} ${esc(e.ident || '')}${dc && e.conversion ? `<br><small class="tag">${esc(e.conversion)}</small>` : e.calibre ? `<br><small class="muted">${esc(e.calibre)}</small>` : ''}</td>
+      <td class="f-row"><b>${esc(e.client || '')}</b><br><small class="muted">${esc(e.site || '')}</small></td>
+      <td class="mono small f-row" data-l="${dc ? 'Compteur associé' : 'DCVG associé'}">${esc(e.linked || '')}</td>
+      <td class="nowrap f-end f-b">${esc(fmtDate(e.lastDate))}</td>
+      <td class="f-end f-a">${sanctionBadge(e.lastSanction, e.lastStatus)}</td>
+      <td class="f-stack" data-l="Prochaine VPE">${dueCell(e.nextVPE)}</td><td class="f-end f-stack" data-l="VP compteur">${dueCell(e.nextCompteurVP)}</td>
+      <td class="r" data-l="Rapports">${e.count}</td></tr>`).join('') || `<tr><td colspan="9"><div class="empty small">${icon('cpu')}<p>Aucun appareil. Les appareils apparaissent automatiquement dès qu'un rapport est enregistré.</p></div></td></tr>`;
   }
   function $$seg() { main.querySelectorAll('.seg [data-kind]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.kind === f.kind))); }
   main.querySelector('.seg').addEventListener('click', (e) => { const b = e.target.closest('[data-kind]'); if (b) { f.kind = b.dataset.kind; load(); } });

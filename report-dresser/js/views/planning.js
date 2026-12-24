@@ -12,7 +12,7 @@ import { planYear, parseAbsences, isoOf, dayNum, PLAN_DEFAULTS } from '../../sha
 
 const LS_T = (DEMO ? 'rdd.' : 'rd.') + 'plan-techs-v1', LS_R = (DEMO ? 'rdd.' : 'rd.') + 'plan-rules-v1';
 const SS_F = (DEMO ? 'rdd.' : 'rd.') + 'plan-file-v1', LS_G = (DEMO ? 'rdd.' : 'rd.') + 'geo-cache-v1';
-const COLORS = ['#2d60a2', '#d9480f', '#2b8a3e', '#7048e8', '#c2255c', '#0b7285', '#e67700', '#5c940d', '#862e9c', '#495057', '#1864ab', '#a61e4d'];
+const COLORS = ['#2d60a2', '#f0a500', '#2b8a3e', '#7048e8', '#c2255c', '#0b7285', '#d9480f', '#5c940d', '#862e9c', '#495057', '#1864ab', '#a61e4d'];
 const WD = [[1, 'L', 'lundi'], [2, 'M', 'mardi'], [3, 'M', 'mercredi'], [4, 'J', 'jeudi'], [5, 'V', 'vendredi'], [6, 'S', 'samedi'], [0, 'D', 'dimanche']];
 const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 const uid = () => 't' + Math.random().toString(36).slice(2, 9);
@@ -378,8 +378,8 @@ export default async function planning(main) {
           <td class="nowrap small">${t.days.length ? `${esc(fmtDate(t.days[0].date))} → ${esc(fmtDate(t.days.at(-1).date))}` : '—'}</td>
           <td class="nowrap">${t.count ? `<button class="btn small" data-csv="${i}" title="Fichier à ouvrir dans Excel ou à importer dans « Tournées » sur le téléphone du technicien">${icon('download')}Fichier</button>` : ''}</td></tr>`).join('')}</tbody>
       </table></div>
-      <div class="table-wrap"><table class="table compact plan-months"><thead><tr><th>Par mois</th>${months.map((m) => `<th class="r">${MONTHS[+m.slice(5, 7) - 1]}${months.length > 12 || m.slice(0, 4) !== months[0].slice(0, 4) ? ' ' + m.slice(2, 4) : ''}</th>`).join('')}</tr></thead>
-        <tbody>${res.techs.map((t) => { const bm = byMonth(t); return `<tr><td class="nowrap"><span class="plan-dot" style="background:${t.color}"></span>${esc(t.tech.name)}</td>${months.map((m) => `<td class="r ${bm[m] ? '' : 'muted'}">${bm[m] || '·'}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>
+      <div class="table-wrap"><table class="table compact plan-months"><thead><tr><th>Par mois</th>${months.map((m) => `<th>${MONTHS[+m.slice(5, 7) - 1]}${months.length > 12 || m.slice(0, 4) !== months[0].slice(0, 4) ? ' ' + m.slice(2, 4) : ''}</th>`).join('')}</tr></thead>
+        <tbody>${res.techs.map((t) => { const bm = byMonth(t); return `<tr><td class="nowrap"><span class="plan-dot" style="background:${t.color}"></span>${esc(t.tech.name)}</td>${months.map((m) => `<td class="${bm[m] ? '' : 'muted'}">${bm[m] ? `<span class="pm" style="background:${t.color}${t.color === COLORS[1] ? ';color:var(--ink)' : ''}">${bm[m]}</span>` : '·'}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>
       <div class="plan-actions">
         <button class="btn primary" id="r-create">${icon('route')}Créer les tournées (une par technicien)</button>
         <button class="btn" id="r-csv">${icon('download')}Tout exporter (Excel / CSV)</button>
