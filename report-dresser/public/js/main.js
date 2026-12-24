@@ -71,7 +71,9 @@ async function boot() {
   }
   // service worker : installation comme application et interface disponible hors ligne
   if (!PRINT && 'serviceWorker' in navigator) navigator.serviceWorker.register(STATIC ? 'sw.js' : '/sw.js').catch(() => {});
-  render();
+  // animation du logo à chaque ouverture ; la page se prépare d'abord dessous, pour que le mouvement reste fluide
+  const launch = !PRINT && state.user && (await import('./logo.js')).prepareLaunch();
+  try { await (launch ? Promise.race([render(), new Promise((ok) => setTimeout(ok, 1500))]) : render()); } finally { launch?.(); }
 }
 
 function setOffline(v) {

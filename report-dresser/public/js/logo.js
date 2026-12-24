@@ -105,24 +105,16 @@ export const logoSvg = () => `<svg viewBox="0 0 728 280" role="img" aria-label="
   <g class="lg-r" fill="none" stroke="#fff" stroke-width="1.5"><circle cx="621" cy="178" r="8.4"/><path d="M618 183V173.4h3.6a2.5 2.5 0 0 1 0 5H618M621.6 178.4l3 4.6"/></g>
 </svg>`;
 
-const SEEN = 'rd-intro';
 const DURATION = 6350; // à multiplier par --v, la vitesse réglée dans app.css
+const FLIGHT = 5300; // le logo quitte le centre de l'écran (même échelle)
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-const seen = () => { try { return sessionStorage.getItem(SEEN) === '1'; } catch { return true; } };
+const speed = (root) => parseFloat(getComputedStyle(root).getPropertyValue('--v')) || 1;
+// onglet ouvert en arrière-plan : on attend qu'il soit affiché
+const whenVisible = (fn) => { if (document.hidden) document.addEventListener('visibilitychange', () => whenVisible(fn), { once: true }); else fn(); };
+let launched = false; // jouée une fois par ouverture de l'application, pas en se déconnectant
 
-// root : page de connexion (.auth) ; logo : bouton contenant le logo à sa place définitive
-function playIntro(root, logo, { force = false } = {}) {
-  if (calm() || (!force && (seen() || document.hidden))) return;
-  try { sessionStorage.setItem(SEEN, '1'); } catch { /* stockage refusé */ }
+function run(root, done) {
   root.classList.remove('intro');
-  const r = logo.getBoundingClientRect(), b = root.getBoundingClientRect();
-  if (!r.width) return;
-  // départ : logo agrandi au centre de l'écran, d'où il rejoint sa place
-  const vw = innerWidth, vh = innerHeight - Math.max(0, b.top);
-  const k = Math.min(vw < 700 ? (vw * 0.84) / r.width : Math.min(820, vw * 0.56) / r.width, 3);
-  root.style.setProperty('--ix', `${(vw / 2 - (r.left + r.width / 2)).toFixed(1)}px`);
-  root.style.setProperty('--iy', `${(Math.max(0, b.top) + vh / 2 - (r.top + r.height / 2)).toFixed(1)}px`);
-  root.style.setProperty('--ik', k.toFixed(3));
   void root.offsetWidth; // redémarre l'animation si on la rejoue
   root.classList.add('intro');
   const skip = root.querySelector('.intro-skip');
@@ -132,10 +124,63 @@ function playIntro(root, logo, { force = false } = {}) {
     root.classList.remove('intro');
     skip?.removeEventListener('click', end);
     document.removeEventListener('keydown', end, true);
+    done?.();
   };
-  timer = setTimeout(end, DURATION * (parseFloat(getComputedStyle(root).getPropertyValue('--v')) || 1));
+  timer = setTimeout(end, DURATION * speed(root));
   skip?.addEventListener('click', end);
   document.addEventListener('keydown', end, true); // toute frappe passe l'animation, sans perdre la touche
+}
+
+// root : page de connexion (.auth) ; logo : bouton contenant le logo à sa place définitive
+function playIntro(root, logo, { force = false } = {}) {
+  if (calm() || (!force && launched)) return;
+  launched = true;
+  whenVisible(() => {
+    if (!root.isConnected) return;
+    root.classList.remove('intro');
+    const r = logo.getBoundingClientRect(), b = root.getBoundingClientRect();
+    if (!r.width) return;
+    // départ : logo agrandi au centre de l'écran, d'où il rejoint sa place
+    const vw = innerWidth, vh = innerHeight - Math.max(0, b.top);
+    const k = Math.min(vw < 700 ? (vw * 0.84) / r.width : Math.min(820, vw * 0.56) / r.width, 3);
+    root.style.setProperty('--ix', `${(vw / 2 - (r.left + r.width / 2)).toFixed(1)}px`);
+    root.style.setProperty('--iy', `${(Math.max(0, b.top) + vh / 2 - (r.top + r.height / 2)).toFixed(1)}px`);
+    root.style.setProperty('--ik', k.toFixed(3));
+    run(root);
+  });
+}
+
+// Déjà connecté : l'animation couvre l'application, puis le logo rejoint la barre du haut.
+// Renvoie la fonction qui la lance, à appeler une fois la page prête dessous (null : rien à jouer).
+// Page mise en veille par le navigateur puis rouverte (retour de Waze, de l'appareil photo) : on reprend sans animation.
+export function prepareLaunch() {
+  if (launched || calm() || document.wasDiscarded) return null;
+  launched = true;
+  const root = document.createElement('div');
+  root.className = 'auth launch';
+  root.innerHTML = `<div class="intro-veil" aria-hidden="true"></div><div class="auth-mark"><span>${logoSvg()}</span></div>${introSkip}`;
+  document.body.append(root);
+  document.body.classList.add('launching');
+  root.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
+  const mark = root.querySelector('.auth-mark');
+  const aim = () => {
+    const r = document.querySelector('.brand-logo')?.getBoundingClientRect(), b = root.getBoundingClientRect();
+    if (!r?.width) return;
+    root.style.setProperty('--ix', `${(r.left + r.width / 2 - b.left - b.width / 2).toFixed(1)}px`);
+    root.style.setProperty('--iy', `${(r.top + r.height / 2 - b.top - b.height / 2).toFixed(1)}px`);
+    root.style.setProperty('--ik', (r.width / mark.offsetWidth).toFixed(4));
+  };
+  return () => whenVisible(() => {
+    aim();
+    const again = setTimeout(aim, FLIGHT * speed(root) - 60); // un bandeau a pu décaler la barre entre-temps
+    addEventListener('resize', aim);
+    run(root, () => {
+      clearTimeout(again);
+      removeEventListener('resize', aim);
+      document.body.classList.remove('launching');
+      root.remove();
+    });
+  });
 }
 
 // moitié gauche des pages de connexion et d'installation : logo animé et présentation
