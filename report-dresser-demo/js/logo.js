@@ -33,13 +33,13 @@ const UTILITY = [
   "M711.4 229.5H701.2C700.4 224 697.1 221.3 690.4 221.3C684.1 221.3 680.2 223.8 680.2 227.6C680.2 232 684.1 233.3 693.6 235.6C707.1 238.8 713.4 242.5 713.4 253C713.4 264 705.1 270.2 691.6 270.2C677.1 270.2 669 264 668.8 251.8H679.2C679.6 258 683.6 261.2 691.6 261.2C698.6 261.2 702.8 258.4 702.8 254C702.8 249.3 699.1 247.8 688.6 245.2C676.1 242.2 670 238.5 670 228.8C670 218.6 677.6 212.7 690.6 212.7C703.6 212.7 711 218.5 711.4 229.5Z"
 ];
 
-const path = (cls, from, step) => (d, i) => `<path class="${cls}" style="animation-delay:calc(var(--t) + ${(from + i * step).toFixed(3)}s)" d="${d}"/>`;
+const path = (cls, from, step) => (d, i) => `<path class="${cls}" style="animation-delay:calc((var(--t) + ${(from + i * step).toFixed(3)}s) * var(--v))" d="${d}"/>`;
 
 // Poste gaz simplifié, dessiné dans le repère du logo : la conduite est à la hauteur et à l'épaisseur de l'arc
 // (y 36 à 54) et s'arrête où il commence (x = 10). X0 : milieu du poste, assez loin à gauche pour sortir de l'écran.
 const X0 = -1150, VALVE = -255, RISER = -316;
 const at = (x, y, inner) => `<g transform="translate(${x} ${y})">${inner}</g>`;
-const pop = (delay, inner) => `<g class="lg-q" style="animation-delay:${delay}s">${inner}</g>`;
+const pop = (delay, inner) => `<g class="lg-q" style="animation-delay:calc(${delay}s * var(--v))">${inner}</g>`;
 const LOBES = 'M-19-15A15 15 0 1 0-19 15C-10 15-8 12 0 12S10 15 19 15A15 15 0 1 0 19-15C10-15 8-12 0-12S-10-15-19-15Z';
 const wheel = (seq) => `<g class="lg-n" style="--n:${-(seq.length - 1) * 34}px">${seq.map((d, i) => `<text y="${i * 34}">${d}</text>`).join('')}</g>`;
 const COUNT = [[0], [0], [1], [4, 5], [7, 8, 9, 0, 1, 2], [3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]];
@@ -83,7 +83,7 @@ export const logoSvg = () => `<svg viewBox="0 0 728 280" role="img" aria-label="
 </svg>`;
 
 const SEEN = 'rd-intro';
-const DURATION = 5770;
+const DURATION = 6370; // à multiplier par --v, la vitesse réglée dans app.css
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const seen = () => { try { return sessionStorage.getItem(SEEN) === '1'; } catch { return true; } };
 
@@ -110,7 +110,7 @@ function playIntro(root, logo, { force = false } = {}) {
     skip?.removeEventListener('click', end);
     document.removeEventListener('keydown', end, true);
   };
-  timer = setTimeout(end, DURATION);
+  timer = setTimeout(end, DURATION * (parseFloat(getComputedStyle(root).getPropertyValue('--v')) || 1));
   skip?.addEventListener('click', end);
   document.addEventListener('keydown', end, true); // toute frappe passe l'animation, sans perdre la touche
 }
