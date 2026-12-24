@@ -431,9 +431,10 @@ output.computed.err { background: var(--ko-bg); border-color: #e9b9b3; color: va
 .auth.single .auth-card p { margin: -8px 0 0; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 
-/* arrivée du logo (js/logo.js) : le poste gaz se met en service (de 0 à --t), la vue suit la conduite, puis
+/* arrivée du logo (js/logo.js) : le technicien met son casque (de 0 à --g environ), le poste gaz se met en
+   service (jusqu'à --t), la vue suit la conduite, puis
    DRESSER, le bloc bleu, l'arc, UTILITY SOLUTIONS ; le logo gagne enfin sa place */
-.auth { --t: 1.75s; }
+.auth { --g: .62s; --t: 2.37s; }
 .lg-l, .lg-z, .lg-s, .lg-u { transform-box: view-box; }
 .lg-z, .lg-s { transform-origin: 364px 105px; }
 .lg-w, .lg-p * { transform-origin: 0 0; }
@@ -443,15 +444,20 @@ output.computed.err { background: var(--ko-bg); border-color: #e9b9b3; color: va
 .intro-veil, .intro-skip { visibility: hidden; position: absolute; }
 .intro-veil { inset: 0; z-index: 4; background: #fff; }
 .intro-skip { position: fixed; right: 24px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 6; min-height: 44px; padding: 0 18px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: #fff; color: var(--ink); font: 600 15px var(--font); cursor: pointer; }
-@keyframes lg-pan { from { transform: translate(1532px, 132px); } 70% { transform: translate(1504px, 132px); animation-timing-function: cubic-bezier(.65, 0, .15, 1); } to { transform: none; } }
-/* téléphone : la vue, plus serrée, part de la vanne et suit le gaz jusqu'au DCVG */
-@keyframes lg-pan-s { from, 24% { transform: translate(2574px, 146px) scale(1.7); animation-timing-function: cubic-bezier(.5, 0, .3, 1); } 58%, 70% { transform: translate(2132px, 146px) scale(1.7); animation-timing-function: cubic-bezier(.65, 0, .15, 1); } to { transform: none; } }
+@keyframes lg-pan { from { transform: translate(1425px, 132.4px) scale(.83); } 77% { transform: translate(1412px, 132.4px) scale(.83); animation-timing-function: cubic-bezier(.65, 0, .15, 1); } to { transform: none; } }
+/* téléphone : la vue, plus serrée, part du technicien et suit le gaz jusqu'au DCVG */
+@keyframes lg-pan-s { from, 43% { transform: translate(2973px, 146px) scale(1.7); animation-timing-function: cubic-bezier(.5, 0, .3, 1); } 67%, 77% { transform: translate(2132px, 146px) scale(1.7); animation-timing-function: cubic-bezier(.65, 0, .15, 1); } to { transform: none; } }
+/* geste du casque : positions calculées pour que les mains restent sur le bord */
+@keyframes lg-casque { 0% { transform: translateY(104.0px); } 9.231% { transform: translateY(104.0px); } 15.38% { transform: translateY(95.3px); } 20.77% { transform: translateY(76.5px); } 25.38% { transform: translateY(54.9px); } 29.23% { transform: translateY(35.1px); } 33.08% { transform: translateY(14.9px); } 36.92% { transform: translateY(-4.1px); } 41.54% { transform: translateY(-23.6px); } 46.15% { transform: translateY(-37.0px); } 50.77% { transform: translateY(-42.0px); } 53.85% { transform: translateY(-42.0px); } 59.23% { transform: translateY(-33.6px); } 63.85% { transform: translateY(-19.4px); } 69.23% { transform: translateY(3.0px); } 75.38% { transform: translateY(0.0px); } 81.54% { transform: translateY(0.0px); } 87.69% { transform: translateY(0.0px); } 93.85% { transform: translateY(0.0px); } 100% { transform: translateY(0.0px); } }
+@keyframes lg-bras { 0% { transform: rotate(-38.2deg); } 9.231% { transform: rotate(-38.2deg); } 15.38% { transform: rotate(-47.0deg); } 20.77% { transform: rotate(-62.7deg); } 25.38% { transform: rotate(-78.4deg); } 29.23% { transform: rotate(-92.0deg); } 33.08% { transform: rotate(-106.0deg); } 36.92% { transform: rotate(-120.1deg); } 41.54% { transform: rotate(-137.1deg); } 46.15% { transform: rotate(-153.2deg); } 50.77% { transform: rotate(-162.2deg); } 53.85% { transform: rotate(-162.2deg); } 59.23% { transform: rotate(-148.5deg); } 63.85% { transform: rotate(-133.1deg); } 69.23% { transform: rotate(-114.6deg); } 75.38% { transform: rotate(-116.9deg); } 81.54% { transform: rotate(-100.0deg); } 87.69% { transform: rotate(-62.9deg); } 93.85% { transform: rotate(-25.9deg); } 100% { transform: rotate(-9.0deg); } }
+@keyframes lg-avant { 0% { transform: rotate(76.4deg); } 9.231% { transform: rotate(76.4deg); } 15.38% { transform: rotate(93.9deg); } 20.77% { transform: rotate(125.5deg); } 25.38% { transform: rotate(156.7deg); } 29.23% { transform: rotate(184.0deg); } 33.08% { transform: rotate(211.9deg); } 36.92% { transform: rotate(240.2deg); } 41.54% { transform: rotate(274.3deg); } 46.15% { transform: rotate(306.4deg); } 50.77% { transform: rotate(324.5deg); } 53.85% { transform: rotate(324.5deg); } 59.23% { transform: rotate(297.0deg); } 63.85% { transform: rotate(266.2deg); } 69.23% { transform: rotate(229.2deg); } 75.38% { transform: rotate(233.8deg); } 81.54% { transform: rotate(254.5deg); } 87.69% { transform: rotate(299.9deg); } 93.85% { transform: rotate(345.3deg); } 100% { transform: rotate(366.0deg); } }
 @keyframes lg-q { from { opacity: 0; transform: translateY(16px); } }
 @keyframes lg-x { from { transform: scaleX(0); } }
 @keyframes lg-g2 { from { transform: scaleX(0); } 35% { transform: scaleX(.42); } }
 @keyframes lg-flow { to { stroke-dashoffset: -1120; } }
 @keyframes lg-lever { to { transform: rotate(90deg); } }
 @keyframes lg-needle { from { transform: rotate(-125deg); } 70% { transform: rotate(52deg); } to { transform: rotate(35deg); } }
+@keyframes lg-g1 { from { stroke-dashoffset: 1; } }
 @keyframes lg-room { to { fill: #f0a500; } }
 @keyframes lg-r1 { to { transform: rotate(900deg); } }
 @keyframes lg-r2 { from { transform: rotate(90deg); } to { transform: rotate(-810deg); } }
@@ -467,19 +473,23 @@ output.computed.err { background: var(--ko-bg); border-color: #e9b9b3; color: va
 @keyframes out-o { to { opacity: 0; } }
 @keyframes in-v { from, 90% { opacity: 1; visibility: visible; } to { opacity: 0; visibility: visible; } }
 @keyframes in-p { from, 90% { opacity: 1; visibility: visible; } to { opacity: 0; visibility: visible; } }
-.intro .lg-p { animation: var(--pan, lg-pan) 2.05s linear both; }
+.intro .lg-p { animation: var(--pan, lg-pan) 2.67s linear both; }
 .intro .lg-q { animation: lg-q .35s cubic-bezier(.16, 1, .3, 1) both; }
 .intro .lg-pipe { animation: in-o .2s both; }
-.intro .lg-g1 { transform-box: fill-box; animation: lg-x .35s .1s ease-out both; }
-.intro .lg-g2 { animation: lg-g2 1.45s .62s linear both; }
+.lg-g1 { stroke-dasharray: 1; }
+.intro .lg-g1 { animation: lg-g1 .5s .35s ease-out both; }
+.intro .lg-casque { animation: lg-casque 1.3s linear both; }
+.intro .lg-bras { animation: lg-bras 1.3s linear both; }
+.intro .lg-avant { animation: lg-avant 1.3s linear both; }
+.intro .lg-g2 { animation: lg-g2 1.45s calc(var(--g) + .62s) linear both; }
 .intro .lg-gas { animation: out-o .2s calc(var(--t) + .94s) both; }
-.intro .lg-flow { animation: lg-flow 2.4s .5s linear both; }
-.intro .lg-lever { animation: lg-lever .32s .48s cubic-bezier(.5, 0, .2, 1.3) both; }
-.intro .lg-needle { animation: lg-needle .55s .66s ease-out both; }
-.intro .lg-room { animation: lg-room .2s .8s both; }
-.intro .lg-r1 { animation: lg-r1 1.35s .82s cubic-bezier(.3, .1, .8, .9) both; }
-.intro .lg-r2 { animation: lg-r2 1.35s .82s cubic-bezier(.3, .1, .8, .9) both; }
-.intro .lg-n { animation: lg-n 1.2s .85s cubic-bezier(.3, .1, .8, .9) both; }
+.intro .lg-flow { animation: lg-flow 2.4s calc(var(--g) + .5s) linear both; }
+.intro .lg-lever { animation: lg-lever .32s calc(var(--g) + .48s) cubic-bezier(.5, 0, .2, 1.3) both; }
+.intro .lg-needle { animation: lg-needle .55s calc(var(--g) + .66s) ease-out both; }
+.intro .lg-room { animation: lg-room .2s calc(var(--g) + .8s) both; }
+.intro .lg-r1 { animation: lg-r1 1.35s calc(var(--g) + .82s) cubic-bezier(.3, .1, .8, .9) both; }
+.intro .lg-r2 { animation: lg-r2 1.35s calc(var(--g) + .82s) cubic-bezier(.3, .1, .8, .9) both; }
+.intro .lg-n { animation: lg-n 1.2s calc(var(--g) + .85s) cubic-bezier(.3, .1, .8, .9) both; }
 .intro .lg-l { animation: lg-l .5s cubic-bezier(.16, 1, .3, 1) both; }
 .intro .lg-z { animation: lg-z 1.4s var(--t) ease-in-out both; }
 .intro .lg-s { animation: lg-s .55s cubic-bezier(.7, 0, .15, 1) calc(var(--t) + .85s) both; }
@@ -491,8 +501,8 @@ output.computed.err { background: var(--ko-bg); border-color: #e9b9b3; color: va
 .intro .auth-mark > span { animation: lg-h .4s ease-in-out calc(var(--t) + 2s) both; }
 .intro .auth-mark { animation: lg-c .65s cubic-bezier(.65, 0, .15, 1) calc(var(--t) + 2.35s) both; }
 .intro .auth-pitch, .intro .auth-side { animation: in-f .5s ease-out calc(var(--t) + 2.7s) both; }
-.intro .intro-veil { animation: in-v 4.7s linear both; }
-.intro .intro-skip { animation: in-p 4.3s both; }
+.intro .intro-veil { animation: in-v 5.32s linear both; }
+.intro .intro-skip { animation: in-p 4.92s both; }
 
 /* ---------- tableau de bord ---------- */
 .dash-top { display: grid; gap: 20px 24px; margin-bottom: 24px; }
