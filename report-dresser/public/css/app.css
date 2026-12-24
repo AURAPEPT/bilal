@@ -435,7 +435,7 @@ output.computed.err { background: var(--ko-bg); border-color: #e9b9b3; color: va
    service (jusqu'à --t), la vue suit la conduite, puis
    DRESSER, le bloc bleu, l'arc, UTILITY SOLUTIONS ; le logo gagne enfin sa place. --v règle la vitesse de
    l'ensemble (plus grand = plus lent) */
-.auth { --v: 1.2; --g: .8s; --t: 3.15s; }
+.auth { --v: .95; --g: .8s; --t: 3.15s; }
 .lg-l, .lg-z, .lg-s, .lg-u { transform-box: view-box; }
 .lg-z, .lg-s { transform-origin: 364px 105px; }
 .lg-p * { transform-origin: 0 0; }
