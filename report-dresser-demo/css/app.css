@@ -414,6 +414,7 @@ output.computed.err { background: var(--ko-bg); border-color: #e9b9b3; color: va
 .auth-pitch li:last-child { border-bottom: 1px solid var(--edge); }
 .auth-side { display: grid; place-items: center; padding: 40px 20px; background: var(--bg); }
 .auth-card { width: min(400px, 100%); display: flex; flex-direction: column; gap: 18px; }
+.auth-card.wide { width: min(520px, 100%); }
 .auth-card h2 { display: flex; align-items: center; gap: 10px; font-size: 34px; }
 .auth-card h2 .ico { width: 26px; height: 26px; color: var(--blue-700); }
 .auth-card p { margin: -12px 0 0; font-size: 16px; }

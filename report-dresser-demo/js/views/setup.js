@@ -1,14 +1,16 @@
 import { get, post } from '../api.js';
 import { STATIC } from '../env.js';
 import { navigate } from '../main.js';
+import { authArt, introSkip, startIntro } from '../logo.js';
 
 export default async function setup(app) {
   const s = await get('/setup');
   if (!s.needsSetup) return navigate('/login', { replace: true });
   app.innerHTML = `
-  <div class="auth single">
+  <div class="auth">
+    ${authArt()}
+    <div class="auth-side">
     <form class="auth-card wide" id="setup-form" novalidate>
-      <img class="auth-logo sm" src="img/dresser-logo.png" alt="Dresser Utility Solutions">
       <h2>Installation de Report-dresser</h2>
       ${STATIC ? `<p class="muted">Créez le premier compte <b>administrateur</b> de cette version test. Il est enregistré uniquement dans ce navigateur : choisissez un mot de passe de test, pas votre vrai mot de passe.</p>`
     : `<p class="muted">Créez le premier compte <b>administrateur</b>. Le code d'installation est affiché dans la console du serveur au démarrage.</p>
@@ -22,7 +24,10 @@ export default async function setup(app) {
       <div class="form-error" role="alert" hidden></div>
       <button class="btn primary block">Créer le compte administrateur</button>
     </form>
+    </div>
+    ${introSkip}
   </div>`;
+  startIntro(app);
   const f = app.querySelector('form');
   f.addEventListener('submit', async (e) => {
     e.preventDefault();

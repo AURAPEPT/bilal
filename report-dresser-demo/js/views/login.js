@@ -3,28 +3,14 @@ import { esc, icon } from '../util.js';
 import { afterLogin } from '../main.js';
 import { installApp, isInstalled } from '../install.js';
 import { DEMO } from '../env.js';
-import { logoSvg, playIntro } from '../logo.js';
+import { authArt, introSkip, startIntro } from '../logo.js';
 // compte de la démo (données fictives, voir static/demo-data.js)
 const DEMO_LOGIN = { email: 'demo@exemple.fr', password: 'Demo2027ok' };
 
 export default function login(app) {
   app.innerHTML = `
   <div class="auth">
-    <div class="intro-veil" aria-hidden="true"></div>
-    <section class="auth-art">
-      <div class="auth-art-inner">
-        <button type="button" class="auth-mark" id="auth-mark" title="Revoir l'animation" aria-label="Dresser Utility Solutions : revoir l'animation du logo"><span>${logoSvg()}</span></button>
-        <div class="auth-pitch">
-          <h1>Rapports de vérification DCVG</h1>
-          <p>Vérifications des dispositifs de conversion de volume de gaz : saisie terrain, calcul d'incertitude, rapports, constats et historique des appareils.</p>
-          <ul>
-            <li>Calculs identiques au logiciel VP VPE DCVG</li>
-            <li>Rapports & constats prêts à imprimer</li>
-            <li>Export Excel conforme au classeur d'origine</li>
-          </ul>
-        </div>
-      </div>
-    </section>
+    ${authArt()}
     <div class="auth-side">
     <form class="auth-card" id="login-form" novalidate>
       <h2>Connexion</h2>
@@ -65,11 +51,9 @@ export default function login(app) {
       <button class="btn ghost block" type="button" id="mfa-back">Retour</button>
     </form>
     </div>
-    <button type="button" class="intro-skip">Passer</button>
+    ${introSkip}
   </div>`;
-  const auth = app.querySelector('.auth'), mark = app.querySelector('#auth-mark');
-  playIntro(auth, mark);
-  mark.onclick = () => playIntro(auth, mark, { force: true });
+  startIntro(app);
   const form = app.querySelector('#login-form');
   const mfa = app.querySelector('#mfa-form');
   const fg = app.querySelector('#forgot-form');
