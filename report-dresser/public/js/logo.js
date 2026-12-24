@@ -44,7 +44,7 @@ const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').match
 const seen = () => { try { return sessionStorage.getItem(SEEN) === '1'; } catch { return true; } };
 
 // root : page de connexion (.auth) ; logo : bouton contenant le logo à sa place définitive
-export function playIntro(root, logo, { force = false } = {}) {
+function playIntro(root, logo, { force = false } = {}) {
   if (calm() || (!force && (seen() || document.hidden))) return;
   try { sessionStorage.setItem(SEEN, '1'); } catch { /* stockage refusé */ }
   root.classList.remove('intro');
@@ -69,4 +69,27 @@ export function playIntro(root, logo, { force = false } = {}) {
   timer = setTimeout(end, DURATION);
   skip?.addEventListener('click', end);
   document.addEventListener('keydown', end, true); // toute frappe passe l'animation, sans perdre la touche
+}
+
+// moitié gauche des pages de connexion et d'installation : logo animé et présentation
+export const authArt = () => `<div class="intro-veil" aria-hidden="true"></div>
+    <section class="auth-art">
+      <div class="auth-art-inner">
+        <button type="button" class="auth-mark" id="auth-mark" title="Revoir l'animation" aria-label="Dresser Utility Solutions : revoir l'animation du logo"><span>${logoSvg()}</span></button>
+        <div class="auth-pitch">
+          <h1>Rapports de vérification DCVG</h1>
+          <p>Vérifications des dispositifs de conversion de volume de gaz : saisie terrain, calcul d'incertitude, rapports, constats et historique des appareils.</p>
+          <ul>
+            <li>Calculs identiques au logiciel VP VPE DCVG</li>
+            <li>Rapports & constats prêts à imprimer</li>
+            <li>Export Excel conforme au classeur d'origine</li>
+          </ul>
+        </div>
+      </div>
+    </section>`;
+export const introSkip = '<button type="button" class="intro-skip">Passer</button>';
+export function startIntro(app) {
+  const root = app.querySelector('.auth'), mark = app.querySelector('#auth-mark');
+  playIntro(root, mark);
+  mark.onclick = () => playIntro(root, mark, { force: true });
 }
