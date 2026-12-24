@@ -163,33 +163,56 @@ function navItem(href, ic, label, path, exact = false) {
   return `<a href="${href}" class="nav-item ${active ? 'active' : ''}" ${active ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`;
 }
 
+let closeMenus = () => {}, menusReady = false;
 function shell(app, path) {
   const u = state.user;
   if (!$('#main')) {
     app.innerHTML = `
     <div class="layout">
-      <aside class="sidebar" id="sidebar">
-        <a class="brand" href="/" aria-label="Report-dresser, accueil">
-          <span class="logo-plate"><img class="brand-logo" src="/img/dresser-logo.png" alt="Dresser Utility Solutions" width="176" height="68"></span><span class="brand-app">Report</span>
-        </a>
-        <nav id="nav" aria-label="Navigation principale"></nav>
-        <div class="sidebar-foot" id="sidebar-foot"></div>
-      </aside>
-      <div class="content">
-        <header class="topbar">
-          <button class="icon-btn menu-btn" id="menu-btn" aria-label="Menu">${icon('menu')}</button>
+      <header class="topbar">
+        <div class="bar-in">
+          <button class="icon-btn menu-btn" id="menu-btn" aria-label="Menu" aria-controls="sidebar" aria-expanded="false">${icon('menu')}</button>
+          <a class="brand" href="/" aria-label="Report-dresser, accueil">
+            <img class="brand-logo" src="/img/dresser-logo.png" alt="Dresser Utility Solutions" width="114" height="44"><span class="brand-app">Report</span>
+          </a>
           <div class="search" role="search">
             ${icon('search')}
             <input id="gsearch" type="search" placeholder="Rechercher : n° de série, client, n° de rapport…" autocomplete="off" aria-label="Recherche globale">
             <div class="search-results" id="gresults" hidden></div>
           </div>
-          <a class="btn primary new-btn" href="/rapports/nouveau">${icon('plus')}<span>Nouveau rapport</span></a>
-        </header>
+          <a class="btn primary new-btn" href="/rapports/nouveau" title="Nouveau rapport">${icon('plus')}<span>Nouveau rapport</span></a>
+          <button class="me-btn" id="me-btn" aria-label="Mon compte" aria-controls="sidebar-foot" aria-expanded="false"><b id="me-ini"></b>${icon('down')}</button>
+        </div>
+      </header>
+      <div class="nav-shade" id="nav-shade"></div>
+      <aside class="sidebar" id="sidebar">
+        <div class="bar-in">
+          <nav id="nav" aria-label="Navigation principale"></nav>
+          <div class="sidebar-foot" id="sidebar-foot"></div>
+        </div>
+      </aside>
+      <div class="content">
         <div id="net-status" class="net-status" role="status" hidden></div>
         <main id="main" tabindex="-1"></main>
       </div>
     </div>`;
-    $('#menu-btn').addEventListener('click', () => $('#sidebar').classList.toggle('open'));
+    // tiroir sur téléphone ; sur ordinateur, les mêmes liens forment le bandeau et ses deux menus
+    const open = (what, on) => {
+      if (!$('.layout')) return; // déconnecté
+      $('.layout').classList.toggle(`${what}-open`, on);
+      $({ nav: '#menu-btn', adm: '#adm-btn', me: '#me-btn' }[what])?.setAttribute('aria-expanded', String(on));
+    };
+    const isOpen = (what) => !!$('.layout')?.classList.contains(`${what}-open`);
+    closeMenus = () => { for (const w of ['nav', 'adm', 'me']) open(w, false); };
+    $('#menu-btn').addEventListener('click', () => open('nav', !isOpen('nav')));
+    $('#nav-shade').addEventListener('click', closeMenus);
+    $('#me-btn').addEventListener('click', () => { const on = !isOpen('me'); closeMenus(); open('me', on); });
+    $('#nav').addEventListener('click', (e) => { if (e.target.closest('#adm-btn')) { const on = !isOpen('adm'); closeMenus(); open('adm', on); } });
+    if (!menusReady) {
+      menusReady = true;
+      document.addEventListener('click', (e) => { if (!e.target.closest(isOpen('nav') ? '#menu-btn, #sidebar' : '#adm-btn, #adm-panel, #me-btn, #sidebar-foot')) closeMenus(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(); });
+    }
     setupSearch();
   }
   $('#nav').innerHTML = `
@@ -201,7 +224,9 @@ function shell(app, path) {
       ${navItem('/appareils', 'cpu', 'Appareils', path)}
       ${navItem('/clients', 'building', 'Clients & sites', path)}
     </div>
-    ${can('admin') ? `<div class="nav-label">Administration</div><div class="nav-group">
+    ${can('admin') ? `<div class="nav-label">Administration</div>
+    <button class="nav-item nav-more ${path.startsWith('/admin') ? 'active' : ''}" id="adm-btn" aria-controls="adm-panel" aria-expanded="false"><span>Administration</span>${icon('down')}</button>
+    <div class="nav-group nav-panel" id="adm-panel">
       ${navItem('/admin/utilisateurs', 'users', 'Utilisateurs', path)}
       ${navItem('/admin/parametres', 'settings', 'Paramètres', path)}
       ${navItem('/admin/etalons', 'award', 'Étalons & certificats', path)}
@@ -217,8 +242,9 @@ function shell(app, path) {
       <span class="avatar">${esc(initials(u.fullName))}</span>
       <span class="me-text"><b>${esc(u.fullName)}</b><small>${esc(ROLE_LABELS[u.role])}</small></span>
     </a>
-    <button class="icon-btn" id="install-app" data-install-app title="Installer l'application" aria-label="Installer l'application" ${isInstalled() ? 'hidden' : ''}>${icon('download')}</button>
-    <button class="icon-btn" id="logout" title="Se déconnecter" aria-label="Se déconnecter">${icon('logout')}</button>`;
+    <button class="icon-btn" id="install-app" data-install-app title="Installer l'application" aria-label="Installer l'application" ${isInstalled() ? 'hidden' : ''}>${icon('download')}<span>Installer l'application</span></button>
+    <button class="icon-btn" id="logout" title="Se déconnecter" aria-label="Se déconnecter">${icon('logout')}<span>Se déconnecter</span></button>`;
+  $('#me-ini').textContent = initials(u.fullName);
   $('#install-app').onclick = installApp;
   $('#logout').onclick = async () => {
     const n = outbox().length;
@@ -228,7 +254,7 @@ function shell(app, path) {
     state.user = null; navigate('/login');
   };
   updateBadges();
-  $('#sidebar').classList.remove('open');
+  closeMenus();
   if (!state.config?.refs && can('admin') && !path.startsWith('/admin')) {
     if (!$('#setup-banner')) {
       const b = document.createElement('div');

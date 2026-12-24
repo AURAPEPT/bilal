@@ -47,10 +47,10 @@ export default async function equipmentDetail(main, params) {
     </section>
     <section class="card span3 no-pad">
       <div class="card-head pad"><h3>${icon('history')}Historique des rapports (${d.history.length})</h3></div>
-      <div class="table-wrap"><table class="table"><thead><tr><th>N° de rapport</th><th>Date</th><th>Type</th><th>Version</th><th class="r">Erreur</th><th class="r">Incert.</th><th>Sanction</th><th>Technicien</th></tr></thead><tbody>
-      ${d.history.map((h) => `<tr><td><a class="mono strong" href="/rapports/${h.id}">${esc(h.doc_number || 'Brouillon #' + h.id)}</a> ${statusBadge(h.status)}</td><td>${esc(fmtDate(h.verif_date))}</td><td><span class="tag">${esc(h.type_code || '')}</span></td>
-        <td class="small">${esc(String(h.version || '').split(' ')[0])}</td><td class="r mono">${esc(fmtPct(h.error, 2))}</td><td class="r mono">${h.uncertainty !== null ? '± ' + esc(fmtPct(h.uncertainty, 2)) : ''}</td>
-        <td>${sanctionBadge(h.sanction, h.status)}</td><td class="small">${esc(h.technician || '')}</td></tr>`).join('')}
+      <div class="table-wrap"><table class="table fold"><thead><tr><th>N° de rapport</th><th>Date</th><th>Type</th><th>Version</th><th class="r">Erreur</th><th class="r">Incert.</th><th>Sanction</th><th>Technicien</th></tr></thead><tbody>
+      ${d.history.map((h) => `<tr><td class="f-row f-num"><a class="mono strong" href="/rapports/${h.id}">${esc(h.doc_number || 'Brouillon #' + h.id)}</a> ${statusBadge(h.status)}</td><td class="f-a">${esc(fmtDate(h.verif_date))}</td><td><span class="tag">${esc(h.type_code || '')}</span></td>
+        <td class="small f-end" data-l="Version">${esc(String(h.version || '').split(' ')[0])}</td><td class="r mono" data-l="Erreur">${esc(fmtPct(h.error, 2))}</td><td class="r mono f-end" data-l="Incert.">${h.uncertainty !== null ? '± ' + esc(fmtPct(h.uncertainty, 2)) : ''}</td>
+        <td class="f-end f-b">${sanctionBadge(h.sanction, h.status)}</td><td class="small">${esc(h.technician || '')}</td></tr>`).join('')}
       </tbody></table></div>
     </section>
   </div>`;

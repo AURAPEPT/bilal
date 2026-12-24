@@ -2,12 +2,15 @@
 // disponible sans réseau. Les données (/api) ne sont JAMAIS mises en cache par le service worker.
 // Les adresses sont relatives au dossier du service worker : le même fichier sert à la racine du
 // serveur et dans le sous-dossier de la version test.
-const CACHE = 'rd-shell-v25';
+const CACHE = 'rd-shell-v26';
 const BASE = new URL('./', self.location).pathname;
 const FILES = [
-  '', 'index.html', 'manifest.webmanifest', 'css/app.css', 'favicon.svg', 'img/dresser-logo.png',
+  '', 'index.html', 'manifest.webmanifest', 'css/app.css', 'favicon.svg',
+  'fonts/barlow-400.woff2', 'fonts/barlow-500.woff2', 'fonts/barlow-600.woff2', 'fonts/barlow-700.woff2', 'fonts/barlow-sc-500.woff2',
+  'fonts/barlow-sc-600.woff2', 'fonts/barlow-sc-700.woff2', 'fonts/plex-mono-500.woff2', 'fonts/plex-mono-600.woff2',
+  'img/dresser-logo.png',
   'img/icon-192.png', 'img/icon-512.png', 'img/icon-maskable-512.png', 'img/apple-touch-icon.png',
-  'js/main.js', 'js/api.js', 'js/env.js', 'js/util.js', 'js/docs.js', 'js/offline.js', 'js/attachments.js', 'js/picker.js', 'js/install.js',
+  'js/main.js', 'js/api.js', 'js/env.js', 'js/util.js', 'js/docs.js', 'js/offline.js', 'js/attachments.js', 'js/picker.js', 'js/install.js', 'js/logo.js',
   'js/views/admin.js', 'js/views/clients.js', 'js/views/dashboard.js', 'js/views/editor.js', 'js/views/equipment-detail.js',
   'js/views/equipment.js', 'js/views/login.js', 'js/views/profile.js', 'js/views/report.js', 'js/views/reports.js', 'js/views/setup.js',
   'js/views/tours.js', 'js/views/tour.js', 'js/tourmap.js', 'js/sigpad.js', 'js/views/planning.js',

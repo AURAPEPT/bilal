@@ -130,7 +130,7 @@ export default async function editor(main, params, query) {
         <h2 class="wiz-title"></h2>
         <span class="wiz-count"></span>
       </div>
-      <div class="wiz-bar">${WIZ.map((w, i) => `<button type="button" data-wiz="${i}" aria-label="Étape ${i + 1} : ${esc(w.title)}"></button>`).join('')}</div>
+      <div class="wiz-bar">${WIZ.map((w, i) => `<button type="button" data-wiz="${i}" aria-label="Étape ${i + 1} : ${esc(w.title)}"><span>${esc(w.title.split(' &')[0])}</span></button>`).join('')}</div>
       <div class="wiz-doc mono"></div>
     </div>
   </div>
@@ -153,7 +153,7 @@ export default async function editor(main, params, query) {
         <select id="technician">${techs.map((t) => `<option value="${t.id}" ${t.id === technicianId ? 'selected' : ''}>${esc(t.full_name)} — ${esc(t.code)}</option>`).join('')}</select></label></div></section>` : ''}
       ${SECTIONS.map(renderSection).join('')}
       ${renderAnnexes()}
-      <section class="card sec" id="sec-photos" data-sec="photos"><div id="attach-zone"></div></section>
+      <section class="card sec" id="sec-photos" data-sec="photos"><div id="attach-zone" style="--n:'${SECTIONS.length + 2}.'"></div></section>
       <section class="card sec" id="sec-signclient" data-sec="signclient">
         <h2><span class="sec-ico">${icon('pen')}</span><span class="sec-n">${SECTIONS.length + 3}.</span> Signature du client</h2>
         <p class="muted small">Facultatif : faites signer le client sur l'écran en fin d'intervention, ou cochez « Client absent » s'il n'était pas là. La signature (ou la mention « Client absent ») apparaît sur la fiche mouvement GRDF (case « Signature du client ») et sur la page du rapport.</p>
@@ -183,7 +183,7 @@ export default async function editor(main, params, query) {
     const help = helpText ? `<small class="help">${esc(helpText)}</small>` : '';
     const cls = `field w-${f.width || 'md'} ${f.type === 'textarea' ? 'full' : ''}`;
     const chip = f.check ? `<span class="chk" data-chk="${f.check}"></span>` : '';
-    let control;
+    let control, short = false;
     if (f.key === 'C3' && clientList.length) {
       // liste fermée des clients (Administration : Clients & sites › Gérer la liste des clients)
       const names = clientList.map((c) => c.name);
@@ -192,7 +192,8 @@ export default async function editor(main, params, query) {
       control = `<output class="computed" data-out="${f.key}">—</output>`;
     } else if (f.type === 'select') {
       const opts = f.options || lists[f.list] || [];
-      control = `<select name="${f.key}" id="f-${f.key}"><option value=""></option>${opts.map((o) => `<option ${String(o) === String(v) ? 'selected' : ''}>${esc(o)}</option>`).join('')}${v && !opts.map(String).includes(String(v)) ? `<option selected>${esc(v)}</option>` : ''}</select>`;
+      short = opts.length > 1 && opts.length <= 3 && opts.every((o) => String(o).length <= 9);
+      control = `${short ? segHtml(f, opts) : ''}<select name="${f.key}" id="f-${f.key}"${short ? ' class="seg-src" tabindex="-1"' : ''}><option value=""></option>${opts.map((o) => `<option ${String(o) === String(v) ? 'selected' : ''}>${esc(o)}</option>`).join('')}${v && !opts.map(String).includes(String(v)) ? `<option selected>${esc(v)}</option>` : ''}</select>`;
     } else if (f.type === 'combo') {
       control = `<input name="${f.key}" id="f-${f.key}" data-list="${f.list}" value="${esc(v)}">`;
     } else if (f.type === 'date') {
@@ -204,7 +205,24 @@ export default async function editor(main, params, query) {
     } else {
       control = `<input name="${f.key}" id="f-${f.key}" value="${esc(v)}" ${f.maxlength ? `maxlength="${f.maxlength}"` : ''}>`;
     }
-    return `<label class="${cls}" data-field="${f.key}"><span class="lbl">${esc(f.label)}${req}${chip}</span>${control}${help}<small class="chk-msg" data-msg="${f.check || ''}"></small></label>`;
+    // <div> pour les boutons : dans un <label>, toucher le libellé cocherait la première réponse
+    const el = short ? 'div' : 'label';
+    return `<${el} class="${cls}" data-field="${f.key}"><span class="lbl">${esc(f.label)}${req}${chip}</span>${control}${help}<small class="chk-msg" data-msg="${f.check || ''}"></small></${el}>`;
+  }
+
+  // listes de 2 ou 3 réponses courtes (OUI / NON, T / PT / PTZ…) : des boutons, un seul toucher.
+  // La liste reste dans la page et garde la valeur : calculs, scan et reprise d'appareil passent par elle.
+  function segHtml(f, opts) {
+    return `<span class="seg-ctl" role="group" aria-label="${esc(f.label)}" data-seg="${f.key}">${opts.map((o) => `<button type="button" data-v="${esc(o)}" aria-pressed="false">${esc(o)}</button>`).join('')}</span>`;
+  }
+  function syncSegs() {
+    for (const g of $$('[data-seg]', main)) {
+      const sel = $(`#f-${g.dataset.seg}`, main), btns = [...g.children];
+      // valeur hors des réponses proposées (ancien rapport) : on montre la liste
+      const known = !sel.value || btns.some((b) => b.dataset.v === sel.value);
+      g.hidden = !known; sel.classList.toggle('seg-src', known);
+      for (const b of btns) b.setAttribute('aria-pressed', String(b.dataset.v === sel.value));
+    }
   }
 
   function renderSection(s, i) {
@@ -296,6 +314,7 @@ export default async function editor(main, params, query) {
     return fmtField(v, f?.fmt);
   }
   function recalc() {
+    syncSegs();
     try {
       result = compute(inputs, { refs, lists: { plagesTempAmb: refs.plagesTempAmb || [] } });
     } catch (e) { console.error(e); return; }
@@ -499,6 +518,16 @@ export default async function editor(main, params, query) {
     if (e.target.id === 'technician') dirty = true;
   });
   form.addEventListener('submit', (e) => e.preventDefault());
+  form.addEventListener('click', (e) => {
+    const b = e.target.closest('.seg-ctl button');
+    if (!b) return;
+    const sel = $(`#f-${b.parentElement.dataset.seg}`, form);
+    sel.value = sel.value === b.dataset.v ? '' : b.dataset.v; // second toucher : efface la réponse
+    sel.dispatchEvent(new Event('input', { bubbles: true }));
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  // champ rempli par la plaque puis corrigé à la main : le repère disparaît
+  form.addEventListener('input', (e) => { if (e.isTrusted) e.target.closest('.scanned')?.classList.remove('scanned'); });
   // virgule décimale : on accepte « 1,016 »
   form.addEventListener('blur', (e) => {
     if (e.target.classList?.contains('num') && /^\s*-?\d+,\d+\s*$/.test(e.target.value)) {
@@ -746,7 +775,9 @@ export default async function editor(main, params, query) {
     const keys = Object.keys(r.values);
     if (!keys.length) return;
     setValues(r.values);
-    for (const k of keys) { const f = $(`[data-field="${k}"]`, form); f?.classList.add('flash'); setTimeout(() => f?.classList.remove('flash'), 1400); }
+    for (const k of keys) { const f = $(`[data-field="${k}"]`, form); f?.classList.add('flash', 'scanned'); setTimeout(() => f?.classList.remove('flash'), 1400); }
+    const bar = b.closest('.scan-bar');
+    if (bar && !bar.nextElementSibling?.classList.contains('scan-note')) bar.insertAdjacentHTML('afterend', '<p class="scan-note"><b>Plaque lue.</b> Les champs soulignés en jaune viennent de la photo : vérifiez-les.</p>');
     toast(`${keys.length} champ${keys.length > 1 ? 's' : ''} rempli${keys.length > 1 ? 's' : ''} depuis la plaque`, 'success');
   });
 
