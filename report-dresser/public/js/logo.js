@@ -43,11 +43,18 @@ const pop = (delay, inner) => `<g class="lg-q" style="animation-delay:calc(${del
 const LOBES = 'M-19-15A15 15 0 1 0-19 15C-10 15-8 12 0 12S10 15 19 15A15 15 0 1 0 19-15C10-15 8-12 0-12S-10-15-19-15Z';
 const wheel = (seq) => `<g class="lg-n" style="--n:${-(seq.length - 1) * 34}px">${seq.map((d, i) => `<text y="${i * 34}">${d}</text>`).join('')}</g>`;
 const COUNT = [[0], [0], [1], [4, 5], [7, 8, 9, 0, 1, 2], [3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]];
+// la tablette, avec un rapport à l'écran ; centre en (0, 0)
+const tablet = () => `<g class="lg-tab"><rect x="-22" y="-29" width="44" height="58" rx="5" fill="#0f2540" stroke="#fff" stroke-width="2.5"/><rect x="-17" y="-24" width="34" height="48" rx="1.5" fill="#fff"/><rect x="-17" y="-24" width="34" height="9" rx="1.5" fill="#f0a500"/>
+      <path d="M-12-9H12M-12-3H4" fill="none" stroke="#9db2cd" stroke-width="3"/><path class="lg-tick" d="M-7 8L-1 14L11 0" pathLength="1" fill="none" stroke="#1c8a55" stroke-width="5"/></g>`;
 // le technicien, de face, pieds en (0, 0) ; chaque bras est tracé deux fois : un contour bleu, puis le blanc
-const arm = (side, color, w) => `<g transform="scale(${side} 1)">${at(26, -178, `<g class="lg-bras" stroke="${color}" stroke-width="${w}"><path d="M0 0V42"/>${at(0, 42, '<path class="lg-avant" d="M0 0V42"/>')}</g>`)}</g>`;
-const tech = () => `<path d="M-20-188H20C30-188 34-182 33-172L27-98L25-12H6L2-80H-2L-6-12H-25L-27-98L-33-172C-34-182-30-188-20-188Z" fill="#fff"/>
-      <path d="M-29 0V-7C-29-13-25-15-20-15H-5V0ZM29 0V-7C29-13 25-15 20-15H5V0Z" fill="#fff"/><circle cy="-209" r="18" fill="#fff"/>
-      <g class="lg-casque">${at(0, -216, '<path d="M-22 0C-23-34 23-34 22 0Z" fill="#f0a500"/><path d="M-5-3V-25M5-3V-25" fill="none" stroke="#c78600" stroke-width="2.5"/><rect x="-29" y="-3" width="58" height="7" rx="3.5" fill="#f0a500"/>')}</g>
+const arm = (side, color, w) => `<g transform="scale(${side} 1)">${at(26, -178, `<g class="lg-bras${side > 0 ? 2 : ''}" stroke="${color}" stroke-width="${w}"><path d="M0 0V42"/>${at(0, 42, `<path class="lg-avant${side > 0 ? 2 : ''}" d="M0 0V42"/>`)}</g>`)}</g>`;
+// gilet haute visibilité : bandes grises, et un reflet (.lg-sheen) qui les traverse
+const BANDS = 'M-12-190H-19V-148H-12ZM12-190H19V-148H12ZM-34-148H34V-138H-34ZM-34-124H34V-114H-34Z';
+const vest = () => `<path d="M-20-188C-30-188-34-182-33.5-172L-29-101H29L33.5-172C34-182 30-188 20-188H11L0-164L-11-188Z" fill="#f2621b"/>
+      <g clip-path="url(#lg-vest)"><path d="${BANDS}" fill="#c2ccd8"/><g clip-path="url(#lg-bands)"><path class="lg-sheen" d="M-12-195H10L-6-95H-28Z" fill="#fff"/></g></g><path d="M0-164V-101" stroke="#b8430c" stroke-width="2"/>`;
+const tech = () => `${tablet()}<path d="M-20-188H20C30-188 34-182 33-172L27-98L25-12H6L2-80H-2L-6-12H-25L-27-98L-33-172C-34-182-30-188-20-188Z" fill="#fff"/>
+      <path d="M-29 0V-7C-29-13-25-15-20-15H-5V0ZM29 0V-7C29-13 25-15 20-15H5V0Z" fill="#fff"/><circle cy="-209" r="18" fill="#fff"/>${vest()}
+      <g class="lg-casque">${at(0, -216, '<path d="M-29 1H29M-22 0C-23-34 23-34 22 0Z" fill="none" stroke="#2d60a2" stroke-width="12"/><path d="M-22 0C-23-34 23-34 22 0Z" fill="#f0a500"/><path d="M-5-3V-25M5-3V-25" fill="none" stroke="#c78600" stroke-width="2.5"/><rect x="-29" y="-3" width="58" height="7" rx="3.5" fill="#f0a500"/>')}</g>
       <g fill="none">${[1, -1].map((s) => arm(s, '#2d60a2', 21)).join('')}${[1, -1].map((s) => arm(s, '#fff', 14)).join('')}</g>`;
 const poste = () => `<g class="lg-p" stroke-linejoin="round" stroke-linecap="round">
   ${at(X0, 0, `
@@ -76,14 +83,14 @@ const poste = () => `<g class="lg-p" stroke-linejoin="round" stroke-linecap="rou
 </g>`;
 
 export const logoSvg = () => `<svg viewBox="0 0 728 280" role="img" aria-label="Dresser Utility Solutions">
-  <defs><clipPath id="lg-wipe"><rect class="lg-w" width="728" height="210"/></clipPath><clipPath id="lg-wipe2"><rect class="lg-w" x="727" width="130" height="210"/></clipPath><clipPath id="lg-disp"><rect x="40" y="-138" width="118" height="38"/></clipPath></defs>
+  <defs><clipPath id="lg-wipe"><rect class="lg-w" width="728" height="210"/></clipPath><clipPath id="lg-wipe2"><rect class="lg-w" x="727" width="130" height="210"/></clipPath><clipPath id="lg-bands"><path d="${BANDS}"/></clipPath><clipPath id="lg-vest"><path d="M-33.5-172C-34-182-30-188-20-188H20C30-188 34-182 33.5-172L29-101H-29Z"/></clipPath><clipPath id="lg-disp"><rect x="40" y="-138" width="118" height="38"/></clipPath></defs>
   <g fill="#2d60a2" fill-rule="evenodd">${UTILITY.map(path('lg-u', 1.45, 0.022)).join('')}<rect class="lg-s" x="10" y="10" width="708" height="190"/></g>
   <g class="lg-z" fill="#fff" fill-rule="evenodd">${poste()}<g class="lg-m"><g clip-path="url(#lg-wipe2)" class="lg-hot"><path d="${ARC}" fill="#f0a500"/></g><g clip-path="url(#lg-wipe)"><path d="${ARC}"/></g></g>${LETTERS.map(path('lg-l', 0.1, 0.05)).join('')}</g>
   <g class="lg-r" fill="none" stroke="#fff" stroke-width="1.5"><circle cx="621" cy="178" r="8.4"/><path d="M618 183V173.4h3.6a2.5 2.5 0 0 1 0 5H618M621.6 178.4l3 4.6"/></g>
 </svg>`;
 
 const SEEN = 'rd-intro';
-const DURATION = 6370; // à multiplier par --v, la vitesse réglée dans app.css
+const DURATION = 6750; // à multiplier par --v, la vitesse réglée dans app.css
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const seen = () => { try { return sessionStorage.getItem(SEEN) === '1'; } catch { return true; } };
 
