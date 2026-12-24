@@ -55,7 +55,7 @@ const poste = () => `<g class="lg-p" stroke-linejoin="round" stroke-linecap="rou
       <rect x="-314" y="-138" width="138" height="36" rx="3" fill="#f0a500"/><text class="lg-t" x="-245" y="-112" fill="#0f2540" font-size="25">POSTE GAZ</text>`)}
     ${pop(0.02, at(-436, 150, tech()))}
     <g class="lg-pipe"><rect x="${RISER - 9.1}" y="152" width="18.2" height="1000" fill="#fff" opacity=".26"/>
-      <path d="M${RISER} 150V72Q${RISER} 45.2 ${RISER + 27} 45.2H${10 - X0}" fill="none" stroke="#fff" stroke-width="18.2" stroke-linecap="butt"/></g>
+      <path class="lg-tail" d="M${12 - X0} 45.2H${RISER + 27}Q${RISER} 45.2 ${RISER} 72V150" pathLength="1" fill="none" stroke="#fff" stroke-width="18.2" stroke-linecap="butt"/></g>
     <g class="lg-gas" fill="#f0a500"><path class="lg-g1" d="M${RISER} 150V72Q${RISER} 45.2 ${RISER + 27} 45.2H${VALVE}" pathLength="1" fill="none" stroke="#f0a500" stroke-width="8.4" stroke-linecap="butt"/>
       ${at(VALVE, 41, `<rect class="lg-g2" width="${10 - X0 - VALVE}" height="8.4"/>`)}</g>
     <path class="lg-flow" d="M${RISER} 150V72Q${RISER} 45.2 ${RISER + 27} 45.2H${10 - X0}" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="butt" stroke-dasharray="14 42"/>
@@ -76,9 +76,9 @@ const poste = () => `<g class="lg-p" stroke-linejoin="round" stroke-linecap="rou
 </g>`;
 
 export const logoSvg = () => `<svg viewBox="0 0 728 280" role="img" aria-label="Dresser Utility Solutions">
-  <defs><clipPath id="lg-wipe"><rect class="lg-w" width="728" height="210"/></clipPath><clipPath id="lg-wipe2"><rect class="lg-w lg-w2" width="728" height="210"/></clipPath><clipPath id="lg-disp"><rect x="40" y="-138" width="118" height="38"/></clipPath></defs>
+  <defs><clipPath id="lg-wipe"><rect class="lg-w" width="728" height="210"/></clipPath><clipPath id="lg-wipe2"><rect class="lg-w" x="727" width="130" height="210"/></clipPath><clipPath id="lg-disp"><rect x="40" y="-138" width="118" height="38"/></clipPath></defs>
   <g fill="#2d60a2" fill-rule="evenodd">${UTILITY.map(path('lg-u', 1.45, 0.022)).join('')}<rect class="lg-s" x="10" y="10" width="708" height="190"/></g>
-  <g class="lg-z" fill="#fff" fill-rule="evenodd">${poste()}<g clip-path="url(#lg-wipe2)" class="lg-hot"><path d="${ARC}" fill="#f0a500"/></g><g clip-path="url(#lg-wipe)"><path d="${ARC}"/></g>${LETTERS.map(path('lg-l', 0.1, 0.05)).join('')}</g>
+  <g class="lg-z" fill="#fff" fill-rule="evenodd">${poste()}<g class="lg-m"><g clip-path="url(#lg-wipe2)" class="lg-hot"><path d="${ARC}" fill="#f0a500"/></g><g clip-path="url(#lg-wipe)"><path d="${ARC}"/></g></g>${LETTERS.map(path('lg-l', 0.1, 0.05)).join('')}</g>
   <g class="lg-r" fill="none" stroke="#fff" stroke-width="1.5"><circle cx="621" cy="178" r="8.4"/><path d="M618 183V173.4h3.6a2.5 2.5 0 0 1 0 5H618M621.6 178.4l3 4.6"/></g>
 </svg>`;
 
