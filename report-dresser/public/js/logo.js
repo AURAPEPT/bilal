@@ -1,5 +1,7 @@
 // Logo Dresser Utility Solutions dessiné en vecteurs (tracé d'après img/dresser-logo.png) et son
-// animation d'arrivée : DRESSER d'abord, le bleu se resserre en bloc, UTILITY SOLUTIONS se place dessous.
+// animation d'arrivée : un poste gaz (vanne, détendeur, compteur à pistons rotatifs, DCVG) se met en service,
+// sa conduite mène au logo dont elle devient l'arc blanc ; DRESSER arrive au premier plan, le bleu se resserre
+// en bloc et UTILITY SOLUTIONS se place dessous.
 // L'animation est entièrement en CSS (voir « arrivée du logo » dans app.css) ; ici, le dessin et le départ.
 const ARC = "M10.0 36.1C96.7 29.9 181.9 26.0 268.9 28.5C366.9 31.4 661.7 48.7 718.0 130.0L720 130L720 201L625 201L632.6 195.8C654.8 183.0 679.7 168.0 664.4 139.2C654.9 121.3 618.7 106.8 600.4 100.0C566.6 87.4 536.7 80.8 501.5 74.1C409.5 56.4 323.1 50.2 228.9 48.2C154.7 46.6 83.7 47.9 10.0 54.3Z";
 const LETTERS = [
@@ -30,16 +32,49 @@ const UTILITY = [
   "M711.4 229.5H701.2C700.4 224 697.1 221.3 690.4 221.3C684.1 221.3 680.2 223.8 680.2 227.6C680.2 232 684.1 233.3 693.6 235.6C707.1 238.8 713.4 242.5 713.4 253C713.4 264 705.1 270.2 691.6 270.2C677.1 270.2 669 264 668.8 251.8H679.2C679.6 258 683.6 261.2 691.6 261.2C698.6 261.2 702.8 258.4 702.8 254C702.8 249.3 699.1 247.8 688.6 245.2C676.1 242.2 670 238.5 670 228.8C670 218.6 677.6 212.7 690.6 212.7C703.6 212.7 711 218.5 711.4 229.5Z"
 ];
 
-const path = (cls, from, step) => (d, i) => `<path class="${cls}" style="animation-delay:${(from + i * step).toFixed(3)}s" d="${d}"/>`;
+const path = (cls, from, step) => (d, i) => `<path class="${cls}" style="animation-delay:calc(var(--t) + ${(from + i * step).toFixed(3)}s)" d="${d}"/>`;
+
+// Poste gaz simplifié, dessiné dans le repère du logo : la conduite est à la hauteur et à l'épaisseur de l'arc
+// (y 36 à 54) et s'arrête où il commence (x = 10). X0 : milieu du poste, assez loin à gauche pour sortir de l'écran.
+const X0 = -1150, VALVE = -255;
+const at = (x, y, inner) => `<g transform="translate(${x} ${y})">${inner}</g>`;
+const pop = (delay, inner) => `<g class="lg-q" style="animation-delay:${delay}s">${inner}</g>`;
+const LOBES = 'M-19-15A15 15 0 1 0-19 15C-10 15-8 12 0 12S10 15 19 15A15 15 0 1 0 19-15C10-15 8-12 0-12S-10-15-19-15Z';
+const wheel = (seq) => `<g class="lg-n" style="--n:${-(seq.length - 1) * 34}px">${seq.map((d, i) => `<text y="${i * 34}">${d}</text>`).join('')}</g>`;
+const COUNT = [[0], [0], [1], [4, 5], [7, 8, 9, 0, 1, 2], [3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]];
+const poste = () => `<g class="lg-p" stroke-linejoin="round" stroke-linecap="round">
+  ${at(X0, 0, `
+    ${pop(0, `<path d="M-1400 150H420M-335 150V-154M300 150V-175M-352-154L318-176M226-138H282M226-126H282M226-114H282M-195 56V150M232 56V150" fill="none" stroke="#fff" stroke-opacity=".42" stroke-width="4"/>
+      <rect x="-314" y="-138" width="138" height="36" rx="3" fill="#f0a500"/><text class="lg-t" x="-245" y="-112" fill="#0f2540" font-size="25">POSTE GAZ</text>`)}
+    <rect class="lg-pipe" x="-1400" y="36.1" width="${1410 - X0}" height="18.2" fill="#fff"/>
+    <g class="lg-gas" fill="#f0a500"><rect class="lg-g1" x="-1400" y="41" width="${1400 + VALVE}" height="8.4"/>
+      ${at(VALVE, 41, `<rect class="lg-g2" width="${10 - X0 - VALVE}" height="8.4"/>`)}</g>
+    <path class="lg-flow" d="M-1400 45.2H${10 - X0}" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="butt" stroke-dasharray="14 42"/>
+    ${pop(0.12, at(VALVE, 0, `<path d="M0 45V-4" stroke="#fff" stroke-width="8"/><path d="M-36 14L36 76V14L-36 76Z" fill="#fff" stroke="#fff" stroke-width="4"/><circle cy="45" r="11" fill="#fff"/>
+      ${at(0, -6, '<path class="lg-lever" d="M0 0V-54" stroke="#f0a500" stroke-width="12"/><circle r="9" fill="#fff"/>')}`))}
+    ${pop(0.2, at(-160, 0, `<path d="M0 38V-10" stroke="#fff" stroke-width="7"/>${at(0, -32, '<circle r="25" fill="#fff"/><path d="M-13 11A17 17 0 1 1 13 11" fill="none" stroke="#2d60a2" stroke-width="3"/><path class="lg-needle" d="M0 4V-15" stroke="#b42318" stroke-width="4"/>')}`))}
+    ${pop(0.26, at(-72, 0, `<g fill="#2d60a2" stroke="#fff" stroke-width="5"><rect x="-9" y="0" width="18" height="24"/><rect x="-32" y="17" width="64" height="56" rx="8"/><rect x="-14" y="-86" width="28" height="46" rx="5"/><path d="M-60 2V-6C-60-32-30-42 0-42S60-32 60-6V2Z"/></g>
+      <path d="M-66 2H66" stroke="#fff" stroke-width="9"/><path d="M-6-76L6-69L-6-62L6-55" fill="none" stroke="#fff" stroke-width="3"/><path d="M-15 45H14M4 35L14 45L4 55" fill="none" stroke="#fff" stroke-width="5"/>`))}
+    ${pop(0.34, at(115, 45.2, `<g fill="#fff"><rect x="-83" y="-24" width="20" height="48" rx="2"/><rect x="63" y="-24" width="20" height="48" rx="2"/></g>
+      <rect x="-68" y="-70" width="136" height="140" rx="16" fill="#2d60a2" stroke="#fff" stroke-width="5"/>
+      <path class="lg-room" d="M-38-23A38 38 0 0 1 38-23V23A38 38 0 0 1-38 23Z" fill="#1f4677" stroke="#fff" stroke-width="3"/>
+      <g fill="#fff">${at(0, -23, `<path class="lg-r1" d="${LOBES}"/>`)}${at(0, 23, `<path class="lg-r2" d="${LOBES}"/>`)}
+        <circle cx="-54" cy="-56" r="4"/><circle cx="54" cy="-56" r="4"/><circle cx="-54" cy="56" r="4"/><circle cx="54" cy="56" r="4"/></g>`))}
+    ${pop(0.42, `<path d="M115-64V-27M200-104H232V38" fill="none" stroke="#fff" stroke-width="5"/><rect x="30" y="-150" width="170" height="90" rx="8" fill="#fff"/>
+      <rect x="40" y="-140" width="150" height="42" rx="3" fill="#0f2540"/><text class="lg-t" x="115" y="-70" fill="#2d60a2" font-size="25">DCVG</text>
+      <text class="lg-t" x="173" y="-111" fill="#fff" font-size="14">Nm³</text>
+      <g clip-path="url(#lg-disp)" class="lg-t" fill="#ffd36b" font-size="30">${COUNT.map((seq, i) => at(53 + i * 17 + (i === 5 ? 5 : 0), -108, wheel(seq))).join('')}</g><circle cx="129" cy="-109" r="2.4" fill="#ffd36b"/>`)}`)}
+</g>`;
+
 export const logoSvg = () => `<svg viewBox="0 0 728 280" role="img" aria-label="Dresser Utility Solutions">
-  <defs><clipPath id="lg-wipe"><rect class="lg-w" width="728" height="210"/></clipPath></defs>
+  <defs><clipPath id="lg-wipe"><rect class="lg-w" width="728" height="210"/></clipPath><clipPath id="lg-wipe2"><rect class="lg-w lg-w2" width="728" height="210"/></clipPath><clipPath id="lg-disp"><rect x="40" y="-138" width="118" height="38"/></clipPath></defs>
   <g fill="#2d60a2" fill-rule="evenodd">${UTILITY.map(path('lg-u', 1.45, 0.022)).join('')}<rect class="lg-s" x="10" y="10" width="708" height="190"/></g>
-  <g fill="#fff" fill-rule="evenodd"><g clip-path="url(#lg-wipe)"><path d="${ARC}"/></g><g class="lg-z">${LETTERS.map(path('lg-l', 0.1, 0.05)).join('')}</g></g>
+  <g class="lg-z" fill="#fff" fill-rule="evenodd">${poste()}<g clip-path="url(#lg-wipe2)" class="lg-hot"><path d="${ARC}" fill="#f0a500"/></g><g clip-path="url(#lg-wipe)"><path d="${ARC}"/></g>${LETTERS.map(path('lg-l', 0.1, 0.05)).join('')}</g>
   <g class="lg-r" fill="none" stroke="#fff" stroke-width="1.5"><circle cx="621" cy="178" r="8.4"/><path d="M618 183V173.4h3.6a2.5 2.5 0 0 1 0 5H618M621.6 178.4l3 4.6"/></g>
 </svg>`;
 
 const SEEN = 'rd-intro';
-const DURATION = 3500;
+const DURATION = 5150;
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const seen = () => { try { return sessionStorage.getItem(SEEN) === '1'; } catch { return true; } };
 
