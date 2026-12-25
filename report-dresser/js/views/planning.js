@@ -7,7 +7,7 @@ import { readFile } from '../api.js';
 import { DEMO, STATIC } from '../env.js';
 import { mapColumns } from './tours.js';
 import { loadLeaflet, baseLayers, geocodeAll, geocodeText, OfflineError } from '../tourmap.js';
-import { hasPos, typeKey, onsiteOf, geocodeQuery, fmtMinutes } from '../../shared/tour.js';
+import { hasPos, typeKey, typesIn, groupDurations, onsiteOf, geocodeQuery, fmtMinutes } from '../../shared/tour.js';
 import { planYear, parseAbsences, isoOf, dayNum, PLAN_DEFAULTS } from '../../shared/planning.js';
 
 const LS_T = (DEMO ? 'rdd.' : 'rd.') + 'plan-techs-v1', LS_R = (DEMO ? 'rdd.' : 'rd.') + 'plan-rules-v1';
@@ -270,7 +270,8 @@ export default async function planning(main) {
   const rulesBody = $('#p-rules-body', main);
   function drawRules() {
     const R = st.rules;
-    const types = [...new Map(live().filter((s) => s.type).map((s) => [typeKey(s.type), s.type])).entries()].slice(0, 20);
+    R.onsiteByType = groupDurations(R.onsiteByType);
+    const types = typesIn(live()).slice(0, 20);
     rulesBody.innerHTML = `
       <div class="field-grid">
         <label class="field w-sm"><span class="lbl">Du</span><input type="date" data-r="from" value="${esc(R.from)}"></label>
