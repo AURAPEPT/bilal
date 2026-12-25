@@ -250,6 +250,8 @@ test/      tests node:test
   sur des combinaisons jamais rencontrées. Contrôlez quelques rapports en ouvrant l'export Excel.
 - Un DCVG de conversion **T** nécessite l'altitude du site pour le calcul d'incertitude (comme dans
   le classeur).
+- Temps sur place : 45 min par intervention et 60 min pour une mise en service (MES), modifiables par défaut, par
+  type ou poste par poste ; une durée donnée dans le fichier passe avant.
 - Tournées : les temps de trajet sont ceux du service d'itinéraire de l'IGN (vitesses moyennes par
   type de route, **sans trafic en temps réel** ; Waze et Google Maps en tiennent compte pendant le guidage). Le calcul
   par la route se fait jusqu'à 24 arrêts par journée (au-delà, ou sans réseau : à vol d'oiseau). Les

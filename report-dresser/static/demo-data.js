@@ -116,7 +116,7 @@ const DEMO_TOURS = [
   },
   {
     // deux journées simples, déjà dans le meilleur ordre (calcul par la route) : une boucle à l'ouest,
-    // une boucle à l'est, départ et retour à l'agence, 45 min d'intervention par poste
+    // une boucle à l'est, départ et retour à l'agence, 45 min d'intervention par poste (60 pour une MES)
     key: 'idf-3', replaces: 'Tournée de démonstration (Île-de-France)', gi: 201,
     name: 'Tournée de démonstration (Île-de-France)', serial: 1234500201,
     start: { label: 'Agence démo (Rungis)', lat: 48.749989, lon: 2.351473 }, roundTrip: true,

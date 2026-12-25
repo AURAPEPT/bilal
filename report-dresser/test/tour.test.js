@@ -311,6 +311,13 @@ test('tournées : durée d\'intervention (colonne, type, poste)', () => {
   assert.equal(onsiteOf(st[0], plan), 60, 'durée propre au poste');
   assert.equal(onsiteOf(st[1], plan), 90, 'durée du type (casse et accents ignorés)');
   assert.equal(onsiteOf({ type: 'Autre' }, plan), 45, 'durée par défaut');
+  // sans réglage : 45 min pour une VPE, 1 h pour une MES
+  assert.deepEqual(['VPE', 'MES', 'mes', 'Mise en service', 'MES DCVG', 'MESURE', ''].map((type) => onsiteOf({ type }, {})), [45, 60, 60, 60, 60, 45, 45]);
+  assert.equal(onsiteOf({ type: 'MES' }, { onsite: 30 }), 60, 'temps par défaut raccourci : la MES reste à 1 h');
+  assert.equal(onsiteOf({ type: 'MES' }, { onsite: 90 }), 90, 'jamais plus courte que le temps par défaut');
+  assert.equal(onsiteOf({ type: 'MES' }, { onsite: 0 }), 0, 'temps sur place non compté');
+  assert.equal(onsiteOf({ type: 'MES' }, { onsite: 45, onsiteByType: { MES: 50 } }), 50, 'réglage à la main prioritaire');
+  assert.equal(onsiteOf({ type: 'MES', duration: 40 }, {}), 40, 'durée du fichier prioritaire');
   const clean = sanitizeTour({ stops: [{ site: 'A', duration: 30, time: '25:00' }, { site: 'B', duration: 9999 }], plan: { onsite: 40, onsiteByType: { 'mes ': 70, VP: -5, x: 'a' } } });
   assert.deepEqual(clean.stops.map((s) => [s.duration, s.time]), [[30, ''], [null, '']]);
   assert.deepEqual(clean.plan.onsiteByType, { MES: 70 });
