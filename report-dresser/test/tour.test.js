@@ -33,7 +33,7 @@ const ROWS = [
   ['Planning interventions 2027 (exemple)'],
   [],
   ['Date prévue', 'Nom du poste', 'Adresse du poste', 'CP', 'Commune', 'N° de série DCVG', "Type d'intervention", 'Observations'],
-  [46399, 'Poste Exemple A', "1 rue de l'Exemple", 51100, 'Reims', 1234500001, 'VP', ''],
+  [46399, 'Poste Exemple A', "1 rue de l'Exemple", 51100, 'Reims', 1234500001, 'VPE', ''],
   ['13/01/2027', 'Poste Exemple B', '', '51200', 'Épernay', '1234500002', 'MES', 'Clé au gardien'],
   [null, null, null, null, null, null, null, null],
   ['', 'TOTAL', '', '', '', '', '', ''],
@@ -75,7 +75,7 @@ test('tournées : intitulés de colonnes, dates, coordonnées', () => {
 });
 
 test('tournées : n° GI lu dans le fichier et conservé', () => {
-  const rows = [['N° GI', 'Poste', 'Commune', 'Type d’intervention'], ['GI0001', 'Poste démo A', 'Reims', 'VP'], [1234, 'Poste démo B', 'Épernay', 'MES']];
+  const rows = [['N° GI', 'Poste', 'Commune', 'Type d’intervention'], ['GI0001', 'Poste démo A', 'Reims', 'VPE'], [1234, 'Poste démo B', 'Épernay', 'MES']];
   const { headerRow, map } = detectColumns(rows);
   assert.deepEqual(map, { gi: 0, site: 1, city: 2, type: 3 });
   const stops = rowsToStops(rows, headerRow, map);
@@ -304,7 +304,7 @@ test('tournées : durée d\'intervention (colonne, type, poste)', () => {
   for (const [v, m] of [[45, 45], ['45', 45], ['45 min', 45], ['1h30', 90], ['1 h', 60], ['01:30', 90], ['1,5 h', 90], [0.03125, 45], ['', null], ['abc', null], [900, null]]) assert.equal(parseDuration(v), m, String(v));
   for (const h of ['Durée', "Durée d'intervention", 'Temps sur place', "Temps d'intervention", 'Durée prévue']) assert.equal(fieldOfHeader(h), 'duration', h);
   assert.equal(fieldOfHeader("Type d'intervention"), 'type');
-  const rows = [['Commune', 'Type', 'Durée'], ['Reims', 'VP', '1h'], ['Épernay', 'MES', '']];
+  const rows = [['Commune', 'Type', 'Durée'], ['Reims', 'VPE', '1h'], ['Épernay', 'MES', '']];
   const st = rowsToStops(rows, 0, { city: 0, type: 1, duration: 2 });
   assert.deepEqual(st.map((s) => s.duration), [60, null]);
   const plan = { onsite: 45, onsiteByType: { MES: 90 } };

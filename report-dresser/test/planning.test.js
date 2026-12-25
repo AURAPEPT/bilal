@@ -184,7 +184,7 @@ test('planification : échéances au mois et colonne d\'échéance', async () =>
   // plusieurs colonnes de dates : l'échéance l'emporte, une date passée n'est pas prise d'office
   assert.equal(fieldOfHeader('Date dernière visite'), null);
   assert.equal(fieldOfHeader('Date de mise en service'), null);
-  assert.equal(fieldOfHeader('Prochaine VP'), 'date');
+  assert.equal(fieldOfHeader('Prochaine VP'), 'date'); assert.equal(fieldOfHeader('Prochaine VPE'), 'date');
   assert.equal(fieldOfHeader('Date de réalisation prévue'), 'date');
   assert.equal(detectColumns([['Poste', 'Commune', 'Date', 'Échéance']]).map.date, 3);
   assert.equal(detectColumns([['Poste', 'Commune', 'Date dernière visite', 'Date échéance', 'Date création']]).map.date, 3);

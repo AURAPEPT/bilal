@@ -194,7 +194,7 @@ export default async function reportView(main, params, query) {
         ${kv('Conversion · gaz', `${esc(r.inputs.C29 || '')} · ${esc(r.inputs.C35 || '')}`)}
         ${kv('Compteur associé', `${esc(r.inputs.C57 || '')} ${r.inputs.C59 ? `<a class="mono" href="/appareils/compteur/${encodeURIComponent(r.inputs.C59)}">${esc(r.inputs.C59)}</a>` : ''}`)}
         ${kv('Calibre', esc(r.inputs.C61 || ''))}
-        ${kv('Prochaine VP compteur', esc(fmtDate(r.inputs.C15, { month: true })))}
+        ${kv('Prochaine VPE compteur', esc(fmtDate(r.inputs.C15, { month: true })))}
       </section>
       <section class="card">
         <h3>${icon('activity')}Mesures</h3>

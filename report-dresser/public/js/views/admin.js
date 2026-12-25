@@ -391,7 +391,7 @@ async function mail(body) {
     <section class="card">
       <h3>${icon('calendar')}Rappels d'échéances</h3>
       <form id="rem" class="stack">
-        <label class="check"><input type="checkbox" name="remindersEnabled" ${o.remindersEnabled ? 'checked' : ''}><span>Envoyer chaque matin un récapitulatif des nouvelles échéances (VPE DCVG, VP compteur, certificats d'étalonnage, validité des moyens)</span></label>
+        <label class="check"><input type="checkbox" name="remindersEnabled" ${o.remindersEnabled ? 'checked' : ''}><span>Envoyer chaque matin un récapitulatif des nouvelles échéances (VPE DCVG, VPE compteur, certificats d'étalonnage, validité des moyens)</span></label>
         <label class="field"><span class="lbl">Prévenir combien de jours avant</span><input name="reminderDays" type="number" min="7" max="180" value="${esc(o.reminderDays || 60)}"></label>
         <label class="field"><span class="lbl">Destinataires supplémentaires</span><input name="reminderRecipients" value="${esc(o.reminderRecipients || '')}" placeholder="planning@exemple.fr"><small class="help">Les responsables et administrateurs ayant une adresse mail les reçoivent toujours.</small></label>
         <label class="check"><input type="checkbox" name="reminderToTechnicians" ${o.reminderToTechnicians !== false ? 'checked' : ''}><span>Envoyer aussi à chaque technicien les échéances de ses appareils</span></label>

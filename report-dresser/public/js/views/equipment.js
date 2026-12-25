@@ -27,7 +27,7 @@ export default async function equipment(main, params, query) {
     const r = await get('/equipment?' + qs);
     $('#count', main).textContent = `${r.total} appareil${r.total > 1 ? 's' : ''}`;
     const dc = f.kind === 'dcvg';
-    $('#th', main).innerHTML = `<tr><th>N° de série</th><th>${dc ? 'Modèle' : 'Désignation'}</th><th>Client / site</th><th>${dc ? 'Compteur associé' : 'DCVG associé'}</th><th>Dernière vérif.</th><th>Sanction</th><th>Prochaine VPE</th><th>VP compteur</th><th class="r">Rapports</th></tr>`;
+    $('#th', main).innerHTML = `<tr><th>N° de série</th><th>${dc ? 'Modèle' : 'Désignation'}</th><th>Client / site</th><th>${dc ? 'Compteur associé' : 'DCVG associé'}</th><th>Dernière vérif.</th><th>Sanction</th><th>Prochaine VPE<br>DCVG</th><th>Prochaine VPE<br>compteur</th><th class="r">Rapports</th></tr>`;
     tb.innerHTML = r.rows.map((e) => `<tr class="click" data-href="/appareils/${e.kind}/${encodeURIComponent(e.serial)}" tabindex="0">
       <td class="f-num"><a class="mono strong" href="/appareils/${e.kind}/${encodeURIComponent(e.serial)}">${esc(e.serial)}</a></td>
       <td class="f-b">${esc(e.fabricant || '')} ${esc(e.ident || '')}${dc && e.conversion ? `<br><small class="tag">${esc(e.conversion)}</small>` : e.calibre ? `<br><small class="muted">${esc(e.calibre)}</small>` : ''}</td>
@@ -35,7 +35,7 @@ export default async function equipment(main, params, query) {
       <td class="mono small f-row" data-l="${dc ? 'Compteur associé' : 'DCVG associé'}">${esc(e.linked || '')}</td>
       <td class="nowrap f-end f-b">${esc(fmtDate(e.lastDate))}</td>
       <td class="f-end f-a">${sanctionBadge(e.lastSanction, e.lastStatus)}</td>
-      <td class="f-stack" data-l="Prochaine VPE">${dueCell(e.nextVPE)}</td><td class="f-end f-stack" data-l="VP compteur">${dueCell(e.nextCompteurVP)}</td>
+      <td class="f-stack" data-l="Prochaine VPE DCVG">${dueCell(e.nextVPE)}</td><td class="f-end f-stack" data-l="Prochaine VPE compteur">${dueCell(e.nextCompteurVP)}</td>
       <td class="r" data-l="Rapports">${e.count}</td></tr>`).join('') || `<tr><td colspan="9"><div class="empty small">${icon('cpu')}<p>Aucun appareil. Les appareils apparaissent automatiquement dès qu'un rapport est enregistré.</p></div></td></tr>`;
   }
   function $$seg() { main.querySelectorAll('.seg [data-kind]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.kind === f.kind))); }

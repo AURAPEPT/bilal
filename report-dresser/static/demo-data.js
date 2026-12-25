@@ -99,19 +99,19 @@ const DEMO_TOURS = [
     key: 'marne-2', replaces: 'Tournée de démonstration (Marne)', gi: 101,
     name: 'Tournée de démonstration (Marne)', serial: 1234500101, start: null, roundTrip: false,
     stops: [
-      [0, 'Poste démo Reims Nord', '51100', 'Reims', 49.250948, 4.055595, 'VP', '', 'Exemple fictif : clé à demander au gardien'],
-      [0, 'Poste démo Tinqueux', '51430', 'Tinqueux', 49.249951, 3.989012, 'VP'],
-      [0, 'Poste démo Rilly', '51500', 'Rilly-la-Montagne', 49.164556, 4.04197, 'VP'],
-      [0, 'Poste démo Épernay Sud', '51200', 'Épernay', 49.040236, 3.960527, 'VP'],
+      [0, 'Poste démo Reims Nord', '51100', 'Reims', 49.250948, 4.055595, 'VPE', '', 'Exemple fictif : clé à demander au gardien'],
+      [0, 'Poste démo Tinqueux', '51430', 'Tinqueux', 49.249951, 3.989012, 'VPE'],
+      [0, 'Poste démo Rilly', '51500', 'Rilly-la-Montagne', 49.164556, 4.04197, 'VPE'],
+      [0, 'Poste démo Épernay Sud', '51200', 'Épernay', 49.040236, 3.960527, 'VPE'],
       [0, 'Poste démo Avize', '51190', 'Avize', 48.974335, 4.021232, 'MES'],
-      [1, 'Poste démo Châlons Est', '51000', 'Châlons-en-Champagne', 48.955254, 4.368278, 'VP'],
-      [1, 'Poste démo Saint-Martin', '51520', 'Saint-Martin-sur-le-Pré', 48.978525, 4.342294, 'VP'],
-      [1, 'Poste démo Mourmelon', '51400', 'Mourmelon-le-Grand', 49.138444, 4.364571, 'VP'],
-      [1, 'Poste démo Vitry Ouest', '51300', 'Vitry-le-François', 48.726332, 4.593002, 'VP'],
-      [1, 'Poste démo Sainte-Menehould', '51800', 'Sainte-Menehould', 49.099215, 4.936022, 'VP'],
-      [2, 'Poste démo Sézanne Nord', '51120', 'Sézanne', 48.718482, 3.721712, 'VP'],
+      [1, 'Poste démo Châlons Est', '51000', 'Châlons-en-Champagne', 48.955254, 4.368278, 'VPE'],
+      [1, 'Poste démo Saint-Martin', '51520', 'Saint-Martin-sur-le-Pré', 48.978525, 4.342294, 'VPE'],
+      [1, 'Poste démo Mourmelon', '51400', 'Mourmelon-le-Grand', 49.138444, 4.364571, 'VPE'],
+      [1, 'Poste démo Vitry Ouest', '51300', 'Vitry-le-François', 48.726332, 4.593002, 'VPE'],
+      [1, 'Poste démo Sainte-Menehould', '51800', 'Sainte-Menehould', 49.099215, 4.936022, 'VPE'],
+      [2, 'Poste démo Sézanne Nord', '51120', 'Sézanne', 48.718482, 3.721712, 'VPE'],
       [2, 'Poste démo Montmirail', '51210', 'Montmirail', 48.868633, 3.557524, 'MES'],
-      [2, 'Poste démo Fismes', '51170', 'Fismes', 49.308235, 3.688225, 'VP'],
+      [2, 'Poste démo Fismes', '51170', 'Fismes', 49.308235, 3.688225, 'VPE'],
     ],
   },
   {
@@ -122,16 +122,16 @@ const DEMO_TOURS = [
     start: { label: 'Agence démo (Rungis)', lat: 48.749989, lon: 2.351473 }, roundTrip: true,
     plan: { objective: 'balanced', startTime: '08:00', onsite: 45 },
     stops: [
-      [0, 'Poste démo Versailles', '78000', 'Versailles', 48.802928, 2.121128, 'VP', '', 'Exemple fictif : accès par le parking'],
-      [0, 'Poste démo Saint-Germain', '78100', 'Saint-Germain-en-Laye', 48.923869, 2.111227, 'VP'],
-      [0, 'Poste démo Rueil', '92500', 'Rueil-Malmaison', 48.874531, 2.180455, 'VP'],
+      [0, 'Poste démo Versailles', '78000', 'Versailles', 48.802928, 2.121128, 'VPE', '', 'Exemple fictif : accès par le parking'],
+      [0, 'Poste démo Saint-Germain', '78100', 'Saint-Germain-en-Laye', 48.923869, 2.111227, 'VPE'],
+      [0, 'Poste démo Rueil', '92500', 'Rueil-Malmaison', 48.874531, 2.180455, 'VPE'],
       [0, 'Poste démo Nanterre', '92000', 'Nanterre', 48.898095, 2.202314, 'MES'],
-      [0, 'Poste démo Boulogne', '92100', 'Boulogne-Billancourt', 48.836976, 2.242716, 'VP'],
-      [1, 'Poste démo Créteil', '94000', 'Créteil', 48.784506, 2.452976, 'VP'],
-      [1, 'Poste démo Champigny', '94500', 'Champigny-sur-Marne', 48.817209, 2.521265, 'VP'],
+      [0, 'Poste démo Boulogne', '92100', 'Boulogne-Billancourt', 48.836976, 2.242716, 'VPE'],
+      [1, 'Poste démo Créteil', '94000', 'Créteil', 48.784506, 2.452976, 'VPE'],
+      [1, 'Poste démo Champigny', '94500', 'Champigny-sur-Marne', 48.817209, 2.521265, 'VPE'],
       [1, 'Poste démo Noisy-le-Grand', '93160', 'Noisy-le-Grand', 48.840106, 2.551491, 'MES'],
-      [1, 'Poste démo Montreuil', '93100', 'Montreuil', 48.863728, 2.449364, 'VP'],
-      [1, 'Poste démo Ivry', '94200', 'Ivry-sur-Seine', 48.812752, 2.386427, 'VP'],
+      [1, 'Poste démo Montreuil', '93100', 'Montreuil', 48.863728, 2.449364, 'VPE'],
+      [1, 'Poste démo Ivry', '94200', 'Ivry-sur-Seine', 48.812752, 2.386427, 'VPE'],
     ],
   },
 ];
@@ -159,6 +159,21 @@ function seedTours(db) {
   }
   setSetting(db, 'demoTours', [...new Set(done)]);
 }
+// démo déjà ouverte : les interventions d'exemple étaient notées « VP » au lieu de « VPE » ; seul le type change,
+// les arrêts faits, l'ordre et les rapports commencés sont gardés
+function renameVpe(db) {
+  if (getSetting(db, 'demoVpe')) return;
+  for (const t of db.prepare('SELECT id, data FROM tours').all()) {
+    const d = JSON.parse(t.data);
+    const old = (d.stops || []).filter((s) => s.type === 'VP' && /^12345000|^1234500[1-3]\d\d$/.test(s.serial || ''));
+    if (!old.length) continue;
+    for (const s of old) s.type = 'VPE';
+    const by = d.plan?.onsiteByType;
+    if (by && by.VP !== undefined && !d.stops.some((s) => s.type === 'VP')) { by.VPE ??= by.VP; delete by.VP; }
+    db.prepare('UPDATE tours SET data = ? WHERE id = ?').run(JSON.stringify(d), t.id);
+  }
+  setSetting(db, 'demoVpe', true);
+}
 
 // première ouverture de la démo : compte, listes et paramètres fictifs
 export function seedDemo(db) {
@@ -174,4 +189,5 @@ export function seedDemo(db) {
     setSetting(db, 'clientDirectory', CLIENTS);
   }
   seedTours(db);
+  renameVpe(db);
 }

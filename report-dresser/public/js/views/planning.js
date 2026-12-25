@@ -184,7 +184,7 @@ export default async function planning(main) {
       const d = new Date(Date.UTC(2027, 0, 20) + i * 7 * 864e5 + ((i * 3) % 5) * 864e5);
       if (d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1); else if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1); // en semaine
       rows.push([`GI9${String(301 + i)}`, `Poste démo ${String(i + 1).padStart(3, '0')}`, cp, city, d.toLocaleDateString('fr-FR', { timeZone: 'UTC' }),
-        i % 12 === 5 ? '10:00' : '', i % 4 === 3 ? 'MES' : 'VP', i % 4 === 3 ? '90' : '', `12345003${String(i + 1).padStart(2, '0')}`, 'Client Démo 1', i % 12 === 5 ? 'Exemple fictif : rendez-vous fixé' : '']);
+        i % 12 === 5 ? '10:00' : '', i % 4 === 3 ? 'MES' : 'VPE', i % 4 === 3 ? '90' : '', `12345003${String(i + 1).padStart(2, '0')}`, 'Client Démo 1', i % 12 === 5 ? 'Exemple fictif : rendez-vous fixé' : '']);
     }
     const csv = '\uFEFF' + rows.map((r) => r.map((v) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(';')).join('\r\n');
     download(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'exemple-interventions-annee.csv');

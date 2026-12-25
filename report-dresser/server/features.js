@@ -129,7 +129,7 @@ export function createFeatures(ctx) {
           items.push({ key: `vpe|${e.serial}|${e.nextVPE}`, type: 'VPE DCVG', serial: e.serial, label: `${e.fabricant || ''} ${e.ident || ''}`.trim(), client: e.client, site: e.site, due: e.nextVPE, tech: last?.technician_id });
         }
         if (kind === 'dcvg' && e.nextCompteurVP && e.nextCompteurVP <= limit) {
-          items.push({ key: `vpc|${e.linked || e.serial}|${e.nextCompteurVP}`, type: 'VP compteur', serial: e.linked || '', label: `associé au DCVG ${e.serial}`, client: e.client, site: e.site, due: e.nextCompteurVP, tech: last?.technician_id });
+          items.push({ key: `vpc|${e.linked || e.serial}|${e.nextCompteurVP}`, type: 'VPE compteur', serial: e.linked || '', label: `associé au DCVG ${e.serial}`, client: e.client, site: e.site, due: e.nextCompteurVP, tech: last?.technician_id });
         }
       }
     }
