@@ -200,3 +200,12 @@ export function download(blob, name) {
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
+
+// bouton Google Maps : trajet de gmapsRoute (shared/tour.js), avec le nombre d'étapes envoyées sous le nom
+export const gmapsLabel = (g) => {
+  const n = g.left ? `${g.count} sur ${g.count + g.left}` : g.count > 1 ? `${g.count} étapes` : g.home ? '+ retour' : '';
+  return `<span class="gm-txt"><span><span class="gm-long">Google </span>Maps</span>${n ? `<small>${n}</small>` : ''}</span>`;
+};
+export const gmapsHint = (g) => (g.left ? `Google Maps avec les ${g.count} prochains arrêts sur ${g.count + g.left} ; relancez ensuite pour la suite`
+  : g.count > 1 ? `Google Maps avec les ${g.count} arrêts restants de la journée, dans l'ordre${g.home ? ', puis le retour au départ' : ''}`
+    : `Itinéraire Google Maps vers cet arrêt${g.home ? ', puis retour au départ' : ''}`);

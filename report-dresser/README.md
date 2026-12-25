@@ -254,7 +254,10 @@ test/      tests node:test
   type de route, **sans trafic en temps réel** ; Waze et Google Maps en tiennent compte pendant le guidage). Le calcul
   par la route se fait jusqu'à 24 arrêts par journée (au-delà, ou sans réseau : à vol d'oiseau). Les
   heures de rendez-vous du fichier ne sont pas imposées au calcul (un dépassement est signalé).
-  Waze et Google Maps s'ouvrent sur un arrêt à la fois. La carte a besoin d'internet (les fonds de carte ne
+  Waze ne reçoit qu'une destination à la fois. Google Maps reçoit tous les arrêts restants de la
+  journée, dans l'ordre, et le retour au départ si l'aller-retour est coché : 10 arrêts au plus par envoi
+  (relancer ensuite pour la suite), 4 si Google Maps s'ouvre dans le navigateur du téléphone au lieu de
+  l'application (limite de Google). La carte a besoin d'internet (les fonds de carte ne
   sont pas gardés hors ligne). Les anciens fichiers .xls doivent être enregistrés en .xlsx.
 - Les macros VBA ne sont pas exécutées par l'application ; elles restent présentes dans les fichiers
   exportés.

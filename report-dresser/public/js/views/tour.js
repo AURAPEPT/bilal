@@ -1,8 +1,8 @@
 // Tournée : carte des postes, ordre de passage proposé et modifiable, guidage Waze ou Google Maps
 import { get, put } from '../api.js';
-import { $, esc, icon, toast, fmtDate, modal, debounce, download } from '../util.js';
+import { $, esc, icon, toast, fmtDate, modal, debounce, download, gmapsLabel, gmapsHint } from '../util.js';
 import { navigate, setLeaveGuard, state } from '../main.js';
-import { optimizeOrder, routeLength, wazeUrl, gmapsUrl, hasPos, haversine, solveOrder, solveBalanced, splitTour, seqCost, haversineMatrix, fmtMinutes, fmtDuration, EXACT_MAX, schedule, onsiteOf, typeKey, hhmm, solveTimed } from '../../shared/tour.js';
+import { optimizeOrder, routeLength, wazeUrl, gmapsUrl, gmapsRoute, restOfDay, hasPos, haversine, solveOrder, solveBalanced, splitTour, seqCost, haversineMatrix, fmtMinutes, fmtDuration, EXACT_MAX, schedule, onsiteOf, typeKey, hhmm, solveTimed } from '../../shared/tour.js';
 import { loadLeaflet, baseLayers, geocodeAll, geocodeStop, geocodeText, OfflineError, RouteError, roadLeg, roadGeom, roadMatrix, fetchPath, staticMap } from '../tourmap.js';
 import { deleteTour } from './tours.js';
 
@@ -271,11 +271,12 @@ export default async function tour(main, [id], query) {
     $('#flt', main).innerHTML = filterOptions();
     if (![...$('#flt', main).options].some((o) => o.value === ui.filter)) { ui.filter = 'all'; $('#flt', main).value = 'all'; }
     const next = todo.find(hasPos) || null;
-    // prochain arrêt
+    // prochain arrêt ; Google Maps reçoit d'un coup tous les arrêts restants de la journée
+    const gm = next && gmapsRoute(restOfDay(vis, next), data.roundTrip ? data.start : null);
     $('#next', main).innerHTML = next ? `
       <div class="tn-txt"><small><span class="tn-long">Prochain arrêt · </span>n° ${vis.indexOf(next) + 1}${next.gi ? ` · ${esc(next.gi)}` : ''}${eta.get(next.id) ? ` · ≈ ${fmtMinutes(eta.get(next.id).arrive)}` : ''}${next.time ? ` · RDV ${esc(next.time.replace(':', ' h '))}` : ''}</small><b>${esc(title(next))}</b><span class="muted small">${esc(place(next))}</span></div>
       <a class="btn primary tn-waze" href="${wazeUrl(next)}" target="_blank" rel="noopener">${icon('nav')}Waze</a>
-      <a class="btn tn-gmaps" href="${gmapsUrl(next)}" target="_blank" rel="noopener" aria-label="Google Maps">${icon('map')}<span><span class="gm-long">Google </span>Maps</span></a>
+      <a class="btn tn-gmaps" href="${gm.url}" target="_blank" rel="noopener" title="${esc(gmapsHint(gm))}">${icon('map')}${gmapsLabel(gm)}</a>
       <button class="btn tn-done" data-done="${esc(next.id)}" aria-label="Marquer comme fait">${icon('check')}<span>Fait</span></button>`
       : vis.length && !todo.length ? `<div class="tn-txt"><b>${icon('check')} Tous les arrêts affichés sont faits</b></div>` : '';
     $('#next', main).hidden = !$('#next', main).innerHTML;
@@ -315,7 +316,7 @@ export default async function tour(main, [id], query) {
           ${warn}
         </div>
         <div class="tp-act">
-          ${hasPos(s) ? `<a class="btn small tp-waze" href="${wazeUrl(s)}" target="_blank" rel="noopener" title="Lancer le guidage Waze">Waze</a><a class="btn small tp-gmaps" href="${gmapsUrl(s)}" target="_blank" rel="noopener" title="Lancer le guidage Google Maps" aria-label="Google Maps">Maps</a>` : `<button class="btn small" data-place="${esc(s.id)}">${icon('map')}<span>Placer</span></button>`}
+          ${hasPos(s) ? `<a class="btn small tp-waze" href="${wazeUrl(s)}" target="_blank" rel="noopener" title="Lancer le guidage Waze">Waze</a><a class="btn small tp-gmaps" href="${gmapsUrl(s)}" target="_blank" rel="noopener" title="Lancer le guidage Google Maps vers cet arrêt" aria-label="Google Maps">Maps</a>` : `<button class="btn small" data-place="${esc(s.id)}">${icon('map')}<span>Placer</span></button>`}
           <span class="tp-move"><button class="icon-btn" data-up aria-label="Monter" ${i === 0 ? 'disabled' : ''}>${icon('up')}</button><button class="icon-btn" data-down aria-label="Descendre" ${i === vis.length - 1 ? 'disabled' : ''}>${icon('down')}</button></span>
           <button class="icon-btn" data-menu aria-label="Actions sur l'arrêt">${icon('more')}</button>
         </div></li>`);
@@ -445,7 +446,7 @@ export default async function tour(main, [id], query) {
         ? { act: 'report', icon: 'file', label: s.report.status === 'valide' ? 'Voir le rapport' : 'Reprendre le rapport', help: `${s.report.doc || 'Rapport #' + s.report.id} · ${s.report.status === 'valide' ? 'validé' : 'brouillon'}` }
         : { act: 'report', icon: 'file', label: 'Commencer le rapport', help: [s.gi && 'N° GI', s.serial && 'n° de série', s.client && 'client'].filter(Boolean).join(', ') ? `${[s.gi && 'N° GI', s.serial && 'n° de série', s.client && 'client'].filter(Boolean).join(', ')} déjà remplis${s.serial ? ' · fiche de l\'appareil reprise de son dernier rapport' : ''}` : 'Nouveau rapport' },
       hasPos(s) && { act: 'waze', icon: 'nav', label: 'Ouvrir dans Waze' },
-      hasPos(s) && { act: 'gmaps', icon: 'map', label: 'Ouvrir dans Google Maps' },
+      hasPos(s) && { act: 'gmaps', icon: 'map', label: 'Ouvrir dans Google Maps', help: 'Cet arrêt seulement' },
       { act: 'edit', icon: 'edit', label: "Modifier l'intervention", help: 'N° GI, heure de RDV, durée, poste, adresse' },
       map && { act: 'place', icon: 'map', label: 'Placer sur la carte', help: 'Touchez ensuite la carte au bon endroit' },
       { act: 'remove', icon: 'trash', label: 'Retirer de la tournée', danger: true },

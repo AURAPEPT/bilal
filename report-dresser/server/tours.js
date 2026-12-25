@@ -5,7 +5,7 @@ import express from 'express';
 import { Workbook, splitRef, colToNum } from './xlsx.js';
 import { audit } from './db.js';
 import { hasRole } from './auth.js';
-import { detectColumns, sanitizeTour, onsiteOf, validLatLon } from '../shared/tour.js';
+import { detectColumns, sanitizeTour, onsiteOf, validLatLon, gmapsRoute, restOfDay } from '../shared/tour.js';
 
 const MAX_FILE = 10 * 1024 * 1024;
 const MAX_ROWS = 3000;
@@ -121,6 +121,7 @@ export function nextIntervention(db, userId, today) {
       onsite: onsiteOf(s, d.plan || {}),
       day: { total: day.length, done: day.filter((x) => x.done).length, rank: day.indexOf(s) + 1 },
       tours: upcoming.size,
+      gmaps: gmapsRoute(restOfDay(d.stops, s), d.roundTrip ? d.start : null), // toute la journée restante d'un coup
     };
   }
   return { next, overdue };

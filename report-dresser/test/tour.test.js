@@ -9,7 +9,7 @@ import { createApp } from '../server/app.js';
 import { hashPassword } from '../server/auth.js';
 import { parseCsv, readTable } from '../server/tours.js';
 import {
-  fieldOfHeader, detectColumns, parseDate, parseLatLon, rowsToStops, geocodeQuery, optimizeOrder, routeLength, splitDays, wazeUrl, gmapsUrl, sanitizeTour, haversine,
+  fieldOfHeader, detectColumns, parseDate, parseLatLon, rowsToStops, geocodeQuery, optimizeOrder, routeLength, splitDays, wazeUrl, gmapsUrl, gmapsRoute, restOfDay, sanitizeTour, haversine,
   solveOrder, approxOrder, solveBalanced, splitTour, seqCost, planTrails, decodePolyline, splitGeometry, arrivalTimes, fmtMinutes, fmtDuration, EXACT_MAX,
   parseDuration, onsiteOf, schedule, solveTimed, hhmm,
 } from '../shared/tour.js';
@@ -359,6 +359,30 @@ test('tournées : lien vers un rapport conservé par le nettoyage', () => {
   assert.equal(c.stops[2].report.status, 'brouillon');
 });
 
+test('Google Maps : toutes les étapes restantes de la journée', () => {
+  const p = (i, extra = {}) => ({ id: 's' + i, lat: 48 + i / 100, lon: 2 + i / 100, done: false, ...extra });
+  const home = { lat: 48.5, lon: 2.5 }, xy = (s) => `${s.lat.toFixed(6)}%2C${s.lon.toFixed(6)}`;
+  const parts = (u) => { const q = new URL(u).searchParams; return [...(q.get('waypoints') || '').split('|').filter(Boolean), q.get('destination')]; };
+  // dans l'ordre, l'arrivée en dernier, sans départ immédiat du guidage
+  const three = [p(1), p(2), p(3)], r = gmapsRoute(three);
+  assert.equal(r.url, `https://www.google.com/maps/dir/?api=1&destination=${xy(p(3))}&waypoints=${xy(p(1))}%7C${xy(p(2))}&travelmode=driving`);
+  assert.deepEqual([r.count, r.left, r.home], [3, 0, false]);
+  // retour au départ
+  assert.deepEqual(parts(gmapsRoute(three, home).url), ['48.010000,2.010000', '48.020000,2.020000', '48.030000,2.030000', '48.500000,2.500000']);
+  // un seul arrêt : même lien que le guidage simple ; aucun : pas de lien
+  assert.equal(gmapsRoute([p(1)]).url, gmapsUrl(p(1))); assert.equal(gmapsRoute([]).url, null);
+  assert.equal(gmapsRoute([p(1)], home).home, true);
+  // limite de Google : 9 étapes avant l'arrivée ; le retour n'est ajouté que s'il reste de la place
+  const many = Array.from({ length: 14 }, (_, i) => p(i + 1));
+  const big = gmapsRoute(many, home); assert.deepEqual([big.count, big.left, big.home, parts(big.url).length], [10, 4, false, 10]);
+  const nine = gmapsRoute(many.slice(0, 9), home); assert.deepEqual([nine.count, nine.left, nine.home, parts(nine.url).length], [9, 0, true, 10]);
+  assert.equal(gmapsRoute(many.slice(0, 10), home).home, false);
+  assert.ok(gmapsRoute(many).url.length < 2048, 'limite de longueur des liens Google');
+  // reste de la journée : ni les arrêts faits, ni les autres jours, ni ceux à placer
+  const day = [p(1, { date: '2027-03-11', done: true }), p(2, { date: '2027-03-11' }), p(3, { date: '2027-03-12' }), p(4, { date: '2027-03-11', lat: null }), p(5, { date: '2027-03-11' }), p(6)];
+  assert.deepEqual(restOfDay(day, day[1]).map((s) => s.id), ['s2', 's5']);
+  assert.deepEqual(restOfDay([p(1, { day: 1 }), p(2, { day: 2 }), p(3, { day: 1 }), p(4, { date: '2027-03-11' })], { day: 1 }).map((s) => s.id), ['s1', 's3']);
+});
 test('tableau de bord : prochaine intervention des tournées', async () => {
   const { createApp } = await import('../server/app.js');
   const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
@@ -387,6 +411,7 @@ test('tableau de bord : prochaine intervention des tournées', async () => {
     assert.equal(r2.next.stop.id, 'a4'); assert.equal(r2.next.tour.id, a); assert.deepEqual(r2.next.day, { total: 2, done: 0, rank: 1 });
     assert.equal(r2.next.onsite, 45); assert.equal(r2.next.stop.lat, 49.25); assert.equal(r2.next.tours, 1);
     assert.equal(r2.overdue.n, 1);
+    assert.equal(r2.next.gmaps.count, 2, 'Google Maps : a4 et a5, les deux arrêts du 11');
     // a4 et a5 faites : a3 (type MES : 90 min)
     db.prepare('UPDATE tours SET data = ? WHERE id = ?').run(JSON.stringify({ stops: [st('a3', '2027-03-12', { type: 'MES' })], plan: { onsite: 45, onsiteByType: { MES: 90 } } }), a);
     const r3 = nextIntervention(db, u1, '2027-03-10');
