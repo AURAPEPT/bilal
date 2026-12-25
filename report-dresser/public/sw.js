@@ -2,7 +2,7 @@
 // disponible sans réseau. Les données (/api) ne sont JAMAIS mises en cache par le service worker.
 // Les adresses sont relatives au dossier du service worker : le même fichier sert à la racine du
 // serveur et dans le sous-dossier de la version test.
-const CACHE = 'rd-shell-v42';
+const CACHE = 'rd-shell-v43';
 const BASE = new URL('./', self.location).pathname;
 const FILES = [
   '', 'index.html', 'manifest.webmanifest', 'css/app.css', 'favicon.svg',

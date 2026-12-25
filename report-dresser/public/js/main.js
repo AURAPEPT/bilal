@@ -118,6 +118,7 @@ window.addEventListener('offline', () => { if (state.user && !STATIC) setOffline
 
 let renderId = 0;
 let renderedHash = null;
+let shownPath = null;
 export async function render() {
   const id = ++renderId;
   renderedHash = location.hash;
@@ -148,6 +149,7 @@ export async function render() {
   if (!route) { main.innerHTML = `<div class="empty">${icon('alert')}<h2>Page introuvable</h2><a class="btn" href="/">Retour à l'accueil</a></div>`; return; }
   if (route[2] && !can(route[2])) { main.innerHTML = `<div class="empty">${icon('shield')}<h2>Accès réservé</h2><p>Cette page est réservée aux ${route[2] === 'admin' ? 'administrateurs' : 'responsables'}.</p></div>`; return; }
   main.innerHTML = '<div class="loader"><span></span></div>';
+  if (path !== shownPath) { shownPath = path; window.scrollTo(0, 0); } // nouvelle page : on repart du haut
   try {
     const m = await route[1]();
     if (id !== renderId) return;
