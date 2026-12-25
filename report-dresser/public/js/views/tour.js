@@ -2,7 +2,7 @@
 import { get, put } from '../api.js';
 import { $, esc, icon, toast, fmtDate, modal, debounce, download, gmapsLabel, gmapsHint } from '../util.js';
 import { navigate, setLeaveGuard, state } from '../main.js';
-import { optimizeOrder, routeLength, wazeUrl, gmapsUrl, gmapsRoute, restOfDay, hasPos, haversine, solveOrder, solveBalanced, splitTour, seqCost, haversineMatrix, fmtMinutes, fmtDuration, EXACT_MAX, schedule, onsiteOf, typeKey, hhmm, solveTimed } from '../../shared/tour.js';
+import { optimizeOrder, routeLength, wazeUrl, gmapsUrl, gmapsRoute, restOfDay, hasPos, haversine, solveOrder, solveBalanced, splitTour, seqCost, haversineMatrix, fmtMinutes, fmtDuration, EXACT_MAX, schedule, onsiteOf, typeLabel, typeGroup, typesIn, groupDurations, hhmm, solveTimed } from '../../shared/tour.js';
 import { loadLeaflet, baseLayers, geocodeAll, geocodeStop, geocodeText, OfflineError, RouteError, roadLeg, roadGeom, roadMatrix, fetchPath, staticMap } from '../tourmap.js';
 import { deleteTour } from './tours.js';
 
@@ -23,7 +23,7 @@ export default async function tour(main, [id], query) {
   const data = t.data;
   const S = () => data.stops;
   data.plan ||= { objective: 'balanced', startTime: '08:00', onsite: 45 };
-  data.plan.onsiteByType ||= {};
+  data.plan.onsiteByType = groupDurations(data.plan.onsiteByType);
   const dur = (s) => onsiteOf(s, data.plan);
   const ui = { filter: 'all', q: '', hideDone: false, selected: null, placing: null, undo: null, geocoding: false, roads: 'idle', roadsRetryAt: 0 };
   const wanted = query?.get?.('jour'); // lien du tableau de bord : la journée de l'intervention
@@ -309,8 +309,8 @@ export default async function tour(main, [id], query) {
         <div class="tp-body">
           <b class="tp-title">${esc(title(s))}</b>
           ${place(s) && place(s) !== title(s) ? `<span class="tp-addr">${esc(place(s))}</span>` : ''}
-          <span class="tp-tags">${s.gi ? `<span class="tag tag-gi" title="N° GI">${esc(s.gi)}</span>` : ''}${s.report ? reportTag(s.report) : ''}${e ? `<span class="pill ${late ? 'pill-warn' : 'pill-eta'}" title="Arrivée estimée ≈ ${fmtMinutes(e.arrive)}${e.wait > 0 ? ` · attente du RDV jusqu'à ${fmtMinutes(e.start)}` : ''} · ${os} min d'intervention · départ ≈ ${fmtMinutes(e.end)}">${icon('clock')}${fmtMinutes(e.arrive)} → ${fmtMinutes(e.end)}</span><span class="pill pill-onsite" title="${s.duration != null ? 'Durée propre à ce poste' : data.plan.onsiteByType[typeKey(s.type)] != null ? `Durée prévue pour le type « ${esc(s.type)} »` : 'Durée par défaut de la tournée'}">${os} min sur place</span>` : ''}${s.time && (dayView || sameDay) ? `<span class="pill ${late ? 'pill-warn' : e ? 'pill-valid' : ''}" title="${late ? `Retard estimé ≈ ${e.late} min sur le rendez-vous` : e?.wait > 0 ? `En avance : attente ≈ ${e.wait} min` : 'Heure de rendez-vous'}">${icon('calendar')}RDV ${esc(rdvTxt)}${late ? ` · retard ≈ ${e.late} min` : e?.wait >= 5 ? ` · attente ${e.wait} min` : ''}</span>` : ''}${sameDay ? '' : s.date ? `<span class="pill ${s.date < today() && !s.done ? 'pill-warn' : ''}">${icon('calendar')}${esc(fmtDate(s.date))}${s.time && !dayView ? ' · ' + esc(s.time) : ''}</span>` : s.dateText ? `<span class="pill">${esc(s.dateText)}</span>` : ''}
-            ${s.type ? `<span class="tag">${esc(s.type)}</span>` : ''}${s.serial ? `<span class="mono small">${esc(s.serial)}</span>` : ''}${s.day && ui.filter.startsWith('g:') === false ? `<span class="pill pill-valid">J${s.day}</span>` : ''}${s.client ? `<span class="small muted">${esc(s.client)}</span>` : ''}${!e && !dayView && s.duration != null ? `<span class="pill pill-onsite">${s.duration} min sur place</span>` : ''}</span>
+          <span class="tp-tags">${s.gi ? `<span class="tag tag-gi" title="N° GI">${esc(s.gi)}</span>` : ''}${s.report ? reportTag(s.report) : ''}${e ? `<span class="pill ${late ? 'pill-warn' : 'pill-eta'}" title="Arrivée estimée ≈ ${fmtMinutes(e.arrive)}${e.wait > 0 ? ` · attente du RDV jusqu'à ${fmtMinutes(e.start)}` : ''} · ${os} min d'intervention · départ ≈ ${fmtMinutes(e.end)}">${icon('clock')}${fmtMinutes(e.arrive)} → ${fmtMinutes(e.end)}</span><span class="pill pill-onsite" title="${s.duration != null ? 'Durée propre à ce poste' : data.plan.onsiteByType[typeGroup(s.type)] != null ? `Durée prévue pour le type « ${esc(typeLabel(s.type))} »` : 'Durée par défaut de la tournée'}">${os} min sur place</span>` : ''}${s.time && (dayView || sameDay) ? `<span class="pill ${late ? 'pill-warn' : e ? 'pill-valid' : ''}" title="${late ? `Retard estimé ≈ ${e.late} min sur le rendez-vous` : e?.wait > 0 ? `En avance : attente ≈ ${e.wait} min` : 'Heure de rendez-vous'}">${icon('calendar')}RDV ${esc(rdvTxt)}${late ? ` · retard ≈ ${e.late} min` : e?.wait >= 5 ? ` · attente ${e.wait} min` : ''}</span>` : ''}${sameDay ? '' : s.date ? `<span class="pill ${s.date < today() && !s.done ? 'pill-warn' : ''}">${icon('calendar')}${esc(fmtDate(s.date))}${s.time && !dayView ? ' · ' + esc(s.time) : ''}</span>` : s.dateText ? `<span class="pill">${esc(s.dateText)}</span>` : ''}
+            ${s.type ? `<span class="tag">${esc(typeLabel(s.type))}</span>` : ''}${s.serial ? `<span class="mono small">${esc(s.serial)}</span>` : ''}${s.day && ui.filter.startsWith('g:') === false ? `<span class="pill pill-valid">J${s.day}</span>` : ''}${s.client ? `<span class="small muted">${esc(s.client)}</span>` : ''}${!e && !dayView && s.duration != null ? `<span class="pill pill-onsite">${s.duration} min sur place</span>` : ''}</span>
           ${s.contact ? `<span class="small">${icon('user')}${esc(s.contact)}</span>` : ''}
           ${s.note ? `<span class="small muted tp-note">${esc(s.note)}</span>` : ''}
           ${warn}
@@ -333,7 +333,7 @@ export default async function tour(main, [id], query) {
     return `<a class="tag tag-rep ${st[0]}" href="/rapports/${r.id}" title="Ouvrir le rapport">${icon('file')}${r.doc ? esc(r.doc) : `Rapport #${r.id}`} · ${st[1]}</a>`;
   }
   // durées d'intervention : par défaut et selon le type (types présents dans la tournée)
-  const typesOf = () => [...new Map(S().filter((s) => typeKey(s.type)).map((s) => [typeKey(s.type), s.type.trim()])).entries()].slice(0, 12);
+  const typesOf = () => typesIn(S()).slice(0, 12);
   const clampMin = (v) => Math.min(600, Math.max(0, Math.round(+v || 0)));
   function durationFields(P) {
     const types = typesOf();
@@ -778,7 +778,8 @@ export default async function tour(main, [id], query) {
     ].join('');
     // tableau
     const rows = [];
-    if (hasStart) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td colspan="4" class="tps-h"><b>${fmtMinutes(+P.startTime.slice(0, 2) * 60 + +P.startTime.slice(3))}</b><span>départ</span></td><td colspan="3"><b>Départ</b><span>${esc(data.start.label || '')}</span></td><td></td><td></td></tr>`);
+    const twoLines = (t) => t.split(' · ').map((x) => `<span>${x}</span>`).join(''); // km, puis temps en dessous
+    if (hasStart) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td colspan="4" class="tps-h"><b>${fmtMinutes(+P.startTime.slice(0, 2) * 60 + +P.startTime.slice(3))}</b><span>départ</span></td><td colspan="4"><b>Départ</b><span>${esc(data.start.label || '')}</span></td><td></td><td></td></tr>`);
     let prev = hasStart ? data.start : null;
     list.forEach((s, i) => {
       const e = eta.get(s.id);
@@ -794,13 +795,14 @@ export default async function tour(main, [id], query) {
         <td class="tps-o">${os ? `<b>${fmtDuration(os * 60)}</b>` : '<span>—</span>'}</td>
         <td class="tps-h">${e?.end != null ? `<b>${fmtMinutes(e.end)}</b>` : '<span>—</span>'}</td>
         <td class="tps-p"><b>${esc(title(s))}</b>${place(s) && place(s) !== title(s) ? `<span>${esc(place(s))}</span>` : ''}${s.note ? `<i>${esc(s.note)}</i>` : ''}${!hasPos(s) ? '<i>Position inconnue : hors calcul des horaires</i>' : ''}</td>
-        <td class="tps-a">${s.type ? `<b>${esc(s.type)}</b>` : ''}${s.serial ? `<span class="mono">${esc(s.serial)}</span>` : ''}</td>
+        <td class="tps-t">${s.type ? `<b${typeLabel(s.type).length > 5 ? ' class="long"' : ''}>${esc(typeLabel(s.type))}</b>` : ''}</td>
+        <td class="tps-a">${s.serial ? `<span class="mono">${esc(s.serial)}</span>` : ''}</td>
         <td class="tps-c">${s.client ? `<span>${esc(s.client)}</span>` : ''}${s.contact ? `<span>${esc(s.contact)}</span>` : ''}</td>
-        <td class="tps-l">${i === 0 && !hasStart ? '' : leg}</td>
+        <td class="tps-l">${i === 0 && !hasStart ? '' : twoLines(leg)}</td>
         <td class="tps-x"><span class="box">${s.done ? '✓' : ''}</span>${s.report?.status === 'valide' ? `<small>${esc(s.report.doc || 'rapport')}</small>` : ''}</td>
       </tr>`);
     });
-    if (backLeg || (data.roundTrip && hasStart && located.length)) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td colspan="4" class="tps-h">${end != null ? `<b>≈ ${fmtMinutes(end)}</b><span>arrivée</span>` : ''}</td><td colspan="3"><b>Retour</b><span>${esc(data.start.label || '')}</span></td><td class="tps-l">${legTxt(backLeg, located[located.length - 1], data.start)}</td><td></td></tr>`);
+    if (backLeg || (data.roundTrip && hasStart && located.length)) rows.push(`<tr class="tps-edge"><td>${icon('home')}</td><td colspan="4" class="tps-h">${end != null ? `<b>≈ ${fmtMinutes(end)}</b><span>arrivée</span>` : ''}</td><td colspan="4"><b>Retour</b><span>${esc(data.start.label || '')}</span></td><td class="tps-l">${twoLines(legTxt(backLeg, located[located.length - 1], data.start))}</td><td></td></tr>`);
     const html = `
       <header class="tps-head">
         <img class="tps-logo" src="/img/dresser-logo.png" alt="Dresser Utility Solutions">
@@ -810,7 +812,7 @@ export default async function tour(main, [id], query) {
       <div class="tps-sum">${sum}</div>
       ${mapImg ? `<img class="tps-map" src="${mapImg.url}" alt="Carte du trajet">` : ''}
       <table class="tps-table">
-        <thead><tr><th>N°</th><th>N° GI</th><th>Arrivée</th><th>Temps d'inter.</th><th>Départ</th><th>Poste et adresse</th><th>Appareil</th><th>Client · contact</th><th>Trajet</th><th>Fait</th></tr></thead>
+        <thead><tr><th>N°</th><th>N° GI</th><th>Arrivée</th><th>Temps d'inter.</th><th>Départ</th><th>Poste et adresse</th><th>Type</th><th>N° de série</th><th>Client · contact</th><th>Trajet</th><th>Fait</th></tr></thead>
         <tbody>${rows.join('')}</tbody>
       </table>
       <div class="tps-obs"><b>Observations</b><span></span><span></span><span></span></div>

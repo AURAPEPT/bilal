@@ -11,7 +11,7 @@ import { parseCsv, readTable } from '../server/tours.js';
 import {
   fieldOfHeader, detectColumns, parseDate, parseLatLon, rowsToStops, geocodeQuery, optimizeOrder, routeLength, splitDays, wazeUrl, gmapsUrl, gmapsRoute, restOfDay, sanitizeTour, haversine,
   solveOrder, approxOrder, solveBalanced, splitTour, seqCost, planTrails, decodePolyline, splitGeometry, arrivalTimes, fmtMinutes, fmtDuration, EXACT_MAX,
-  parseDuration, onsiteOf, schedule, solveTimed, hhmm,
+  parseDuration, onsiteOf, typeLabel, typesIn, groupDurations, schedule, solveTimed, hhmm,
 } from '../shared/tour.js';
 
 // petit classeur .xlsx (chaînes en ligne, nombres) fabriqué pour le test
@@ -313,6 +313,12 @@ test('tournées : durée d\'intervention (colonne, type, poste)', () => {
   assert.equal(onsiteOf({ type: 'Autre' }, plan), 45, 'durée par défaut');
   // sans réglage : 45 min pour une VPE, 1 h pour une MES
   assert.deepEqual(['VPE', 'MES', 'mes', 'Mise en service', 'MES DCVG', 'MESURE', ''].map((type) => onsiteOf({ type }, {})), [45, 60, 60, 60, 60, 45, 45]);
+  // affichage : MES ou VPE tout court
+  assert.deepEqual(typesIn([{ type: 'MES DCVG' }, { type: 'MES' }, { type: 'VPE DCVG' }, { type: '' }, { type: 'Dépannage' }]), [['MES', 'MES'], ['VPE', 'VPE'], ['DEPANNAGE', 'Dépannage']]);
+  assert.deepEqual(groupDurations({ 'MES DCVG': 90, 'VPE DCVG': 40, VPE: 50, DEPANNAGE: 20 }), { MES: 90, VPE: 50, DEPANNAGE: 20 });
+  assert.equal(onsiteOf({ type: 'MES DCVG' }, { onsite: 45, onsiteByType: { MES: 75 } }), 75, 'la durée réglée pour MES vaut pour toutes les écritures');
+  assert.deepEqual(['MES', 'MES DCVG', 'mes dcvg', 'Mise en service', 'VPE', 'VPE DCVG', 'vpe', 'Vérification périodique'].map(typeLabel), ['MES', 'MES', 'MES', 'MES', 'VPE', 'VPE', 'VPE', 'VPE']);
+  assert.deepEqual(['Dépannage', 'VPE + MES', '', null].map(typeLabel), ['Dépannage', 'VPE + MES', '', '']);
   assert.equal(onsiteOf({ type: 'MES' }, { onsite: 30 }), 60, 'temps par défaut raccourci : la MES reste à 1 h');
   assert.equal(onsiteOf({ type: 'MES' }, { onsite: 90 }), 90, 'jamais plus courte que le temps par défaut');
   assert.equal(onsiteOf({ type: 'MES' }, { onsite: 0 }), 0, 'temps sur place non compté');

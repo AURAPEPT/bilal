@@ -3,7 +3,7 @@ import { get } from '../api.js';
 import { esc, icon, fmtDate, sanctionBadge, statusBadge, TYPE_LABELS, gmapsLabel, gmapsHint } from '../util.js';
 import { state, navigate } from '../main.js';
 import { outbox } from '../offline.js';
-import { wazeUrl } from '../../shared/tour.js';
+import { wazeUrl, typeLabel } from '../../shared/tour.js';
 
 // date du jour sur cet appareil (AAAA-MM-JJ)
 const localToday = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -102,7 +102,7 @@ function nextCard(t) {
       <div class="ni-site">${s.gi ? `<span class="tag tag-gi">${esc(s.gi)}</span>` : ''}<b>${esc(s.site || s.city || 'Intervention')}</b></div>
       ${place ? `<div class="muted">${esc(place)}</div>` : ''}
       ${t.next.tours > 1 ? `<div class="small"><span class="muted">Tournée :</span> ${esc(tour.name)}</div>` : ''}
-      <div class="small muted">${esc([s.type, s.client].filter(Boolean).join(' · '))}${s.type || s.client ? ' · ' : ''}${t.next.onsite} min sur place${s.note ? ` · ${esc(s.note)}` : ''}</div>
+      <div class="small muted">${esc([typeLabel(s.type), s.client].filter(Boolean).join(' · '))}${s.type || s.client ? ' · ' : ''}${t.next.onsite} min sur place${s.note ? ` · ${esc(s.note)}` : ''}</div>
     </div>
     <div class="ni-actions">
       ${s.lat != null ? `<a class="btn primary" href="${wazeUrl(s)}" target="_blank" rel="noopener">${icon('nav')}Waze</a>

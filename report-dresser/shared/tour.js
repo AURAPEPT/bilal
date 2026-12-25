@@ -533,11 +533,23 @@ export const hhmm = (v) => { const m = /^(\d{1,2}):(\d{2})$/.exec(v || ''); retu
 export const typeKey = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim().slice(0, 60);
 const MES_MIN = 60;
 const isMes = (key) => /\b(MES|MISE EN SERVICE)\b/.test(key);
+// Type affiché : simplement « MES » ou « VPE », quelle que soit l'écriture du fichier (« MES DCVG », « Mise en service »…).
+// Les autres types, ou les deux à la fois, restent tels quels ; la donnée d'origine n'est pas modifiée.
+export function typeLabel(type) {
+  const k = typeKey(type), mes = isMes(k), vpe = /\b(VPE|VERIFICATION PERIODIQUE)\b/.test(k);
+  return mes !== vpe ? (mes ? 'MES' : 'VPE') : String(type ?? '').trim();
+}
+export const typeGroup = (type) => typeKey(typeLabel(type)); // clé commune : « MES DCVG » et « MES » partagent la même durée
+export const typesIn = (stops) => [...new Map(stops.filter((s) => typeGroup(s.type)).map((s) => [typeGroup(s.type), typeLabel(s.type)])).entries()];
+// durées réglées avant le regroupement : « MES DCVG » devient « MES » (un réglage « MES » existant est prioritaire)
+export const groupDurations = (byType) => Object.fromEntries(Object.entries(byType || {}).sort(([a], [b]) => (a === typeGroup(a)) - (b === typeGroup(b))).map(([k, v]) => [typeGroup(k), v]));
 export function onsiteOf(s, plan = {}) {
   if (Number.isInteger(s?.duration)) return s.duration;
   const byType = plan.onsiteByType || {};
   const k = typeKey(s?.type);
+  const g = typeGroup(s?.type);
   if (k && Number.isInteger(byType[k])) return byType[k];
+  if (g && Number.isInteger(byType[g])) return byType[g];
   const base = Number.isInteger(plan.onsite) ? plan.onsite : 45;
   return isMes(k) && base > 0 ? Math.max(MES_MIN, base) : base; // 0 : temps sur place non compté
 }
