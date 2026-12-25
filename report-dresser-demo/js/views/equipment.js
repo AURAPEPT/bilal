@@ -1,13 +1,14 @@
 // Parc d'appareils (GMAO) : DCVG et compteurs, échéances
-import { get } from '../api.js';
+import { get, post } from '../api.js';
 import { setPageUrl } from '../env.js';
-import { $, esc, icon, debounce, fmtDate, sanctionBadge, toast } from '../util.js';
+import { $, esc, icon, debounce, fmtDate, sanctionBadge, toast, modal } from '../util.js';
 import { navigate } from '../main.js';
 
 export default async function equipment(main, params, query) {
   const f = { kind: query.get('kind') === 'compteur' ? 'compteur' : 'dcvg', q: query.get('q') || '', due: query.get('due') === '1' };
   main.innerHTML = `
-  <div class="page-head"><div><h1>Appareils</h1><div class="sub muted" id="count"></div></div></div>
+  <div class="page-head"><div><h1>Appareils</h1><div class="sub muted" id="count"></div></div>
+    <button class="btn" id="mk-tour">${icon('route')}Préparer une tournée</button></div>
   <div class="card filters">
     <div class="seg" role="tablist">
       <button data-kind="dcvg">${icon('cpu')}DCVG</button><button data-kind="compteur">${icon('meter')}Compteurs</button>
@@ -44,7 +45,57 @@ export default async function equipment(main, params, query) {
   $('#due', main).addEventListener('change', (e) => { f.due = e.target.checked; load(); });
   tb.addEventListener('click', (e) => { const tr = e.target.closest('tr[data-href]'); if (tr && !e.target.closest('a')) navigate(tr.dataset.href); });
   tb.addEventListener('keydown', (e) => { const tr = e.target.closest('tr[data-href]'); if (tr && e.key === 'Enter') navigate(tr.dataset.href); });
+  $('#mk-tour', main).addEventListener('click', () => dueTour());
   await load();
+  if (query.get('tournee') === '1') dueTour();
+}
+
+// tournée préparée depuis les échéances des appareils : adresse, contact et position repris de la dernière tournée connue
+const isoIn = (n) => { const d = new Date(Date.now() + n * 86400000); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+async function dueTour() {
+  const DAYS = [[30, '30 jours'], [60, '60 jours'], [90, '3 mois'], [180, '6 mois'], [365, '1 an']];
+  let rows = [], seq = 0;
+  const where = (s) => [s.address, [s.postcode, s.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const r = await modal({
+    title: "Préparer une tournée depuis les échéances", wide: true,
+    body: `<div class="stack">
+      <div class="grid-2"><label class="field"><span class="lbl">Échéances d'ici</span><select name="until">${DAYS.map(([n, l]) => `<option value="${n}" ${n === 60 ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="field"><span class="lbl">Date de la tournée</span><input name="date" type="date" min="${isoIn(0)}"><small class="help">Facultatif : à choisir plus tard sinon</small></label></div>
+      <div class="mv-list due-list" aria-live="polite"><div class="loader small"><span></span></div></div>
+      <p class="small muted" data-n></p></div>`,
+    actions: [{ label: 'Annuler', value: null }, {
+      label: 'Créer la tournée', kind: 'primary', onClick: async (w) => {
+        const ids = [...w.querySelectorAll('[name=dv]:checked')].map((x) => +x.value);
+        if (!ids.length) throw new Error('Cochez au moins un appareil.');
+        const date = $('[name=date]', w).value || null;
+        if (date && date < isoIn(0)) throw new Error('La date de la tournée est déjà passée.');
+        const stops = ids.map((i, k) => ({ id: 's' + (k + 1), ...rows[i].stop, date }));
+        const t = await post('/tours', { name: date ? `Échéances · ${fmtDate(date)}` : `Échéances jusqu'au ${fmtDate(isoIn(+$('[name=until]', w).value))}`, data: { stops, source: { file: 'Échéances des appareils', sheet: '' } } });
+        return `/tournees/${t.id}${date ? `?jour=${date}` : ''}`;
+      },
+    }],
+    onOpen: (w) => {
+      const count = () => { const n = w.querySelectorAll('[name=dv]:checked').length; $('[data-n]', w).textContent = rows.length ? `${n} appareil${n > 1 ? 's' : ''} choisi${n > 1 ? 's' : ''} sur ${rows.length}. L'ordre de passage se calcule ensuite dans la tournée.` : ''; };
+      const fill = async () => {
+        const mine = ++seq, box = $('.due-list', w);
+        try {
+          const d = await get(`/equipment-due?today=${isoIn(0)}&until=${isoIn(+$('[name=until]', w).value)}`);
+          if (mine !== seq || !document.body.contains(w)) return;
+          rows = d.rows;
+          box.innerHTML = rows.map((x, i) => `<label class="check"><input type="checkbox" name="dv" value="${i}" ${x.inTour ? '' : 'checked'}><span><b>${esc(x.stop.site || x.stop.address || x.stop.city || x.stop.client || x.stop.serial)}</b> <span class="mono small">${esc(x.stop.serial)}</span>
+            <span class="pill ${x.late ? 'pill-ko' : 'pill-warn'}">${x.late ? 'dépassée le' : 'avant le'} ${esc(fmtDate(x.stop.due))}</span>
+            <small class="muted">${esc([where(x.stop) || 'adresse à compléter', x.stop.client, x.stop.type === 'VPE' ? '' : x.stop.type].filter(Boolean).join(' · '))}</small>
+            ${x.inTour ? `<small class="due-in">${icon('route')}Déjà dans « ${esc(x.inTour.name)} »${x.inTour.date ? `, le ${esc(fmtDate(x.inTour.date))}` : ''}</small>` : ''}</span></label>`).join('')
+            || `<p class="muted small">Aucune échéance sur cette période. Les échéances viennent des rapports enregistrés dans l'application.</p>`;
+        } catch (e) { rows = []; box.innerHTML = `<p class="small">${esc(e.message)}</p>`; }
+        count();
+      };
+      $('[name=until]', w).addEventListener('change', fill);
+      w.addEventListener('change', (e) => { if (e.target.name === 'dv') count(); });
+      fill();
+    },
+  });
+  if (r) { toast('Tournée créée', 'success'); navigate(r); }
 }
 
 export function dueCell(iso) {

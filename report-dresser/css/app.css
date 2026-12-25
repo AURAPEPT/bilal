@@ -1310,6 +1310,58 @@ tr.inactive td { opacity: .55; }
 @media print { .paper-wrap .a4 { zoom: 1 !important; } .doc-zoom { display: none !important; } }
 input.tour-start { background-image: none; padding-right: 12px; }
 @media (min-width: 901px) { .tour-next .tn-tel { display: none; } }
+
+/* ---------- avancement de l'année ---------- */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hd-links { display: inline-flex; flex-wrap: wrap; gap: 4px 18px; } .hd-links a { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.pg-stats { margin-bottom: 20px; }
+.pg-note { margin: -8px 0 16px; }
+.pg-done { background: var(--blue-700); } .pg-late { background: #c98500; } .pg-todo { background: #cbd0d4; }
+.pg-bars { height: 220px; }
+.pg-bars .bar { outline-offset: 3px; }
+.pg-bars .bar-stack { position: relative; align-items: center; gap: 2px; }
+.pg-bars .bar-stack > span { width: 100%; max-width: 44px; min-height: 2px; }
+.pg-bars .bar-stack > span:nth-child(2) { border-radius: 3px 3px 0 0; }
+.pg-tip { display: none; position: absolute; z-index: 5; bottom: calc(100% - 26px); left: 50%; transform: translateX(-50%); padding: 9px 12px; background: var(--ink); color: #fff; border-radius: var(--radius-sm); white-space: nowrap; font-size: 13.5px; pointer-events: none; }
+.pg-bars .bar:hover .pg-tip, .pg-bars .bar:focus-visible .pg-tip { display: block; }
+.pg-bars .pg-tip b { display: block; padding: 0 0 3px; text-align: left; font-size: 14px; } .pg-tip span { display: block; } .pg-tip .lg { width: 10px; height: 10px; margin: 0 7px 0 0; border: 1px solid rgba(255, 255, 255, .55); }
+.pg-bars .bar:nth-child(-n + 2) .pg-tip { left: 0; transform: none; } .pg-bars .bar:nth-last-child(-n + 2) .pg-tip { left: auto; right: 0; transform: none; }
+.pg-table { margin-top: 14px; } .pg-table summary { cursor: pointer; font-weight: 600; color: var(--blue-700); } .pg-table .table-wrap { margin-top: 10px; }
+.pg-types { margin: 12px 0 0; } .pg-types b { color: var(--ink); }
+.pg-techs { padding: 14px 0 6px; }
+.pg-tech + .pg-tech { margin-top: 8px; }
+.pg-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 150px 120px; align-items: center; gap: 12px; padding: 9px 24px; border-top: 1px solid var(--line); }
+.pg-row.head { grid-template-columns: minmax(0, 220px) minmax(0, 1fr) 150px 120px; padding-block: 12px; background: var(--blue-50); font-size: 16.5px; }
+.pg-row > a { overflow: hidden; text-overflow: ellipsis; }
+.pg-row.off > a, .pg-row.off .pg-num, .pg-row.off .pg-late-n { opacity: .5; }
+.pg-num { text-align: right; font-variant-numeric: tabular-nums; } .pg-num small { display: block; }
+.pg-late-n { text-align: right; white-space: nowrap; }
+.pg-bar { display: flex; gap: 2px; height: 10px; background: #dfe2e4; overflow: hidden; } .pg-bar i { display: block; height: 100%; }
+
+/* ---------- bilan de la journée ---------- */
+.dr-sum { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--edge); border-radius: var(--radius-sm); }
+.dr-sum > div { padding: 10px 16px; } .dr-sum > div + div { border-left: 1px solid var(--edge); }
+.dr-sum b { display: block; font: 700 30px/1.15 var(--cond); font-variant-numeric: tabular-nums; } .dr-sum b small { font-size: 18px; color: var(--ink-3); } .dr-sum span { color: var(--ink-2); font-size: 14.5px; }
+.dr-sum .ok b { color: var(--ok); } .dr-sum .warn b { color: var(--warn); }
+.dr-list { margin: 0; padding: 0; list-style: none; max-height: 34vh; overflow: auto; }
+.dr-list li { display: flex; gap: 10px; padding: 9px 2px; border-top: 1px solid var(--line); } .dr-list li:first-child { border-top: 0; }
+.dr-list li > i { flex: none; width: 20px; color: var(--ink-3); } .dr-list li > i.ok { color: var(--ok); } .dr-list li > i.ko { color: var(--warn); }
+.dr-list li > i svg { width: 19px; height: 19px; } .dr-list li small { display: block; color: var(--ink-3); overflow-wrap: anywhere; }
+.dr-left .banner { margin: 0; }
+.due-list { max-height: 44vh; } .due-list .check { align-items: flex-start; } .due-list .check + .check { padding-top: 8px; border-top: 1px solid var(--line); }
+.due-list small { display: block; } .due-list .pill { margin-left: 4px; } .due-in { color: var(--ink-2); } .due-in .ico { width: 14px; height: 14px; margin-right: 5px; vertical-align: -2px; }
+@media (max-width: 700px) {
+  .pg-bars { height: 190px; }
+  .pg-row, .pg-row.head { grid-template-columns: 26px minmax(0, 1fr) auto; gap: 6px 10px; padding-inline: 16px; }
+  .pg-row.head > b { grid-column: 1 / 3; } .pg-row.head .pg-bar { grid-column: 1 / -1; order: 3; } .pg-row.head .pg-late-n { grid-column: 1 / -1; order: 4; text-align: left; } .pg-row.head .pg-late-n:empty { display: none; }
+  .pg-row:not(.head) .pg-late-n { grid-column: 2 / -1; text-align: left; } .pg-row:not(.head) .pg-late-n:empty { display: none; }
+  .dr-sum > div { padding: 8px 10px; } .dr-sum span { font-size: 13px; }
+}
+/* choix de l'année ; messages en haut quand une fenêtre est ouverte (ses boutons restent libres) */
+#yr { min-height: 44px; padding: 0 40px 0 14px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: #fff var(--chevron) no-repeat right 12px center; color: var(--ink); font: 600 16.5px var(--font); appearance: none; }
+#toasts { pointer-events: none; } .toast { pointer-events: auto; }
+body:has(.modal-back) #toasts { top: 14px; bottom: auto !important; }
+@media (max-width: 560px) { .card-head.pad:has(> small) { flex-direction: column; gap: 2px; } .page-head .actions #csv span { display: inline; } }
 /* ---------- feuille de route imprimable (plan de tournée d'une journée) ---------- */
 .tprint { position: fixed; inset: 0; z-index: 2000; display: flex; flex-direction: column; background: #525c69; }
 .tprint-bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, .2); }
@@ -1371,6 +1423,9 @@ input.tour-start { background-image: none; padding-right: 12px; }
 @media (max-width: 560px) { .tour-page #print { height: 42px; } }
 /* bouton Imprimer de la tournée : libellé visible aussi sur téléphone */
 .tour-page .page-head .actions .btn#print span { display: inline; }
+.tps-day td { vertical-align: top; } .tps-s b { white-space: nowrap; } .tps-obs p { margin: 2px 0 0; font-size: 11px; white-space: pre-wrap; }
+.tps-day th:nth-child(n) { width: auto; } .tps-day th:nth-child(1) { width: 4%; } .tps-day th:nth-child(2) { width: 9%; } .tps-day th:nth-child(4) { width: 7%; background: #1e3a6b; } .tps-day th:nth-child(5) { width: 13%; } .tps-day th:nth-child(6) { width: 10%; } .tps-day th:nth-child(7) { width: 27%; }
+.tps-day td { overflow-wrap: anywhere; }
 
 /* ---- tournée : rapport rattaché, durées par type ---- */
 .tag-rep { display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }

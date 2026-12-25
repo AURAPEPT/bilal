@@ -59,7 +59,7 @@ export default async function dashboard(main) {
       : '<p class="muted small">Aucun rapport validé sur la période.</p>'}
     </section>
     <section class="card span2">
-      <div class="card-head"><h3>Échéances à venir <span class="muted">· 60 jours</span></h3><a href="/appareils?due=1" class="small">Tout voir</a></div>
+      <div class="card-head"><h3>Échéances à venir <span class="muted">· 60 jours</span></h3><span class="hd-links">${d.due.length ? '<a href="/appareils?due=1&tournee=1" class="small">Préparer une tournée</a>' : ''}<a href="/appareils?due=1" class="small">Tout voir</a></span></div>
       ${d.due.length ? `<div class="table-wrap"><table class="table compact fold"><thead><tr><th>Appareil</th><th>Client / site</th><th>Prochaine VPE DCVG</th><th>Prochaine VPE compteur</th><th>Dernier rapport</th></tr></thead><tbody>
         ${d.due.map((e) => `<tr><td><a class="mono" href="/appareils/dcvg/${encodeURIComponent(e.serial)}">${esc(e.serial)}</a><br><small class="muted">${esc(e.ident || '')}</small></td>
           <td class="f-end">${esc(e.client || '')}<br><small class="muted">${esc(e.site || '')}</small></td>
