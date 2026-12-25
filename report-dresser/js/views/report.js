@@ -144,6 +144,7 @@ export default async function reportView(main, params, query) {
     const d = docs.find((x) => x.id === docId);
     area.innerHTML = `<div class="paper-wrap">${d.render(r, ctx)}</div>`;
     fitPage($('.a4', area));
+    fitScreen(area);
     const q = pageQuery();
     q.set('doc', docId);
     setPageUrl(`${pagePath()}?${q}`, { replace: true });
@@ -258,6 +259,55 @@ export default async function reportView(main, params, query) {
     setPageUrl(`/rapports/${r.id}`, { replace: true });
     mailDialog().catch((e) => toast(e.message, 'error'));
   }
+}
+// Écran plus étroit que la page A4 (téléphone, tablette) : la page est réduite à la largeur de l'écran, avec des
+// boutons pour l'agrandir ; un double appui passe de la page entière à la taille réelle. L'impression garde le A4.
+let onResize = null;
+function fitScreen(area) {
+  if (onResize) removeEventListener('resize', onResize);
+  const wrap = $('.paper-wrap', area), page = $('.a4', wrap);
+  const real = page.offsetWidth; // largeur A4 à l'écran
+  const bar = document.createElement('div');
+  bar.className = 'doc-zoom';
+  bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', 'Taille du document');
+  bar.innerHTML = `<button class="icon-btn" data-z="out" aria-label="Réduire">${icon('minus')}</button><button class="btn small" data-z="fit" aria-live="polite"></button><button class="icon-btn" data-z="in" aria-label="Agrandir">${icon('plus')}</button><span class="muted small">Double appui pour agrandir</span>`;
+  area.prepend(bar);
+  let fit = 1, z = 1;
+  const set = (v, at) => {
+    const old = z;
+    z = Math.min(2, Math.max(fit, v));
+    if (z < fit * 1.02) z = fit;
+    page.style.setProperty('--z', z.toFixed(4));
+    const whole = z === fit;
+    wrap.classList.toggle('zoomed', !whole);
+    $('[data-z=fit]', bar).textContent = whole ? 'Page entière' : `${Math.round(z * 100)} % · Page entière`;
+    $('[data-z=out]', bar).disabled = whole;
+    $('[data-z=in]', bar).disabled = z >= 2;
+    if (!at) return;
+    // garde sous le doigt (ou au centre) l'endroit agrandi
+    const k = z / old;
+    wrap.scrollLeft += at.dx * (k - 1);
+    scrollBy(0, at.dy * (k - 1));
+  };
+  const measure = () => {
+    if (!area.contains(wrap)) { removeEventListener('resize', onResize); return; }
+    const cs = getComputedStyle(wrap), room = wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const whole = z === fit;
+    fit = Math.min(1, Math.floor((room / real) * 1000) / 1000);
+    bar.hidden = fit >= 1;
+    set(whole || fit >= 1 ? fit : z);
+  };
+  const point = (x, y) => { const b = page.getBoundingClientRect(); return { x, y, dx: x - b.left, dy: y - b.top }; };
+  const centre = () => { const b = wrap.getBoundingClientRect(); return point(b.left + wrap.clientWidth / 2, Math.min(innerHeight / 2, b.bottom)); };
+  bar.addEventListener('click', (e) => {
+    const k = e.target.closest('[data-z]')?.dataset.z;
+    if (k === 'in') set(z * 1.4, centre()); else if (k === 'out') set(z / 1.4, centre()); else if (k) set(fit);
+  });
+  wrap.addEventListener('dblclick', (e) => { if (fit < 1 && page.contains(e.target)) { e.preventDefault(); getSelection()?.removeAllRanges(); set(z === fit ? 1 : fit, z === fit ? point(e.clientX, e.clientY) : null); } });
+  onResize = measure;
+  addEventListener('resize', onResize);
+  measure();
 }
 // Comme la feuille Excel (« ajuster à une page ») : on réduit le contenu
 // si le document dépasse la hauteur d'une page A4.

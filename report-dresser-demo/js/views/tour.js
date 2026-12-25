@@ -2,13 +2,15 @@
 import { get, put } from '../api.js';
 import { $, esc, icon, toast, fmtDate, modal, debounce, download, gmapsLabel, gmapsHint } from '../util.js';
 import { navigate, setLeaveGuard, state } from '../main.js';
-import { optimizeOrder, routeLength, wazeUrl, gmapsUrl, gmapsRoute, restOfDay, hasPos, haversine, solveOrder, solveBalanced, splitTour, seqCost, haversineMatrix, fmtMinutes, fmtDuration, EXACT_MAX, schedule, onsiteOf, typeLabel, typeGroup, typesIn, groupDurations, hhmm, solveTimed } from '../../shared/tour.js';
+import { optimizeOrder, routeLength, wazeUrl, gmapsUrl, gmapsRoute, restOfDay, hasPos, haversine, solveOrder, solveBalanced, splitTour, seqCost, haversineMatrix, fmtMinutes, fmtDuration, EXACT_MAX, schedule, onsiteOf, typeLabel, typeGroup, typesIn, groupDurations, hhmm, solveTimed, phonesOf, smsUrl, arrivalSms, POSTPONE_WHY, postpone, unpostpone, moveText, dueOf } from '../../shared/tour.js';
+import { nextWorkday, isDayOff } from '../../shared/planning.js';
 import { loadLeaflet, baseLayers, geocodeAll, geocodeStop, geocodeText, OfflineError, RouteError, roadLeg, roadGeom, roadMatrix, fetchPath, staticMap } from '../tourmap.js';
 import { deleteTour } from './tours.js';
 
 let current = null; // carte affichée (libérée à l'ouverture d'une autre tournée)
 const km = (x) => (x < 10 ? x.toFixed(1).replace('.', ',') : Math.round(x).toLocaleString('fr-FR'));
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const nowAt = () => { const d = new Date(); return { date: today(), min: d.getHours() * 60 + d.getMinutes() }; };
 const title = (s) => s.site || s.address || [s.postcode, s.city].filter(Boolean).join(' ') || 'Arrêt sans nom';
 const place = (s) => [s.address, [s.postcode, s.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
 const norm = (x) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -27,7 +29,9 @@ export default async function tour(main, [id], query) {
   const dur = (s) => onsiteOf(s, data.plan);
   const ui = { filter: 'all', q: '', hideDone: false, selected: null, placing: null, undo: null, geocoding: false, roads: 'idle', roadsRetryAt: 0 };
   const wanted = query?.get?.('jour'); // lien du tableau de bord : la journée de l'intervention
-  if (wanted && S().some((s) => s.date === wanted)) ui.filter = 'd:' + wanted;
+  const isLate = (s) => !s.done && !!s.date && s.date < today(); // date passée, non faite
+  if (query?.get?.('retard') && S().some(isLate)) ui.filter = 'late';
+  else if (wanted && S().some((s) => s.date === wanted)) ui.filter = 'd:' + wanted;
   else if (S().some((s) => s.date === today())) ui.filter = 'd:' + today();
   else if (S().some((s) => s.day)) ui.filter = 'g:' + Math.min(...S().filter((s) => s.day).map((s) => s.day));
   else if (S().length > 25) {
@@ -82,6 +86,7 @@ export default async function tour(main, [id], query) {
     if (f === 'all') return true;
     if (f === 'nd') return !s.date;
     if (f === 'chk') return geoIssue(s);
+    if (f === 'late') return isLate(s);
     const v = f.slice(2);
     if (f.startsWith('g:')) return s.day === +v;
     if (f.startsWith('m:')) return (s.date || '').startsWith(v);
@@ -99,9 +104,10 @@ export default async function tour(main, [id], query) {
     const months = [...new Set(S().map((s) => s.date?.slice(0, 7)).filter(Boolean))].sort();
     const dates = [...new Set(S().map((s) => s.date).filter(Boolean))].sort();
     const days = [...new Set(S().map((s) => s.day).filter(Boolean))].sort((a, b) => a - b);
-    const nd = count((s) => !s.date), chk = count(geoIssue);
+    const nd = count((s) => !s.date), chk = count(geoIssue), late = count(isLate);
     const o = (v, l) => `<option value="${v}" ${ui.filter === v ? 'selected' : ''}>${esc(l)}</option>`;
     return o('all', `Tous les arrêts (${S().length})`)
+      + (late ? o('late', `Non faites, date passée (${late})`) : '')
       + (chk ? o('chk', `À vérifier sur la carte (${chk})`) : '')
       + (days.length ? `<optgroup label="Journées proposées">${days.map((d) => o('g:' + d, `Journée ${d} (${count((s) => s.day === d)})`)).join('')}</optgroup>` : '')
       + (months.length > 1 ? `<optgroup label="Par mois">${months.map((m) => o('m:' + m, `${fmtDate(m + '-01', { month: true })} (${count((s) => (s.date || '').startsWith(m))})`)).join('')}</optgroup>` : '')
@@ -277,15 +283,17 @@ export default async function tour(main, [id], query) {
       <div class="tn-txt"><small><span class="tn-long">Prochain arrêt · </span>n° ${vis.indexOf(next) + 1}${next.gi ? ` · ${esc(next.gi)}` : ''}${eta.get(next.id) ? ` · ≈ ${fmtMinutes(eta.get(next.id).arrive)}` : ''}${next.time ? ` · RDV ${esc(next.time.replace(':', ' h '))}` : ''}</small><b>${esc(title(next))}</b><span class="muted small">${esc(place(next))}</span></div>
       <a class="btn primary tn-waze" href="${wazeUrl(next)}" target="_blank" rel="noopener">${icon('nav')}Waze</a>
       <a class="btn tn-gmaps" href="${gm.url}" target="_blank" rel="noopener" title="${esc(gmapsHint(gm))}">${icon('map')}${gmapsLabel(gm)}</a>
+      ${tels(next, eta.get(next.id), { short: true })}
       <button class="btn tn-done" data-done="${esc(next.id)}" aria-label="Marquer comme fait">${icon('check')}<span>Fait</span></button>`
       : vis.length && !todo.length ? `<div class="tn-txt"><b>${icon('check')} Tous les arrêts affichés sont faits</b></div>` : '';
     $('#next', main).hidden = !$('#next', main).innerHTML;
+    $('#next', main).classList.toggle('has-tel', !!$('#next .tn-tel', main));
     const tot = roadOk ? pathLegs.reduce((a, l) => ({ d: a.d + l.d, t: a.t + l.t }), { d: 0, t: 0 }) : null;
     const onsite = endOfDay != null ? posVis.reduce((a, s) => a + dur(s), 0) : 0;
     const summary = tot ? ` · <b>${kmOf(tot.d)} km</b> · <b>${fmtDuration(tot.t)}</b> <span class="muted">de route</span>${onsite ? ` · <b>${fmtDuration(onsite * 60)}</b> <span class="muted">d'intervention</span>` : ''}${endOfDay != null ? ` · <span class="muted">fin ≈</span> ${fmtMinutes(endOfDay)}` : ''}`
       : dist ? ` · ≈ ${km(dist)} km <span class="muted">à vol d'oiseau${ui.roads === 'loading' ? ' · calcul des trajets…' : ui.roads === 'error' ? ' (trajets routiers indisponibles)' : ''}</span>` : '';
     $('#lhead', main).innerHTML = `<span><b>${vis.length}</b> arrêt${vis.length > 1 ? 's' : ''} affiché${vis.length > 1 ? 's' : ''}${summary}</span>
-      ${ui.undo ? `<button class="btn small ghost" id="undo">${icon('history')}Ordre précédent</button>` : ''}`;
+      <span class="lh-act">${toMove(vis).length ? `<button class="btn small" id="move-all">${icon('calendar')}Reporter ${toMove(vis).length > 1 ? `les ${toMove(vis).length} non faites` : 'la non faite'}</button>` : ''}${ui.undo ? `<button class="btn small ghost" id="undo">${icon('history')}Ordre précédent</button>` : ''}</span>`;
     // arrêts
     let prev = hasPos(data.start) ? data.start : null;
     const items = [];
@@ -312,6 +320,8 @@ export default async function tour(main, [id], query) {
           <span class="tp-tags">${s.gi ? `<span class="tag tag-gi" title="N° GI">${esc(s.gi)}</span>` : ''}${s.report ? reportTag(s.report) : ''}${e ? `<span class="pill ${late ? 'pill-warn' : 'pill-eta'}" title="Arrivée estimée ≈ ${fmtMinutes(e.arrive)}${e.wait > 0 ? ` · attente du RDV jusqu'à ${fmtMinutes(e.start)}` : ''} · ${os} min d'intervention · départ ≈ ${fmtMinutes(e.end)}">${icon('clock')}${fmtMinutes(e.arrive)} → ${fmtMinutes(e.end)}</span><span class="pill pill-onsite" title="${s.duration != null ? 'Durée propre à ce poste' : data.plan.onsiteByType[typeGroup(s.type)] != null ? `Durée prévue pour le type « ${esc(typeLabel(s.type))} »` : 'Durée par défaut de la tournée'}">${os} min sur place</span>` : ''}${s.time && (dayView || sameDay) ? `<span class="pill ${late ? 'pill-warn' : e ? 'pill-valid' : ''}" title="${late ? `Retard estimé ≈ ${e.late} min sur le rendez-vous` : e?.wait > 0 ? `En avance : attente ≈ ${e.wait} min` : 'Heure de rendez-vous'}">${icon('calendar')}RDV ${esc(rdvTxt)}${late ? ` · retard ≈ ${e.late} min` : e?.wait >= 5 ? ` · attente ${e.wait} min` : ''}</span>` : ''}${sameDay ? '' : s.date ? `<span class="pill ${s.date < today() && !s.done ? 'pill-warn' : ''}">${icon('calendar')}${esc(fmtDate(s.date))}${s.time && !dayView ? ' · ' + esc(s.time) : ''}</span>` : s.dateText ? `<span class="pill">${esc(s.dateText)}</span>` : ''}
             ${s.type ? `<span class="tag">${esc(typeLabel(s.type))}</span>` : ''}${s.serial ? `<span class="mono small">${esc(s.serial)}</span>` : ''}${s.day && ui.filter.startsWith('g:') === false ? `<span class="pill pill-valid">J${s.day}</span>` : ''}${s.client ? `<span class="small muted">${esc(s.client)}</span>` : ''}${!e && !dayView && s.duration != null ? `<span class="pill pill-onsite">${s.duration} min sur place</span>` : ''}</span>
           ${s.contact ? `<span class="small">${icon('user')}${esc(s.contact)}</span>` : ''}
+          ${s.done ? '' : tels(s, e)}
+          ${s.moves ? `<span class="small tp-moved">${icon('calendar')}${esc(moveText(s, fmtDate))}</span>` : ''}
           ${s.note ? `<span class="small muted tp-note">${esc(s.note)}</span>` : ''}
           ${warn}
         </div>
@@ -326,6 +336,16 @@ export default async function tour(main, [id], query) {
     drawMap(vis, next, fit, path);
     if (!roadOk || path.slice(1).some((p, k) => !roadGeom(path[k], p))) fetchRoads(path);
   }
+
+  // appeler le contact, ou le prévenir par SMS (texte prêt, modifiable avant l'envoi)
+  function tels(s, e, { short = false } = {}) {
+    const list = phonesOf(s.contact, s.note).slice(0, short ? 1 : 2);
+    if (!list.length) return '';
+    if (short) return `<a class="btn tn-tel" href="tel:${list[0].tel}" aria-label="Appeler ${esc(s.contact || list[0].label)}" title="${esc(s.contact || list[0].label)}">${icon('phone')}<span>Appeler</span></a>`;
+    return `<span class="tp-tel">${list.map((p) => `<a class="btn small" href="tel:${p.tel}" title="${esc(p.label)}">${icon('phone')}Appeler${list.length > 1 ? ` ${esc(p.label)}` : ''}</a>${p.mobile ? `<a class="btn small" href="${esc(smsUrl(p.tel, arrivalSms(s, e, nowAt())))}" data-sms title="Texte prêt, à relire avant l'envoi">${icon('chat')}SMS</a>` : ''}`).join('')}</span>`;
+  }
+  // interventions à proposer au report : date passée, ou journée du jour déjà commencée
+  const toMove = (vis) => vis.filter((s) => isLate(s) || (!s.done && s.date === today() && ui.filter === 'd:' + today() && vis.some((x) => x.done)));
 
   // rapport rattaché à un arrêt (créé depuis la tournée)
   function reportTag(r) {
@@ -408,6 +428,7 @@ export default async function tour(main, [id], query) {
   $('.tour-page', main).addEventListener('click', (e) => {
     const d = e.target.closest('[data-done]');
     if (d) { const s = stopById(d.dataset.done); if (s) { s.done = true; toast(`« ${title(s)} » : fait`, 'success'); changed(); } }
+    if (e.target.closest('#move-all')) { postponeDialog(toMove(visible())); return; }
     if (e.target.closest('#undo') && ui.undo) {
       const pos = new Map(ui.undo.order.map((sid, k) => [sid, k]));
       data.stops.sort((a, b) => pos.get(a.id) - pos.get(b.id));
@@ -448,7 +469,9 @@ export default async function tour(main, [id], query) {
         : { act: 'report', icon: 'file', label: 'Commencer le rapport', help: [s.gi && 'N° GI', s.serial && 'n° de série', s.client && 'client'].filter(Boolean).join(', ') ? `${[s.gi && 'N° GI', s.serial && 'n° de série', s.client && 'client'].filter(Boolean).join(', ')} déjà remplis${s.serial ? ' · fiche de l\'appareil reprise de son dernier rapport' : ''}` : 'Nouveau rapport' },
       hasPos(s) && { act: 'waze', icon: 'nav', label: 'Ouvrir dans Waze' },
       hasPos(s) && { act: 'gmaps', icon: 'map', label: 'Ouvrir dans Google Maps', help: 'Cet arrêt seulement' },
-      { act: 'edit', icon: 'edit', label: "Modifier l'intervention", help: 'N° GI, heure de RDV, durée, poste, adresse' },
+      !s.done && { act: 'move', icon: 'calendar', label: 'Reporter', help: 'Autre date, avec le motif' },
+      !s.done && s.moves && { act: 'unmove', icon: 'history', label: 'Annuler le report', help: s.moves[s.moves.length - 1].from ? `Remettre au ${fmtDate(s.moves[s.moves.length - 1].from)}` : 'Remettre sans date' },
+      { act: 'edit', icon: 'edit', label: "Modifier l'intervention", help: 'N° GI, heure de RDV, durée, contact, poste, adresse' },
       map && { act: 'place', icon: 'map', label: 'Placer sur la carte', help: 'Touchez ensuite la carte au bon endroit' },
       { act: 'remove', icon: 'trash', label: 'Retirer de la tournée', danger: true },
     ]);
@@ -456,6 +479,8 @@ export default async function tour(main, [id], query) {
     else if (act === 'report') startReport(s);
     else if (act === 'waze') window.open(wazeUrl(s), '_blank', 'noopener');
     else if (act === 'gmaps') window.open(gmapsUrl(s), '_blank', 'noopener');
+    else if (act === 'move') postponeDialog([s]);
+    else if (act === 'unmove') { if (unpostpone(S(), s)) { toast(s.date ? `« ${title(s)} » remise au ${fmtDate(s.date)}` : `« ${title(s)} » remise sans date`, 'success'); changed(); } }
     else if (act === 'edit') editStop(s);
     else if (act === 'place') startPlacing(s);
     else if (act === 'remove') {
@@ -463,6 +488,87 @@ export default async function tour(main, [id], query) {
       toast(`« ${title(s)} » retiré de la tournée`, 'info');
       changed();
     }
+  }
+
+  // ---------- reporter ----------
+  const dayName = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  async function postponeDialog(list) {
+    if (!list.length) return;
+    const one = list.length === 1 ? list[0] : null;
+    const last = list.map((s) => s.date || '').sort().pop();
+    const def = nextWorkday(last > today() ? last : today());
+    const r = await modal({
+      title: one ? 'Reporter l\'intervention' : `Reporter ${list.length} interventions`,
+      body: `<div class="stack">
+        ${one ? `<p><b>${esc(title(one))}</b>${one.gi ? ` · ${esc(one.gi)}` : ''}${one.date ? `<br><span class="muted small">Prévue ${esc(dayName(one.date))}${one.time ? ` à ${esc(one.time.replace(':', ' h '))}` : ''}</span>` : ''}</p>`
+        : `<div class="mv-list">${list.map((s) => `<label class="check"><input type="checkbox" name="st" value="${esc(s.id)}" checked><span>${esc(title(s))}${s.gi ? ` <span class="muted small">${esc(s.gi)}</span>` : ''}${s.date ? ` <span class="muted small">prévue le ${esc(fmtDate(s.date))}</span>` : ''}</span></label>`).join('')}</div>`}
+        <fieldset class="radio-row"><legend>Motif</legend>
+          ${POSTPONE_WHY.map((w, i) => `<label class="check"><input type="radio" name="why" value="${esc(w)}" ${i === 0 ? 'checked' : ''}><span>${esc(w)}</span></label>`).join('')}
+          <label class="check"><input type="radio" name="why" value=""><span>Autre motif</span></label>
+          <input class="tour-start" name="other" maxlength="120" placeholder="Précisez (facultatif)" aria-label="Autre motif" disabled>
+        </fieldset>
+        <div class="grid-2"><label class="field"><span class="lbl">Nouvelle date</span><input name="date" type="date" min="${today()}" value="${def}"></label>
+        ${one ? '<label class="field"><span class="lbl">Heure de RDV</span><input name="time" type="time"><small class="help">Vide : pas d\'heure imposée</small></label>' : ''}</div>
+        <label class="check"><input type="checkbox" name="nodate"><span>Pas encore de date : à reprogrammer plus tard</span></label>
+        <p class="small mv-info" aria-live="polite"></p></div>`,
+      actions: [{ label: 'Annuler', value: null }, {
+        label: 'Reporter', kind: 'primary', onClick: (w) => {
+          const ids = one ? [one.id] : [...w.querySelectorAll('[name=st]:checked')].map((x) => x.value);
+          if (!ids.length) throw new Error('Cochez au moins une intervention.');
+          const none = $('[name=nodate]', w).checked, date = $('[name=date]', w).value;
+          if (!none && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Choisissez la nouvelle date, ou cochez « Pas encore de date ».');
+          if (!none && date < today()) throw new Error('La nouvelle date est déjà passée.');
+          const t = $('[name=time]', w)?.value || '';
+          return { ids, date: none ? null : date, time: !none && /^\d{2}:\d{2}$/.test(t) ? t : '', why: $('[name=why]:checked', w).value || $('[name=other]', w).value.trim() };
+        },
+      }],
+      onOpen: (w) => {
+        const sync = () => {
+          const other = $('[name=other]', w), none = $('[name=nodate]', w).checked, date = $('[name=date]', w).value;
+          other.disabled = $('[name=why]:checked', w).value !== '';
+          $('[name=date]', w).disabled = none;
+          if ($('[name=time]', w)) $('[name=time]', w).disabled = none;
+          const ids = one ? [one.id] : [...w.querySelectorAll('[name=st]:checked')].map((x) => x.value);
+          const n = date ? S().filter((s) => s.date === date && !s.done && !ids.includes(s.id)).length : 0;
+          const over = date ? list.filter((s) => ids.includes(s.id) && dueOf(s) && date > dueOf(s)) : [];
+          $('.mv-info', w).innerHTML = none ? 'À retrouver dans le filtre « Sans date ».' : !date ? '' : [
+            `<span class="muted">${esc(dayName(date).replace(/^./, (c) => c.toUpperCase()))} : ${n ? `${n} intervention${n > 1 ? 's' : ''} déjà prévue${n > 1 ? 's' : ''}` : 'rien de prévu dans cette tournée'}.</span>`,
+            isDayOff(date) ? `<span class="tp-warn">${icon('alert')}Week-end ou jour férié</span>` : '',
+            over.length ? `<span class="tp-warn">${icon('alert')}${one ? `Après l'échéance du ${fmtDate(dueOf(one))}` : `${over.length} intervention${over.length > 1 ? 's' : ''} après l'échéance : ${esc(over.slice(0, 3).map(title).join(', '))}${over.length > 3 ? '…' : ''}`}</span>` : '',
+          ].filter(Boolean).join(' ');
+        };
+        w.addEventListener('change', (e) => { sync(); if (e.target.name === 'why' && e.target.value === '') $('[name=other]', w).focus(); });
+        sync();
+      },
+    });
+    if (!r) return;
+    const undo = { order: S().map((s) => s.id), days: new Map(S().map((s) => [s.id, s.day ?? null])) };
+    const moved = postpone(S(), r.ids, { date: r.date, time: r.time, why: r.why, at: today() });
+    ui.undo = null; ui.selected = null;
+    changed({ fit: true });
+    const what = moved.length > 1 ? `${moved.length} interventions reportées` : `« ${title(moved[0])} » reportée`;
+    if (!r.date) { toast(`${what} : à reprogrammer`, 'success', 5000); return; }
+    // ordre de la nouvelle journée recalculé avec l'intervention en plus (par la route si possible)
+    const res = await orderDay(r.date).catch(() => null);
+    if (!main.contains(mapEl)) return;
+    if (!res) { toast(`${what} au ${dayName(r.date)}`, 'success', 5000); return; }
+    ui.undo = undo;
+    toast(`${what} au ${dayName(r.date)}. Ordre de cette journée recalculé : ${res.n} arrêts, ${res.road ? `${fmtDuration(res.after.t)} de route, ${kmOf(res.after.d)} km` : `≈ ${km(res.after.km)} km à vol d'oiseau`}.`, 'success', 8000);
+    if (res.late.length) toast(`Rendez-vous impossible à tenir ce jour-là : ${res.late.slice(0, 3).map((x) => `« ${title(x.stop)} » (≈ ${x.min} min de retard)`).join(', ')}.`, 'error', 12000);
+    changed();
+  }
+  // remet dans le meilleur ordre les arrêts non faits d'une date ; ne touche pas aux autres jours
+  async function orderDay(date) {
+    const target = S().filter((s) => s.date === date && !s.done), loc = target.filter(hasPos);
+    if (loc.length < 2) return null;
+    const P = data.plan;
+    const res = await planOrder(loc, { start: data.start, roundTrip: data.roundTrip, per: 0, objective: P.objective, plan: P }, () => {}, () => !main.contains(mapEl));
+    if (!res) return null;
+    const seq = [...res.groups.flat(), ...target.filter((s) => !hasPos(s))];
+    const slots = target.map((s) => S().indexOf(s)).sort((a, b) => a - b);
+    if (slots.some((k) => k < 0)) return null; // arrêt retiré pendant le calcul
+    slots.forEach((k, j) => { data.stops[k] = seq[j]; });
+    return { ...res, n: target.length };
   }
 
   // rapport de l'intervention : celui déjà commencé depuis la tournée, sinon un nouveau rapport
@@ -489,6 +595,8 @@ export default async function tour(main, [id], query) {
         <div class="grid-2"><label class="field"><span class="lbl">Heure de RDV</span><input name="time" type="time" value="${esc(s.time || '')}"><small class="help">Vide : pas d'heure imposée</small></label>
         <label class="field"><span class="lbl">Durée d'intervention</span><span class="row tight"><input name="duration" type="number" min="0" max="600" step="5" inputmode="numeric" placeholder="${onsiteOf({ ...s, duration: null }, data.plan)}" value="${s.duration ?? ''}"> <span class="muted small">min</span></span><small class="help">Vide : durée du type ou par défaut</small></label></div>
         <label class="field"><span class="lbl">Type d'intervention</span><input name="type" maxlength="60" value="${esc(s.type || '')}"></label>
+        <label class="field"><span class="lbl">Contact</span><input name="contact" maxlength="120" placeholder="Nom et téléphone" value="${esc(s.contact || '')}"></label>
+        <label class="field"><span class="lbl">Remarque</span><input name="note" maxlength="300" placeholder="Accès, consignes…" value="${esc(s.note || '')}"></label>
         <label class="field"><span class="lbl">Poste / site</span><input name="site" maxlength="160" value="${esc(s.site)}"></label>
         <label class="field"><span class="lbl">Adresse</span><input name="address" maxlength="200" value="${esc(s.address)}"></label>
         <div class="grid-2"><label class="field"><span class="lbl">Code postal</span><input name="postcode" maxlength="10" inputmode="numeric" value="${esc(s.postcode)}"></label>
@@ -501,6 +609,8 @@ export default async function tour(main, [id], query) {
           s.time = /^\d{2}:\d{2}$/.test($('[name=time]', w).value) ? $('[name=time]', w).value : '';
           s.duration = $('[name=duration]', w).value.trim() === '' ? null : clampMin($('[name=duration]', w).value);
           s.type = $('[name=type]', w).value.trim().slice(0, 60);
+          s.contact = $('[name=contact]', w).value.trim().slice(0, 120);
+          s.note = $('[name=note]', w).value.trim().slice(0, 300);
           const moved = ['address', 'postcode', 'city'].some((k) => v[k] !== (s[k] || '')) || (v.site !== (s.site || '') && !s.address && !s.city);
           Object.assign(s, v);
           if (moved) Object.assign(s, await geocodeStop(v));
@@ -794,7 +904,7 @@ export default async function tour(main, [id], query) {
         <td class="tps-h">${at != null ? `<b>${fmtMinutes(at)}</b>` : '<span>—</span>'}${s.time ? `<em class="${late ? 'late' : ''}">RDV ${esc(s.time.replace(':', ' h '))}${late ? ` · retard ≈ ${e.late} min` : ''}</em>` : ''}${e?.wait >= 5 ? `<em>attente ${e.wait} min</em>` : ''}</td>
         <td class="tps-o">${os ? `<b>${fmtDuration(os * 60)}</b>` : '<span>—</span>'}</td>
         <td class="tps-h">${e?.end != null ? `<b>${fmtMinutes(e.end)}</b>` : '<span>—</span>'}</td>
-        <td class="tps-p"><b>${esc(title(s))}</b>${place(s) && place(s) !== title(s) ? `<span>${esc(place(s))}</span>` : ''}${s.note ? `<i>${esc(s.note)}</i>` : ''}${!hasPos(s) ? '<i>Position inconnue : hors calcul des horaires</i>' : ''}</td>
+        <td class="tps-p"><b>${esc(title(s))}</b>${place(s) && place(s) !== title(s) ? `<span>${esc(place(s))}</span>` : ''}${s.note ? `<i>${esc(s.note)}</i>` : ''}${s.moves ? `<i>${esc(moveText(s, fmtDate))}</i>` : ''}${!hasPos(s) ? '<i>Position inconnue : hors calcul des horaires</i>' : ''}</td>
         <td class="tps-t">${s.type ? `<b${typeLabel(s.type).length > 5 ? ' class="long"' : ''}>${esc(typeLabel(s.type))}</b>` : ''}</td>
         <td class="tps-a">${s.serial ? `<span class="mono">${esc(s.serial)}</span>` : ''}</td>
         <td class="tps-c">${s.client ? `<span>${esc(s.client)}</span>` : ''}${s.contact ? `<span>${esc(s.contact)}</span>` : ''}</td>
@@ -885,7 +995,7 @@ export default async function tour(main, [id], query) {
   function exportCsv() {
     const cols = [['Ordre', (s, i) => i + 1], ['Journée', (s) => s.day || ''], ['Date', (s) => (s.date ? fmtDate(s.date) : s.dateText || '')], ['Heure de RDV', (s) => s.time], ['N° GI', (s) => s.gi], ['Durée (min)', (s) => dur(s)],
       ['Poste / site', (s) => s.site], ['Adresse', (s) => s.address], ['Code postal', (s) => s.postcode], ['Commune', (s) => s.city],
-      ['N° de série', (s) => s.serial], ['Type', (s) => s.type], ['Client', (s) => s.client], ['Contact', (s) => s.contact], ['Remarque', (s) => s.note],
+      ['N° de série', (s) => s.serial], ['Type', (s) => s.type], ['Client', (s) => s.client], ['Contact', (s) => s.contact], ['Remarque', (s) => s.note], ['Reportée', (s) => moveText(s, fmtDate).replace(/^Reportée ?/, '')],
       ['Latitude', (s) => (hasPos(s) ? String(s.lat).replace('.', ',') : '')], ['Longitude', (s) => (hasPos(s) ? String(s.lon).replace('.', ',') : '')],
       ['Fait', (s) => (s.done ? 'OUI' : '')], ['Rapport', (s) => (s.report ? `${s.report.doc || '#' + s.report.id} (${s.report.status === 'valide' ? 'validé' : s.report.status === 'annule' ? 'annulé' : 'brouillon'})` : '')], ['Trajet depuis le point précédent (km)', (s) => legOf(s, 'd')], ['Trajet (min)', (s) => legOf(s, 't')]];
     const vis = visible(), path = pathOf(vis);

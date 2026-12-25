@@ -676,7 +676,84 @@ export function gmapsRoute(stops, back = null) {
   return { url: `https://www.google.com/maps/dir/?api=1&destination=${pts.pop()}&waypoints=${pts.join('%7C')}&travelmode=driving`, ...info };
 }
 
+// ---------- appeler, prévenir par SMS ----------
+// numéros français écrits dans un texte (contact, à défaut remarque) : [{ label, tel, mobile }]
+export function phonesOf(...texts) {
+  for (const t of texts) {
+    const out = new Map();
+    for (const m of String(t ?? '').matchAll(/(^|[^\d+])(?:(?:\+|00)33[\s.]?(?:\(0\)[\s.]?)?|0)([1-9])((?:[\s.-]?\d{2}){4})(?!\d)/g)) {
+      const d = m[2] + m[3].replace(/\D/g, '');
+      out.set(d, { label: ('0' + d).replace(/(\d{2})(?=\d)/g, '$1 '), tel: '+33' + d, mobile: /^[67]/.test(d) });
+    }
+    if (out.size) return [...out.values()];
+  }
+  return [];
+}
+// « ?& » : le texte est repris aussi bien par Android que par l'iPhone
+export const smsUrl = (tel, body) => `sms:${tel}?&body=${encodeURIComponent(body)}`;
+// texte proposé au contact ; e : horaires estimés de l'arrêt (schedule), now : { date: AAAA-MM-JJ, min: minutes depuis minuit }
+export function arrivalSms(s, e, now) {
+  const what = `pour l'intervention${s.site ? ` « ${s.site} »` : ''}${s.gi ? ` (${s.gi})` : ''}. Merci.`;
+  const rdv = hhmm(s.time), at = e?.start ?? rdv;
+  const hour = at == null ? '' : rdv != null && at <= rdv + 5 ? ` à ${fmtMinutes(rdv)}` : ` vers ${fmtMinutes(Math.round(at / 5) * 5)}`;
+  if (s.date && s.date > now.date) {
+    const day = new Date(s.date + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+    return `Bonjour, technicien Dresser. Je passerai ${day}${hour} ${what}`;
+  }
+  if (hour && s.date === now.date && at > now.min) return `Bonjour, technicien Dresser. J'arrive${hour} ${what}`;
+  return `Bonjour, technicien Dresser. Je suis en route ${what}`;
+}
+
+// ---------- reporter une intervention non faite ----------
+export const POSTPONE_WHY = ['Client absent', 'Accès impossible', 'Manque de temps', 'Matériel ou pièce manquant', 'À la demande du client'];
+// échéance connue de l'arrêt : posée par la planification, sinon lue dans la remarque (« Échéance : 15/03/2027 » ou « 03/2027 »)
+export function dueOf(s) {
+  if (s.due) return s.due;
+  const m = /[ée]ch[ée]ance\s*:\s*(?:(\d{2})\/)?(\d{2})\/(\d{4})/i.exec(s.note || '');
+  if (!m || +m[2] < 1 || +m[2] > 12) return null;
+  return `${m[3]}-${m[2]}-${m[1] || String(new Date(Date.UTC(+m[3], +m[2], 0)).getUTCDate()).padStart(2, '0')}`;
+}
+// range l'arrêt avec ceux de sa date : après le dernier du même jour, sinon avant la première date suivante, sinon à la fin
+function placeByDate(stops, s) {
+  stops.splice(stops.indexOf(s), 1);
+  let k = -1;
+  if (s.date) {
+    k = stops.findLastIndex ? stops.findLastIndex((x) => x.date === s.date) + 1 : stops.map((x) => x.date).lastIndexOf(s.date) + 1;
+    if (!k) k = stops.findIndex((x) => x.date && x.date > s.date);
+  }
+  stops.splice(k < 0 ? stops.length : k, 0, s);
+}
+// change la date des arrêts non faits `ids` et garde la trace du report ; date null : à reprogrammer plus tard
+export function postpone(stops, ids, { date = null, time = '', why = '', at = '' } = {}) {
+  const moved = stops.filter((s) => ids.includes(s.id) && !s.done);
+  for (const s of moved) {
+    s.moves = [...(s.moves || []), { from: s.date || null, time: s.time || '', to: date, why, at }].slice(-10);
+    s.date = date; s.time = time; s.day = null;
+    if (date) delete s.dateText;
+    placeByDate(stops, s);
+  }
+  return moved;
+}
+export function unpostpone(stops, s) {
+  const m = s.moves?.[s.moves.length - 1];
+  if (!m) return false;
+  s.moves = s.moves.slice(0, -1);
+  if (!s.moves.length) delete s.moves;
+  s.date = m.from; s.time = m.time || ''; s.day = null;
+  placeByDate(stops, s);
+  return true;
+}
+// « Reportée du 24/12/2026 : client absent » (dernier report)
+export function moveText(s, fmt) {
+  const m = s.moves?.[s.moves.length - 1];
+  if (!m) return '';
+  const n = s.moves.length;
+  return `Reportée${m.from ? ` du ${fmt(m.from)}` : ''}${m.why ? ` : ${m.why.charAt(0).toLowerCase()}${m.why.slice(1)}` : ''}${n > 1 ? ` (${n}e report)` : ''}`;
+}
+
 // contrôle et nettoyage d'une tournée envoyée par l'interface
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const isoDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 export function sanitizeTour(data) {
   const d = data && typeof data === 'object' ? data : {};
   const str = (v, n) => String(v ?? '').slice(0, n);
@@ -688,6 +765,8 @@ export function sanitizeTour(data) {
     time: /^([01]\d|2[0-3]):[0-5]\d$/.test(s?.time) ? s.time : '',
     duration: Number.isInteger(s?.duration) && s.duration >= 0 && s.duration <= 600 ? s.duration : null,
     gi: str(s?.gi, 40), serial: str(s?.serial, 40), type: str(s?.type, 60), client: str(s?.client, 100), contact: str(s?.contact, 120), note: str(s?.note, 300),
+    ...(isoDay(s?.due) ? { due: s.due } : {}),
+    ...(Array.isArray(s?.moves) && s.moves.length ? { moves: s.moves.slice(-10).map((m) => ({ from: isoDay(m?.from) ? m.from : null, time: HM.test(m?.time) ? m.time : '', to: isoDay(m?.to) ? m.to : null, why: str(m?.why, 120), at: isoDay(m?.at) ? m.at : '' })) } : {}),
     ...pos(s), geo: ['pending', 'file', 'ok', 'approx', 'manual', 'none'].includes(s?.geo) ? s.geo : 'pending', geoLabel: str(s?.geoLabel, 200),
     done: !!s?.done, day: Number.isInteger(s?.day) && s.day > 0 && s.day < 1000 ? s.day : null,
     ...(s?.report && Number.isInteger(s.report.id) && s.report.id > 0 ? { report: { id: s.report.id, status: ['brouillon', 'valide', 'annule'].includes(s.report.status) ? s.report.status : 'brouillon', doc: str(s.report.doc, 60) } } : {}),
