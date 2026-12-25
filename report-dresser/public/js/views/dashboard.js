@@ -3,7 +3,7 @@ import { get } from '../api.js';
 import { esc, icon, fmtDate, sanctionBadge, statusBadge, TYPE_LABELS, gmapsLabel, gmapsHint } from '../util.js';
 import { state, navigate } from '../main.js';
 import { outbox } from '../offline.js';
-import { wazeUrl, typeLabel } from '../../shared/tour.js';
+import { wazeUrl, typeLabel, phonesOf, moveText } from '../../shared/tour.js';
 
 // date du jour sur cet appareil (AAAA-MM-JJ)
 const localToday = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -83,7 +83,7 @@ export default async function dashboard(main) {
 function nextCard(t) {
   if (!t) return '';
   const od = t.overdue;
-  const late = od ? `<a class="ni-late" href="/tournees/${od.tour.id}?jour=${esc(od.from)}">${icon('alert')}<span><b>${od.n}</b> intervention${od.n > 1 ? 's' : ''} des jours passés ${od.n > 1 ? 'ne sont pas cochées' : "n'est pas cochée"} « faite » (depuis le ${esc(fmtDate(od.from))})</span>${icon('chevron')}</a>` : '';
+  const late = od ? `<a class="ni-late" href="/tournees/${od.tour.id}?retard=1">${icon('alert')}<span><b>${od.n}</b> intervention${od.n > 1 ? 's' : ''} des jours passés ${od.n > 1 ? 'ne sont pas cochées' : "n'est pas cochée"} « faite » (depuis le ${esc(fmtDate(od.from))}${od.tours > 1 ? `, dans ${od.tours} tournées` : ''}) : à cocher ou à reporter</span>${icon('chevron')}</a>` : '';
   if (!t.next) return `<section class="card next-inter only-late">${late}</section>`;
   const { stop: s, tour, day } = t.next;
   const today = localToday();
@@ -92,6 +92,7 @@ function nextCard(t) {
   const when = n === 0 ? "Aujourd'hui" : n === 1 ? 'Demain' : jour.charAt(0).toUpperCase() + jour.slice(1);
   const place = [s.address, [s.postcode, s.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const draft = s.report && s.report.status === 'brouillon';
+  const tel = phonesOf(s.contact, s.note)[0];
   return `<section class="card next-inter">
     <svg class="ni-arc" viewBox="0 0 400 320" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><path d="M60 -30C250 20 400 130 372 230C350 300 250 340 180 380"/></svg>
     <div class="ni-head">
@@ -103,10 +104,13 @@ function nextCard(t) {
       ${place ? `<div class="muted">${esc(place)}</div>` : ''}
       ${t.next.tours > 1 ? `<div class="small"><span class="muted">Tournée :</span> ${esc(tour.name)}</div>` : ''}
       <div class="small muted">${esc([typeLabel(s.type), s.client].filter(Boolean).join(' · '))}${s.type || s.client ? ' · ' : ''}${t.next.onsite} min sur place${s.note ? ` · ${esc(s.note)}` : ''}</div>
+      ${s.contact ? `<div class="small ni-contact">${icon('user')}${esc(s.contact)}</div>` : ''}
+      ${s.moves ? `<div class="small muted">${esc(moveText(s, fmtDate))}</div>` : ''}
     </div>
     <div class="ni-actions">
       ${s.lat != null ? `<a class="btn primary" href="${wazeUrl(s)}" target="_blank" rel="noopener">${icon('nav')}Waze</a>
       <a class="btn ni-gmaps" href="${esc(t.next.gmaps.url)}" target="_blank" rel="noopener" title="${esc(gmapsHint(t.next.gmaps))}">${icon('map')}${gmapsLabel(t.next.gmaps)}</a>` : ''}
+      ${tel ? `<a class="btn ni-tel" href="tel:${tel.tel}" title="${esc(tel.label)}">${icon('phone')}Appeler</a>` : ''}
       <button class="btn" data-ni-report>${icon('file')}${draft ? 'Reprendre le rapport' : 'Commencer le rapport'}</button>
       <a class="btn ghost" href="/tournees/${tour.id}?jour=${esc(s.date)}" title="${esc(tour.name)}">${icon('route')}Voir la tournée</a>
     </div>

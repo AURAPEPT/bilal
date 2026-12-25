@@ -7,11 +7,12 @@ import path from 'node:path';
 import JSZip from 'jszip';
 import { createApp } from '../server/app.js';
 import { hashPassword } from '../server/auth.js';
+import { nextWorkday, isDayOff } from '../shared/planning.js';
 import { parseCsv, readTable } from '../server/tours.js';
 import {
   fieldOfHeader, detectColumns, parseDate, parseLatLon, rowsToStops, geocodeQuery, optimizeOrder, routeLength, splitDays, wazeUrl, gmapsUrl, gmapsRoute, restOfDay, sanitizeTour, haversine,
   solveOrder, approxOrder, solveBalanced, splitTour, seqCost, planTrails, decodePolyline, splitGeometry, arrivalTimes, fmtMinutes, fmtDuration, EXACT_MAX,
-  parseDuration, onsiteOf, typeLabel, typesIn, groupDurations, schedule, solveTimed, hhmm,
+  parseDuration, onsiteOf, typeLabel, typesIn, groupDurations, phonesOf, arrivalSms, smsUrl, postpone, unpostpone, moveText, dueOf, schedule, solveTimed, hhmm,
 } from '../shared/tour.js';
 
 // petit classeur .xlsx (chaînes en ligne, nombres) fabriqué pour le test
@@ -372,6 +373,49 @@ test('tournées : lien vers un rapport conservé par le nettoyage', () => {
   assert.equal(c.stops[2].report.status, 'brouillon');
 });
 
+test('tournées : numéros de téléphone et SMS au contact', () => {
+  assert.deepEqual(phonesOf('Jean Dupont · 06 39 98 00 01'), [{ label: '06 39 98 00 01', tel: '+33639980001', mobile: true }]);
+  assert.deepEqual(phonesOf('M. Martin 01.99.00.12.34 / +33 6 39 98 00 02').map((p) => [p.tel, p.mobile]), [['+33199001234', false], ['+33639980002', true]]);
+  assert.deepEqual(phonesOf('0033639980003', '').map((p) => p.tel), ['+33639980003']);
+  assert.deepEqual(phonesOf('+33 (0)6 39 98 00 04').map((p) => p.tel), ['+33639980004']);
+  assert.deepEqual(phonesOf('', 'Prévenir au 0639980005 avant').map((p) => p.tel), ['+33639980005'], 'à défaut de contact : la remarque');
+  assert.deepEqual(phonesOf('Jean Dupont', 'Échéance : 15/03/2027 · 21012345678901 · GI0201'), [], 'ni date, ni identifiant long');
+  const s = { site: 'Poste démo', gi: 'GI0201', date: '2027-01-05', time: '' }, e = { arrive: 628, start: 628, end: 673 };
+  assert.equal(arrivalSms(s, e, { date: '2027-01-05', min: 500 }), "Bonjour, technicien Dresser. J'arrive vers 10 h 30 pour l'intervention « Poste démo » (GI0201). Merci.");
+  assert.match(arrivalSms(s, e, { date: '2027-01-05', min: 700 }), /Je suis en route pour/, 'heure estimée déjà passée : pas d’heure fausse');
+  assert.match(arrivalSms(s, e, { date: '2027-01-04', min: 700 }), /Je passerai mardi 5 janvier vers 10 h 30/);
+  assert.match(arrivalSms({ ...s, time: '09:00' }, { arrive: 520, start: 540, end: 585 }, { date: '2027-01-05', min: 480 }), /J'arrive à 9 h 00/);
+  assert.match(arrivalSms({ ...s, date: null }, null, { date: '2027-01-05', min: 480 }), /Je suis en route/);
+  assert.equal(smsUrl('+33639980001', 'À 9 h & merci'), 'sms:+33639980001?&body=%C3%80%209%20h%20%26%20merci');
+});
+test('tournées : reporter une intervention, puis annuler le report', () => {
+  const mk = () => [['a', '2027-01-04'], ['b', '2027-01-04'], ['c', '2027-01-05'], ['d', '2027-01-07'], ['e', null]].map(([id, date]) => ({ id, date, time: id === 'a' ? '09:00' : '', day: 2 }));
+  let l = mk();
+  assert.equal(postpone(l, ['a'], { date: '2027-01-05', why: 'Client absent', at: '2027-01-04' }).length, 1);
+  assert.deepEqual(l.map((s) => s.id), ['b', 'c', 'a', 'd', 'e'], 'rangé après les arrêts du même jour');
+  const a = l[2];
+  assert.deepEqual([a.date, a.time, a.day], ['2027-01-05', '', null]);
+  assert.equal(moveText(a, (x) => x), 'Reportée du 2027-01-04 : client absent');
+  const clean = sanitizeTour({ stops: l }).stops[2];
+  assert.deepEqual(clean.moves, [{ from: '2027-01-04', time: '09:00', to: '2027-01-05', why: 'Client absent', at: '2027-01-04' }], 'trace conservée à l’enregistrement');
+  assert.equal(sanitizeTour({ stops: [{ id: 'x' }] }).stops[0].moves, undefined);
+  assert.ok(unpostpone(l, a));
+  assert.deepEqual([a.date, a.time, a.moves], ['2027-01-04', '09:00', undefined]);
+  assert.deepEqual(l.map((s) => s.id), ['b', 'a', 'c', 'd', 'e']);
+  l = mk(); postpone(l, ['a', 'b'], { date: '2027-01-06' });
+  assert.deepEqual(l.map((s) => s.id), ['c', 'a', 'b', 'd', 'e'], 'aucun arrêt ce jour-là : avant la date suivante');
+  l = mk(); postpone(l, ['a'], { date: null, why: 'Client absent' });
+  assert.deepEqual([l[4].id, l[4].date], ['a', null]);
+  l = mk(); l[0].done = true; assert.equal(postpone(l, ['a'], { date: '2027-01-05' }).length, 0, 'une intervention faite ne se reporte pas');
+  // échéance connue et jours ouvrés
+  assert.equal(dueOf({ note: 'Échéance : 15/03/2027 — accès parking' }), '2027-03-15');
+  assert.equal(dueOf({ note: 'échéance : 02/2027' }), '2027-02-28');
+  assert.equal(dueOf({ due: '2027-04-01', note: 'Échéance : 15/03/2027' }), '2027-04-01');
+  assert.equal(dueOf({ note: 'rien' }), null);
+  assert.equal(nextWorkday('2026-12-24'), '2026-12-28', 'Noël puis week-end');
+  assert.equal(nextWorkday('2026-12-31'), '2027-01-04');
+  assert.ok(isDayOff('2027-01-01') && isDayOff('2027-01-02') && !isDayOff('2027-01-04'));
+});
 test('Google Maps : toutes les étapes restantes de la journée', () => {
   const p = (i, extra = {}) => ({ id: 's' + i, lat: 48 + i / 100, lon: 2 + i / 100, done: false, ...extra });
   const home = { lat: 48.5, lon: 2.5 }, xy = (s) => `${s.lat.toFixed(6)}%2C${s.lon.toFixed(6)}`;
@@ -417,7 +461,7 @@ test('tableau de bord : prochaine intervention des tournées', async () => {
     assert.equal(r.next.tour.name, 'Tournée B'); assert.equal(r.next.stop.id, 'b1'); assert.equal(r.next.stop.date, '2027-03-11');
     assert.deepEqual(r.next.day, { total: 1, done: 0, rank: 1 });
     assert.equal(r.next.tours, 2, 'deux tournées avec des interventions à venir : nom affiché');
-    assert.deepEqual(r.overdue, { n: 2, from: '2027-03-05', tour: { id: r.overdue.tour.id, name: 'Tournée B' } }, 'a1 et b2 passées, a2 faite ne compte pas');
+    assert.deepEqual(r.overdue, { n: 2, tours: 2, from: '2027-03-05', tour: { id: r.overdue.tour.id, name: 'Tournée B' } }, 'a1 et b2 passées, a2 faite ne compte pas');
     // sans la tournée B : a4 (ordre de la tournée), 2 interventions ce jour-là
     db.prepare("DELETE FROM tours WHERE name = 'Tournée B'").run();
     const r2 = nextIntervention(db, u1, '2027-03-10');

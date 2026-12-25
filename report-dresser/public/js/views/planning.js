@@ -472,7 +472,7 @@ export default async function planning(main) {
       for (const t of withWork) {
         const stops = ordered(t).map((id) => {
           const s = S.get(id), p = res.byId[id];
-          return { ...s, date: p.date, day: null, done: false, note: noteOf(s).slice(0, 300) };
+          return { ...s, ...(st.rules.dateMode === 'deadline' && s.date ? { due: s.date } : {}), date: p.date, day: null, done: false, note: noteOf(s).slice(0, 300) };
         });
         const R = st.rules;
         const r = await post('/tours', {

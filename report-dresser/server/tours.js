@@ -88,6 +88,7 @@ export async function readTable(buf) {
 export function nextIntervention(db, userId, today) {
   const rows = db.prepare('SELECT id, name, data FROM tours WHERE owner_id = ? ORDER BY updated_at DESC, id DESC').all(userId);
   let best = null, overdue = null;
+  const lateTours = new Set(); // tournées avec au moins une intervention passée non faite
   const upcoming = new Set(); // tournées avec au moins une intervention à venir
   for (const t of rows) {
     let d;
@@ -97,7 +98,7 @@ export function nextIntervention(db, userId, today) {
       if (!s || s.done || !/^\d{4}-\d{2}-\d{2}$/.test(s.date || '')) continue;
       if (s.date < today) {
         overdue ||= { n: 0, from: s.date, tour: { id: t.id, name: t.name } };
-        overdue.n++;
+        overdue.n++; lateTours.add(t.id);
         if (s.date < overdue.from) Object.assign(overdue, { from: s.date, tour: { id: t.id, name: t.name } });
       } else {
         upcoming.add(t.id);
@@ -106,6 +107,7 @@ export function nextIntervention(db, userId, today) {
     }
   }
   if (!best && !overdue) return null;
+  if (overdue) overdue.tours = lateTours.size;
   let next = null;
   if (best) {
     const { s, t, d } = best;
@@ -114,7 +116,8 @@ export function nextIntervention(db, userId, today) {
       tour: { id: t.id, name: t.name },
       stop: {
         id: String(s.id), site: s.site || '', address: s.address || '', postcode: s.postcode || '', city: s.city || '',
-        date: s.date, time: s.time || '', gi: s.gi || '', type: s.type || '', client: s.client || '', serial: s.serial || '', note: String(s.note || '').slice(0, 140),
+        date: s.date, time: s.time || '', gi: s.gi || '', type: s.type || '', client: s.client || '', serial: s.serial || '', note: String(s.note || '').slice(0, 140), contact: s.contact || '',
+        ...(s.moves?.length ? { moves: s.moves } : {}),
         ...(validLatLon(+s.lat, +s.lon) ? { lat: +s.lat, lon: +s.lon } : {}),
         ...(s.report?.id ? { report: { id: s.report.id, status: s.report.status } } : {}),
       },

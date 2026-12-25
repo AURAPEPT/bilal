@@ -1272,6 +1272,44 @@ tr.inactive td { opacity: .55; }
 .tp-legend i { width: 24px; height: 0; border-top: 4px solid #2d60a2; }
 .tp-legend i.back { border-top: 3px dashed #2d60a2; opacity: .8; }
 
+
+/* appeler, SMS, reporter */
+.tp-tel { display: flex; flex-wrap: wrap; gap: 8px; margin: 7px 0 3px; }
+.tp-tel .btn { min-height: 38px; padding: 0 13px; gap: 7px; }
+.tp-tel .btn .ico { width: 16px; height: 16px; }
+.tp-body .tp-moved { color: #7a4a00; } .tp-body .tp-moved .ico { color: var(--warn); }
+.lh-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.lh-act:empty { display: none; }
+.lh-act .btn { white-space: nowrap; }
+.mv-list { display: flex; flex-direction: column; gap: 8px; max-height: 32vh; overflow: auto; padding: 12px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); }
+@media (max-width: 900px) { .modal .stack .grid-2 { row-gap: 12px; } }
+.mv-info { min-height: 1.5em; margin: 0; } .mv-info .tp-warn { display: inline-flex; margin-left: 6px; }
+.ni-contact .ico { width: 15px; height: 15px; vertical-align: -3px; margin-right: 6px; }
+@media (max-width: 900px) { .tp-tel .btn { min-height: 44px; } .tour-next .tn-tel { padding: 0 14px; } }
+@media (max-width: 560px) {
+  .tour-page:has(.has-tel) { padding-bottom: 150px; }
+  .tour-next.has-tel { flex-wrap: wrap; }
+  .tour-next.has-tel .tn-txt { flex: 1 1 100%; }
+  .tour-next.has-tel .btn { flex: 1 1 auto; justify-content: center; }
+  .tour-next.has-tel .tn-done { flex: 0 0 52px; }
+  .tour-list-head { flex-wrap: wrap; } .lh-act { justify-content: flex-start; }
+}
+
+/* documents du rapport sur petit écran : page réduite à la largeur, boutons d'agrandissement */
+.paper-wrap .a4 { zoom: var(--z, 1); transition-property: none; }
+.doc-zoom { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+.doc-zoom[hidden] { display: none; }
+.doc-zoom .icon-btn { width: 46px; height: 46px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: #fff; }
+.doc-zoom .btn { min-height: 46px; min-width: 128px; justify-content: center; font-variant-numeric: tabular-nums; }
+.doc-zoom .muted { margin-left: 6px; }
+@media screen and (max-width: 900px) {
+  .paper-wrap { padding: 10px 8px; }
+  .paper-wrap.zoomed { padding: 10px 0; }
+  .paper-wrap .a4 { touch-action: pan-x pan-y pinch-zoom; }
+}
+@media print { .paper-wrap .a4 { zoom: 1 !important; } .doc-zoom { display: none !important; } }
+input.tour-start { background-image: none; padding-right: 12px; }
+@media (min-width: 901px) { .tour-next .tn-tel { display: none; } }
 /* ---------- feuille de route imprimable (plan de tournée d'une journée) ---------- */
 .tprint { position: fixed; inset: 0; z-index: 2000; display: flex; flex-direction: column; background: #525c69; }
 .tprint-bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, .2); }

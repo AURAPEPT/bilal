@@ -138,6 +138,8 @@ const DEMO_TOURS = [
 // ajoute les tournées de démonstration pas encore proposées (une tournée supprimée ne revient pas) ;
 // une nouvelle version d'une tournée de démonstration remplace l'ancienne
 const LEGACY = { 'Tournée de démonstration (Marne)': 'marne', 'Tournée de démonstration (Île-de-France)': 'idf-1' };
+// contacts fictifs : numéros réservés par l'Arcep aux œuvres de fiction (06 39 98 …)
+const demoContact = (i) => `${['Jean Dupont', 'Marie Martin'][i % 2]} · 06 39 98 00 ${String(i + 1).padStart(2, '0')}`;
 function seedTours(db) {
   const owner = db.prepare('SELECT id FROM users ORDER BY id LIMIT 1').get();
   if (!owner) return;
@@ -149,7 +151,7 @@ function seedTours(db) {
     if (done.includes(t.key)) continue;
     const stops = t.stops.map(([d, site, postcode, city, lat, lon, type, time = '', note = ''], i) => ({
       id: 's' + (i + 1), gi: 'GI' + String(t.gi + i).padStart(4, '0'), site, address: '', postcode, city, date: day(d), time, serial: String(t.serial + i), type, client: 'Client Démo 1',
-      contact: '', note, lat, lon, geo: 'ok', geoLabel: city, done: false, day: null,
+      contact: demoContact(i), note, lat, lon, geo: 'ok', geoLabel: city, done: false, day: null,
     }));
     const data = JSON.stringify({ stops, start: t.start, roundTrip: t.roundTrip, ...(t.plan ? { plan: t.plan } : {}), source: { file: 'exemple fictif', sheet: '' } });
     const old = t.replaces && db.prepare('SELECT id FROM tours WHERE name = ? ORDER BY id LIMIT 1').get(t.replaces);
@@ -175,6 +177,18 @@ function renameVpe(db) {
   setSetting(db, 'demoVpe', true);
 }
 
+// démo déjà ouverte : contact fictif ajouté aux interventions d'exemple qui n'en ont pas (boutons « Appeler » et « SMS »)
+function addContacts(db) {
+  if (getSetting(db, 'demoContacts')) return;
+  for (const t of db.prepare('SELECT id, data FROM tours').all()) {
+    const d = JSON.parse(t.data);
+    let n = 0;
+    (d.stops || []).forEach((s, i) => { if (!s.contact && /^1234500[1-3]\d\d$/.test(s.serial || '')) { s.contact = demoContact(i); n++; } });
+    if (n) db.prepare('UPDATE tours SET data = ? WHERE id = ?').run(JSON.stringify(d), t.id);
+  }
+  setSetting(db, 'demoContacts', true);
+}
+
 // première ouverture de la démo : compte, listes et paramètres fictifs
 export function seedDemo(db) {
   if (db.prepare('SELECT COUNT(*) n FROM users').get().n === 0) {
@@ -190,4 +204,5 @@ export function seedDemo(db) {
   }
   seedTours(db);
   renameVpe(db);
+  addContacts(db);
 }

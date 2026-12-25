@@ -37,6 +37,14 @@ export function holidaysFR(y) {
   return [...fixed, p + 1, p + 39, p + 50].sort((a, b) => a - b); // lundi de Pâques, Ascension, lundi de Pentecôte
 }
 
+export const isDayOff = (iso) => { const n = dayNum(iso), w = weekday(n); return w === 0 || w === 6 || holidaysFR(+iso.slice(0, 4)).includes(n); };
+// premier jour ouvré après une date (du lundi au vendredi, hors jours fériés)
+export function nextWorkday(iso) {
+  let n = dayNum(iso) + 1;
+  while (isDayOff(isoOf(n))) n++;
+  return isoOf(n);
+}
+
 // « 12/07/2027-06/08/2027 ; 24/12/2027 » -> [{ from, to }] (dates AAAA-MM-JJ) et morceaux illisibles
 export function parseAbsences(txt) {
   const ranges = [], bad = [];
