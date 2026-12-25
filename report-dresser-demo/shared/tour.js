@@ -645,6 +645,21 @@ export function splitDays(order, perDay) {
 export const wazeUrl = (p) => `https://waze.com/ul?ll=${(+p.lat).toFixed(6)},${(+p.lon).toFixed(6)}&navigate=yes`;
 // lien Google Maps : itinéraire en voiture depuis la position actuelle (format officiel « Maps URLs », sans clé ni compte)
 export const gmapsUrl = (p) => `https://www.google.com/maps/dir/?api=1&destination=${(+p.lat).toFixed(6)}%2C${(+p.lon).toFixed(6)}&travelmode=driving&dir_action=navigate`;
+// arrêts restants de la même journée que « next » (même date, ou même journée du découpage si pas de date), dans l'ordre de la tournée
+export const restOfDay = (stops, next) => stops.filter((s) => s && !s.done && hasPos(s) && (next.date ? s.date === next.date : !s.date && (s.day || 0) === (next.day || 0)));
+// trajet Google Maps à plusieurs étapes, dans l'ordre donné, depuis la position actuelle ; back : point de retour éventuel.
+// Google accepte 9 étapes avant l'arrivée : au-delà, on envoie les 10 premiers arrêts (left : ceux qui restent).
+// Sans départ immédiat du guidage : Google Maps montre d'abord la liste des étapes, à valider avec « Démarrer ».
+const GMAPS_WAYPOINTS = 9;
+export function gmapsRoute(stops, back = null) {
+  const home = !!hasPos(back) && stops.length <= GMAPS_WAYPOINTS;
+  const list = stops.slice(0, GMAPS_WAYPOINTS + 1);
+  const info = { count: list.length, left: stops.length - list.length, home };
+  if (!list.length) return { url: null, ...info };
+  const pts = (home ? [...list, back] : list).map((p) => `${(+p.lat).toFixed(6)}%2C${(+p.lon).toFixed(6)}`);
+  if (pts.length === 1) return { url: gmapsUrl(list[0]), ...info };
+  return { url: `https://www.google.com/maps/dir/?api=1&destination=${pts.pop()}&waypoints=${pts.join('%7C')}&travelmode=driving`, ...info };
+}
 
 // contrôle et nettoyage d'une tournée envoyée par l'interface
 export function sanitizeTour(data) {

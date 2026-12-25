@@ -1,9 +1,9 @@
 // Tableau de bord
 import { get } from '../api.js';
-import { esc, icon, fmtDate, sanctionBadge, statusBadge, TYPE_LABELS } from '../util.js';
+import { esc, icon, fmtDate, sanctionBadge, statusBadge, TYPE_LABELS, gmapsLabel, gmapsHint } from '../util.js';
 import { state, navigate } from '../main.js';
 import { outbox } from '../offline.js';
-import { wazeUrl, gmapsUrl } from '../../shared/tour.js';
+import { wazeUrl } from '../../shared/tour.js';
 
 // date du jour sur cet appareil (AAAA-MM-JJ)
 const localToday = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -106,7 +106,7 @@ function nextCard(t) {
     </div>
     <div class="ni-actions">
       ${s.lat != null ? `<a class="btn primary" href="${wazeUrl(s)}" target="_blank" rel="noopener">${icon('nav')}Waze</a>
-      <a class="btn ni-gmaps" href="${gmapsUrl(s)}" target="_blank" rel="noopener">${icon('map')}Google Maps</a>` : ''}
+      <a class="btn ni-gmaps" href="${esc(t.next.gmaps.url)}" target="_blank" rel="noopener" title="${esc(gmapsHint(t.next.gmaps))}">${icon('map')}${gmapsLabel(t.next.gmaps)}</a>` : ''}
       <button class="btn" data-ni-report>${icon('file')}${draft ? 'Reprendre le rapport' : 'Commencer le rapport'}</button>
       <a class="btn ghost" href="/tournees/${tour.id}?jour=${esc(s.date)}" title="${esc(tour.name)}">${icon('route')}Voir la tournée</a>
     </div>
