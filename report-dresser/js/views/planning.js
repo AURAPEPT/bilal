@@ -489,7 +489,7 @@ export default async function planning(main) {
   function drawCreated() {
     const box = $('#r-created', resEl);
     if (!box || !st.created?.length) return;
-    box.innerHTML = `<div class="banner ok">${icon('check')}<span>Tournées créées : ${st.created.map((c) => `<a href="/tournees/${c.id}"><span class="plan-dot" style="background:${c.color}"></span>${esc(c.name)}</a>`).join(' · ')}. Chaque tournée s'ouvre sur la prochaine journée prévue (ordre par la route, feuille de route, Waze).</span></div>`;
+    box.innerHTML = `<div class="banner ok">${icon('check')}<span>Tournées créées : ${st.created.map((c) => `<a href="/tournees/${c.id}"><span class="plan-dot" style="background:${c.color}"></span>${esc(c.name)}</a>`).join(' · ')}. Chaque tournée s'ouvre sur la prochaine journée prévue (ordre par la route, feuille de route, Waze ou Google Maps).</span></div>`;
   }
 
   if (!st.rules.from || !st.rules.to) Object.assign(st.rules, autoPeriod(live()));

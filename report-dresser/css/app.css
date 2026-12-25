@@ -859,7 +859,6 @@ output.computed.err { background: var(--ko-bg); border-color: #e9b9b3; color: va
   .ni-actions { margin-bottom: 18px; }
   .ni-actions .btn { flex: 1 1 auto; justify-content: center; min-height: 52px; padding: 0 12px; font-size: 16.5px; }
   .ni-actions button .ico { display: none; }
-  .ni-actions .btn.ghost { flex-basis: 100%; }
   .dash-grid { gap: 14px; }
   .bars { height: 190px; gap: 5px; }
   .bar + .bar .bar-stack::before { left: -5px; width: 5px; }
@@ -1176,8 +1175,9 @@ tr.inactive td { opacity: .55; }
 .tp-warn .ico { width: 14px; height: 14px; }
 .tp-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 0; flex: none; width: 108px; }
 .tp-act .btn { flex: 1 1 100%; justify-content: center; min-height: 40px; }
-.btn.tp-waze { color: var(--blue-700); border-color: var(--blue-700); }
-.btn.tp-waze:hover { background: var(--blue-700); color: #fff; }
+.tp-act .tp-waze, .tp-act .tp-gmaps { flex: 0 0 51px; padding: 0; }
+.btn.tp-waze, .btn.tp-gmaps { color: var(--blue-700); border-color: var(--blue-700); }
+.btn.tp-waze:hover, .btn.tp-gmaps:hover { background: var(--blue-700); color: #fff; }
 .tp-move { display: inline-flex; }
 .tp-act .icon-btn { width: 36px; height: 34px; color: var(--ink-2); }
 .tp-move .icon-btn:disabled { opacity: .25; cursor: default; }
@@ -1246,6 +1246,13 @@ tr.inactive td { opacity: .55; }
   .tp-act .icon-btn { height: 40px; }
   .tour-item { padding: 14px 16px; }
   .tour-item .tour-date, .tour-item .tour-prog { display: none; }
+}
+
+@media (max-width: 560px) {
+  .tour-next { gap: 7px; }
+  .tour-next .gm-long, .tn-txt .tn-long, .tn-waze .ico, .tn-gmaps .ico { display: none; }
+  .tour-next .btn.tn-waze, .tour-next .btn.tn-gmaps { padding: 0 9px; }
+  .tour-next .tn-done { width: 48px; }
 }
 
 /* carte de tournée : fond atténué pour faire ressortir le trajet, flèches de sens, légende */
