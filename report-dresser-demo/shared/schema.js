@@ -273,7 +273,7 @@ export const CHECK_MESSAGES = {
 
 export const CHECK_LABELS = {
   F11: 'Validité des moyens', F13: 'Délai VPE DCVG (12 mois)', F14: 'Vérification organisme désigné (36 mois)',
-  F15: 'Échéance VP compteur', F16: 'Marque de VP', F17: 'Plaque signalétique', F19: 'Scellements DCVG',
+  F15: 'Échéance VPE compteur', F16: 'Marque de VP', F17: 'Plaque signalétique', F19: 'Scellements DCVG',
   F37: "Poids d'impulsion DCVG = compteur", F39: 'Plage de pression DCVG = capteur', F53: 'Plage de pression capteur = DCVG',
   F63: "Poids d'impulsion compteur = DCVG", F82: 'Erreur au point de fonctionnement', F89: 'Température ambiante',
   F95: 'Volume simulé', F105: 'Alarme T° maxi', F106: 'Alarme T° mini', F107: 'Alarme Pr maxi', F108: 'Alarme Pr mini',

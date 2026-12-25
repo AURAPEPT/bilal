@@ -26,7 +26,7 @@ export default async function equipmentDetail(main, params) {
       ${kv('Dernière vérification', esc(fmtDate(s.lastDate)))}
       ${kv('Dernière sanction', sanctionBadge(s.lastSanction, s.lastStatus))}
       ${kv('Prochaine VPE DCVG (+12 mois)', dueCell(s.nextVPE))}
-      ${kv('Prochaine VP compteur', dueCell(s.nextCompteurVP))}
+      ${kv('Prochaine VPE compteur', dueCell(s.nextCompteurVP))}
       ${kv('Dernier passage organisme tiers', esc(fmtDate(L.C14)))}
     </section>
     <section class="card">

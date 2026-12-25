@@ -35,8 +35,8 @@ export default async function tours(main) {
     // exemple 100 % fictif (séparateur « ; », lisible par Excel)
     const rows = [
       ['Date', 'Poste', 'Adresse', 'Code postal', 'Commune', 'N° de série', 'Type', 'Client', 'Remarque'],
-      ['12/01/2027', 'Poste de détente Exemple 1', "1 rue de l'Exemple", '51100', 'Reims', '1234500001', 'VP', 'Client Exemple', 'Clé au gardien'],
-      ['12/01/2027', 'Poste de détente Exemple 2', '2 avenue Fictive', '51200', 'Épernay', '1234500002', 'VP', 'Client Exemple', ''],
+      ['12/01/2027', 'Poste de détente Exemple 1', "1 rue de l'Exemple", '51100', 'Reims', '1234500001', 'VPE', 'Client Exemple', 'Clé au gardien'],
+      ['12/01/2027', 'Poste de détente Exemple 2', '2 avenue Fictive', '51200', 'Épernay', '1234500002', 'VPE', 'Client Exemple', ''],
       ['13/01/2027', 'Poste de détente Exemple 3', '', '51000', 'Châlons-en-Champagne', '1234500003', 'MES', 'Client Exemple', 'Sans adresse : placé au centre de la commune'],
     ];
     const csv = '\uFEFF' + rows.map((r) => r.map((v) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(';')).join('\r\n');
