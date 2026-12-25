@@ -7,7 +7,7 @@ import { readFile } from '../api.js';
 import { DEMO, STATIC } from '../env.js';
 import { mapColumns } from './tours.js';
 import { loadLeaflet, baseLayers, geocodeAll, geocodeText, OfflineError } from '../tourmap.js';
-import { hasPos, typeKey, geocodeQuery, fmtMinutes } from '../../shared/tour.js';
+import { hasPos, typeKey, onsiteOf, geocodeQuery, fmtMinutes } from '../../shared/tour.js';
 import { planYear, parseAbsences, isoOf, dayNum, PLAN_DEFAULTS } from '../../shared/planning.js';
 
 const LS_T = (DEMO ? 'rdd.' : 'rd.') + 'plan-techs-v1', LS_R = (DEMO ? 'rdd.' : 'rd.') + 'plan-rules-v1';
@@ -184,7 +184,7 @@ export default async function planning(main) {
       const d = new Date(Date.UTC(2027, 0, 20) + i * 7 * 864e5 + ((i * 3) % 5) * 864e5);
       if (d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1); else if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1); // en semaine
       rows.push([`GI9${String(301 + i)}`, `Poste démo ${String(i + 1).padStart(3, '0')}`, cp, city, d.toLocaleDateString('fr-FR', { timeZone: 'UTC' }),
-        i % 12 === 5 ? '10:00' : '', i % 4 === 3 ? 'MES' : 'VPE', i % 4 === 3 ? '90' : '', `12345003${String(i + 1).padStart(2, '0')}`, 'Client Démo 1', i % 12 === 5 ? 'Exemple fictif : rendez-vous fixé' : '']);
+        i % 12 === 5 ? '10:00' : '', i % 4 === 3 ? 'MES' : 'VPE', i % 4 === 3 ? '60' : '', `12345003${String(i + 1).padStart(2, '0')}`, 'Client Démo 1', i % 12 === 5 ? 'Exemple fictif : rendez-vous fixé' : '']);
     }
     const csv = '\uFEFF' + rows.map((r) => r.map((v) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(';')).join('\r\n');
     download(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'exemple-interventions-annee.csv');
@@ -289,7 +289,7 @@ export default async function planning(main) {
           <option value="1" ${R.balance ? 'selected' : ''}>Charge équilibrée selon les jours travaillés de chacun</option></select></label>
         <label class="field w-sm"><span class="lbl">Interventions max. / jour</span><input type="number" min="0" max="30" data-r="maxPerDay" value="${R.maxPerDay || ''}" placeholder="pas de limite"></label>
         <label class="field w-sm"><span class="lbl">Durée sur place (min)</span><input type="number" min="0" max="600" data-r="onsite" value="${R.onsite}"></label>
-        ${types.map(([k, label]) => `<label class="field w-sm"><span class="lbl">Durée « ${esc(label)} » (min)</span><input type="number" min="0" max="600" data-type="${esc(k)}" value="${R.onsiteByType[k] ?? ''}" placeholder="${R.onsite}"></label>`).join('')}
+        ${types.map(([k, label]) => `<label class="field w-sm"><span class="lbl">Durée « ${esc(label)} » (min)</span><input type="number" min="0" max="600" data-type="${esc(k)}" value="${R.onsiteByType[k] ?? ''}" placeholder="${onsiteOf({ type: k }, { onsite: R.onsite })}"></label>`).join('')}
         <label class="check full"><input type="checkbox" data-r="holidays" ${R.holidays ? 'checked' : ''}><span>Jours fériés non travaillés <small class="muted">(les 11 jours fériés nationaux)</small></span></label>
         <label class="check full"><input type="checkbox" data-r="roundTrip" ${R.roundTrip ? 'checked' : ''}><span>Retour au point de départ en fin de journée</span></label>
       </div>

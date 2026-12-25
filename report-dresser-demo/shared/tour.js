@@ -529,14 +529,17 @@ export function splitGeometry(geom, ends) {
 export const hhmm = (v) => { const m = /^(\d{1,2}):(\d{2})$/.exec(v || ''); return m ? +m[1] * 60 + +m[2] : null; };
 
 // Durée prévue sur place pour un arrêt : la sienne (colonne « Durée » ou saisie), sinon celle de son
-// type d'intervention, sinon la durée par défaut de la tournée.
+// type d'intervention, sinon 60 min pour une mise en service (MES), sinon la durée par défaut de la tournée (45 min).
 export const typeKey = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim().slice(0, 60);
+const MES_MIN = 60;
+const isMes = (key) => /\b(MES|MISE EN SERVICE)\b/.test(key);
 export function onsiteOf(s, plan = {}) {
   if (Number.isInteger(s?.duration)) return s.duration;
   const byType = plan.onsiteByType || {};
   const k = typeKey(s?.type);
   if (k && Number.isInteger(byType[k])) return byType[k];
-  return Number.isInteger(plan.onsite) ? plan.onsite : 45;
+  const base = Number.isInteger(plan.onsite) ? plan.onsite : 45;
+  return isMes(k) && base > 0 ? Math.max(MES_MIN, base) : base; // 0 : temps sur place non compté
 }
 
 // Horaires d'une journée : départ à `startTime` (HH:MM) ; legs[i] = durée (s) du trajet vers

@@ -337,12 +337,13 @@ export default async function tour(main, [id], query) {
   const clampMin = (v) => Math.min(600, Math.max(0, Math.round(+v || 0)));
   function durationFields(P) {
     const types = typesOf();
-    const set = Object.keys(P.onsiteByType || {}).length;
+    const usual = (k) => onsiteOf({ type: k }, { onsite: P.onsite }); // sans réglage : 60 min pour une MES, sinon le temps par défaut
+    const set = Object.keys(P.onsiteByType || {}).length || types.some(([k]) => usual(k) !== P.onsite);
     return {
       field: `<label class="field"><span class="lbl">Temps sur place</span><span class="row tight"><input name="onsite" type="number" min="0" max="600" step="5" inputmode="numeric" value="${P.onsite}"> <span class="muted small">min par poste${set ? ' (par défaut)' : ''}</span></span></label>`,
       more: types.length ? `<details class="tour-durs" ${set ? 'open' : ''}><summary>Durée selon le type d'intervention</summary>
-        <div class="tour-durs-grid">${types.map(([k, label]) => `<label class="field"><span class="lbl">${esc(label)}</span><span class="row tight"><input data-type="${esc(k)}" type="number" min="0" max="600" step="5" inputmode="numeric" placeholder="${P.onsite}" value="${P.onsiteByType?.[k] ?? ''}"> <span class="muted small">min</span></span></label>`).join('')}</div>
-        <p class="small muted">Vide : temps par défaut. Une durée propre à un poste (colonne « Durée » du fichier ou « Modifier l'intervention ») reste prioritaire.</p></details>` : '',
+        <div class="tour-durs-grid">${types.map(([k, label]) => `<label class="field"><span class="lbl">${esc(label)}</span><span class="row tight"><input data-type="${esc(k)}" type="number" min="0" max="600" step="5" inputmode="numeric" placeholder="${usual(k)}" value="${P.onsiteByType?.[k] ?? ''}"> <span class="muted small">min</span></span></label>`).join('')}</div>
+        <p class="small muted">Vide : la durée indiquée en gris (60 min pour une mise en service, sinon le temps par défaut). Une durée propre à un poste (colonne « Durée » du fichier ou « Modifier l'intervention ») reste prioritaire.</p></details>` : '',
     };
   }
   function readDurations(w) {
