@@ -4,17 +4,20 @@
 // Méthode (heuristique, résultat reproductible) :
 //  1. chaque intervention reçoit une fenêtre de dates selon la date du fichier (échéance à ne pas
 //     dépasser, date souhaitée ± tolérance, ou date fixe / rendez-vous) ;
-//  2. répartition entre techniciens : chacun prend les interventions les plus proches de son point
-//     de départ (son secteur) ; une partie passe à un autre technicien seulement si le premier est
+//  2. répartition entre techniciens : une intervention va au technicien dont le secteur (liste de
+//     départements) la contient ; hors de tout secteur, à ceux qui n'ont pas de secteur. S'il y a
+//     plusieurs possibilités : le plus proche de son point de départ, un autre seulement s'il est
 //     saturé — ou, au choix, la charge est équilibrée selon les jours travaillés de chacun (jours
 //     fériés et absences exclus) ;
 //  3. pour chaque technicien, jour après jour : d'abord les interventions dont c'est le dernier jour
 //     possible, puis un premier poste (le plus urgent) et ses voisins, dans la limite de la journée
 //     de travail ; en mode « réparti », la charge est lissée sur toute la période ;
-//  4. ce qui n'a pas pu être placé est proposé aux autres techniciens, sinon signalé.
+//  4. ce qui n'a pas pu être placé est proposé aux autres techniciens (du secteur, ou tous si
+//     l'entraide entre secteurs est permise), sinon signalé.
 // Les temps de trajet sont estimés à vol d'oiseau (× détour, vitesse moyenne) : l'ordre exact et
 // les temps par la route sont calculés ensuite dans la tournée de chaque technicien.
 import { hasPos, onsiteOf, typeKey, parseDate } from './tour.js';
+import { deptOf, cleanDepts, DEPT_NAMES } from './departements.js';
 
 const DAY = 864e5;
 export const dayNum = (iso) => Math.round(Date.parse(iso + 'T00:00:00Z') / DAY);
@@ -75,6 +78,7 @@ export const PLAN_DEFAULTS = {
   holidays: true, // jours fériés non travaillés
   spread: true, // true : charge lissée sur la période ; false : journées pleines, au plus tôt
   balance: false, // false : par secteur (le plus proche, sauf technicien saturé) ; true : charge équilibrée
+  help: false, // true : un technicien d'un autre secteur peut aider si celui du secteur est absent ou complet
   maxPerDay: 0, // nombre maximum d'interventions par jour (0 : pas de limite)
   onsite: 45, onsiteByType: {}, // durée sur place par défaut et par type (minutes)
   // estimation des trajets : km à vol d'oiseau × détour ; les 20 premiers km à « speed », au-delà à « speedFar »
@@ -87,7 +91,7 @@ const lastLE = (arr, x) => { let lo = 0, hi = arr.length - 1, r = -1; while (lo 
 
 /**
  * stops : arrêts de tournée ({ id, lat, lon, date, time, duration, type, tech? })
- * techs : [{ name, code?, base: { lat, lon }, days: [1..5], minutes: 480, off: [{ from, to }] }]
+ * techs : [{ name, code?, base: { lat, lon }, depts?: ['21', '71'], days: [1..5], minutes: 480, off: [{ from, to }] }]
  * rules : PLAN_DEFAULTS + { from: 'AAAA-MM-JJ', to: 'AAAA-MM-JJ' }
  * -> { techs: [{ days: [{ date, ids, minutes, km }], count, minutes, km, workdays }], byId, unplanned, late, unknownTechs }
  */
@@ -122,6 +126,15 @@ export function planYear(stops, techs, rules = {}) {
     return { xy: hasPos(t.base) ? XY(t.base) : null, days, cap: Math.max(60, Math.min(720, Math.round(+t.minutes) || 480)), routes: new Map() };
   });
   const K = T.length;
+  // secteurs : département -> techniciens ; ceux sans secteur couvrent le reste
+  const sectors = techs.map((t) => new Set(cleanDepts(t.depts)));
+  const free = sectors.flatMap((x, k) => (x.size ? [] : [k]));
+  const hasSectors = free.length < K;
+  const sectorTechs = (dept) => {
+    if (!hasSectors || !dept) return null; // pas de secteur, ou département inconnu : tout le monde
+    const own = sectors.flatMap((x, k) => (x.has(dept) ? [k] : []));
+    return own.length ? own : free;
+  };
 
   // ---------- interventions : position, durée, fenêtre de dates ----------
   const S = [], unplanned = [], late = [], unknownTechs = new Set();
@@ -148,13 +161,16 @@ export function planYear(stops, techs, rules = {}) {
     if (e > l) { unplanned.push({ id: s.id, reason: fixed ? 'date en dehors de la période' : 'fenêtre de dates en dehors de la période' }); continue; }
     let forced = -1;
     if (s.tech) { forced = techIndex(s.tech, techs); if (forced < 0) unknownTechs.add(String(s.tech).slice(0, 80)); }
-    const xy = XY(s);
+    const xy = XY(s), dept = hasSectors ? deptOf(s) : '', own = forced >= 0 ? [forced] : sectorTechs(dept);
+    if (own && !own.length && !R.help) { unplanned.push({ id: s.id, reason: `aucun technicien pour ce secteur : ${DEPT_NAMES.get(dept)} (${dept})`, dept }); continue; }
     // en retard : au plus tôt (priorité jusqu'à l), sinon plus tard dans la période plutôt que pas du tout (lx)
-    S.push({ id: s.id, xy, on: onsiteOf(s, durPlan), e, l, lx: isLate ? to : l, fixed, late: isLate, forced, tech: -1, B: T.map((t) => (t.xy ? tt(t.xy, xy) : Infinity)) });
+    S.push({ id: s.id, xy, on: onsiteOf(s, durPlan), e, l, lx: isLate ? to : l, fixed, late: isLate, forced, own, tech: -1, B: T.map((t) => (t.xy ? tt(t.xy, xy) : Infinity)) });
   }
   // techniciens possibles : ceux qui travaillent au moins un jour dans la fenêtre
   const worksIn = (k, i) => { const j = lastLE(T[k].days, S[i].lx); return j >= 0 && T[k].days[j] >= S[i].e; };
-  const whoWorks = (i) => { const ks = []; for (let k = 0; k < K; k++) if ((S[i].forced < 0 || S[i].forced === k) && worksIn(k, i)) ks.push(k); return ks; };
+  const all = T.map((_, k) => k);
+  const helpers = (i) => (R.help && S[i].forced < 0 ? all.filter((k) => worksIn(k, i)) : []); // entraide entre secteurs
+  const whoWorks = (i) => { const ks = (S[i].own || all).filter((k) => worksIn(k, i)); return ks.length ? ks : helpers(i); };
   const eligible = S.map((_, i) => whoWorks(i));
   // aucun jour travaillé possible jusqu'à l'échéance (début de période, jours fériés, absences) :
   // au plus tôt après l'échéance, signalée en retard (date imposée : laissée de côté)
@@ -167,7 +183,8 @@ export function planYear(stops, techs, rules = {}) {
   const cut = new Set();
   S.forEach((x, i) => {
     if (eligible[i].length) return;
-    const who = x.forced >= 0 ? `${techs[x.forced].name} ne travaille` : 'aucun technicien ne travaille';
+    const names = (x.own || []).map((k) => techs[k].name);
+    const who = names.length === 1 ? `${names[0]} ne travaille pas` : names.length ? `aucun technicien du secteur (${names.join(', ')}) ne travaille` : 'aucun technicien ne travaille';
     unplanned.push({ id: x.id, reason: x.fixed ? `${who} ce jour-là` : `${who} dans la fenêtre de dates` });
     cut.add(i);
   });
@@ -300,16 +317,20 @@ export function planYear(stops, techs, rules = {}) {
   const rest = todo.filter((i) => !placed.has(i)).sort((a, b) => S[a].l - S[b].l);
   for (const i of rest) {
     let best = null;
-    for (const k of eligible[i]) {
-      const t = T[k];
-      for (let j = Math.max(0, lastLE(t.days, S[i].e - 1) + 1); j < t.days.length && t.days[j] <= S[i].lx; j++) {
-        const d = t.days[j], r = t.routes.get(d) || { seq: [], load: 0 };
-        const ins = insertion(r.seq, i, k);
-        if (!fits(r, i, ins.cost, t.cap)) continue;
-        // en retard : le jour le plus proche d'abord ; sinon le moins de détour
-        if (!best || (S[i].late ? d < best.d || (d === best.d && ins.cost < best.ins.cost) : ins.cost < best.ins.cost)) best = { k, d, r, ins };
+    const tryTechs = (ks) => {
+      for (const k of ks) {
+        const t = T[k];
+        for (let j = Math.max(0, lastLE(t.days, S[i].e - 1) + 1); j < t.days.length && t.days[j] <= S[i].lx; j++) {
+          const d = t.days[j], r = t.routes.get(d) || { seq: [], load: 0 };
+          const ins = insertion(r.seq, i, k);
+          if (!fits(r, i, ins.cost, t.cap)) continue;
+          // en retard : le jour le plus proche d'abord ; sinon le moins de détour
+          if (!best || (S[i].late ? d < best.d || (d === best.d && ins.cost < best.ins.cost) : ins.cost < best.ins.cost)) best = { k, d, r, ins };
+        }
       }
-    }
+    };
+    tryTechs(eligible[i]);
+    if (!best) tryTechs(helpers(i));
     if (!best) {
       // même seule dans une journée (aller-retour compris), l'intervention ne tient pas
       const tooFar = eligible[i].every((k) => S[i].B[k] * (R.roundTrip ? 2 : 1) + S[i].on > T[k].cap);

@@ -9,6 +9,7 @@ import { mapColumns } from './tours.js';
 import { loadLeaflet, baseLayers, geocodeAll, geocodeText, OfflineError } from '../tourmap.js';
 import { hasPos, typeKey, typesIn, groupDurations, onsiteOf, geocodeQuery, fmtMinutes } from '../../shared/tour.js';
 import { planYear, parseAbsences, isoOf, dayNum, PLAN_DEFAULTS } from '../../shared/planning.js';
+import { REGIONS, DEPT_NAMES, deptOf, cleanDepts, deptLabel } from '../../shared/departements.js';
 
 const LS_T = (DEMO ? 'rdd.' : 'rd.') + 'plan-techs-v1', LS_R = (DEMO ? 'rdd.' : 'rd.') + 'plan-rules-v1';
 const SS_F = (DEMO ? 'rdd.' : 'rd.') + 'plan-file-v1', LS_G = (DEMO ? 'rdd.' : 'rd.') + 'geo-cache-v1';
@@ -26,8 +27,8 @@ const hm = (min) => { const m = Math.round(min); return m >= 60 ? `${Math.floor(
 
 // techniciens de la démo (fictifs) : points de départ à des adresses publiques (communes)
 const DEMO_TECHS = () => [
-  { id: uid(), name: 'Jean Dupont', address: '94150 Rungis', base: null, days: [1, 2, 3, 4, 5], hours: 8, start: '08:00', absences: '' },
-  { id: uid(), name: 'Marie Martin', address: '51100 Reims', base: null, days: [1, 2, 3, 4, 5], hours: 8, start: '08:00', absences: '02/08/2027-20/08/2027' },
+  { id: uid(), name: 'Jean Dupont', address: '94150 Rungis', base: null, depts: ['75', '77', '78', '91', '92', '93', '94', '95'], days: [1, 2, 3, 4, 5], hours: 8, start: '08:00', absences: '' },
+  { id: uid(), name: 'Marie Martin', address: '51100 Reims', base: null, depts: ['51'], days: [1, 2, 3, 4, 5], hours: 8, start: '08:00', absences: '02/08/2027-20/08/2027' },
 ];
 
 export default async function planning(main) {
@@ -54,7 +55,7 @@ export default async function planning(main) {
   </section>
   <section class="card plan-sec" id="p-techs">
     <h3><span class="plan-n">2</span>Techniciens</h3>
-    <p class="small muted">Point de départ (agence ou domicile), jours travaillés, durée de la journée de travail (trajets compris) et absences (ex. « 12/07/2027-06/08/2027 ; 24/12/2027 »). Gardés sur cet appareil.</p>
+    <p class="small muted">Point de départ (agence ou domicile), secteur (départements), jours travaillés, durée de la journée de travail (trajets compris) et absences (ex. « 12/07/2027-06/08/2027 ; 24/12/2027 »). Gardés sur cet appareil.</p>
     <div id="p-techs-body"></div>
   </section>
   <section class="card plan-sec" id="p-rules">
@@ -67,6 +68,7 @@ export default async function planning(main) {
   // ---------- 1. fichier ----------
   const fileBody = $('#p-file-body', main);
   function drawFile() {
+    if ($('#t-cover', main)) drawCover();
     const L = live(), n = L.length, placed = L.filter(hasPos).length, dated = L.filter((s) => s.date || s.month).length;
     const pending = L.filter((s) => s.geo === 'pending').length, nc = closedN();
     fileBody.innerHTML = `
@@ -202,12 +204,79 @@ export default async function planning(main) {
           ${addrStatus(t)}</label>
         <div class="field"><span class="lbl">Jours travaillés</span><div class="wd-chips">${WD.map(([d, l, long]) => `<label class="wd" title="${long}"><input type="checkbox" data-wd="${d}" ${t.days.includes(d) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
         <label class="field w-xs"><span class="lbl">Journée (h)</span><input data-f="hours" type="number" min="2" max="12" step="0.5" inputmode="decimal" value="${t.hours}"></label>
+        <div class="field plan-sect"><span class="lbl" id="sect-${i}">Secteur</span><button type="button" class="sect-btn" data-sect aria-labelledby="sect-${i} sectv-${i}"><span id="sectv-${i}">${sectName(t)}</span>${icon('chevron')}</button>
+          <small class="muted" data-st="sect">${sectNote(t)}</small></div>
         <label class="field plan-abs"><span class="lbl">Absences</span><input data-f="absences" maxlength="400" value="${esc(t.absences)}" placeholder="jj/mm/aaaa-jj/mm/aaaa ; …" autocomplete="off">
           ${absStatus(abs)}</label>
         <button class="icon-btn danger" data-del title="Retirer ce technicien" aria-label="Retirer ${esc(t.name || 'ce technicien')}">${icon('trash')}</button>
       </div>`;
     }).join('')}
+    <div id="t-cover"></div>
     <button class="btn small" id="t-add">${icon('plus')}Ajouter un technicien</button>`;
+    drawCover();
+  }
+
+  // secteur : liste de départements ; sans secteur, le technicien prend ce qui n'est dans le secteur de personne
+  const withSector = () => st.techs.some((t) => cleanDepts(t.depts).length);
+  function sectName(t) {
+    const label = deptLabel(t.depts);
+    return label ? esc(label) : `<span class="muted">${withSector() ? 'Le reste de la France' : 'Toute la France'}</span>`;
+  }
+  function sectNote(t) {
+    const ds = cleanDepts(t.depts), n = ds.length;
+    if (!n) return '';
+    const inFile = live().filter((s) => ds.includes(deptOf(s))).length;
+    return `${n} département${n > 1 ? 's' : ''}${st.stops.length ? ` · ${inFile} intervention${inFile > 1 ? 's' : ''} du fichier` : ''}`;
+  }
+  // interventions du fichier dont le département n'est dans le secteur de personne
+  function drawCover() {
+    st.techs.forEach((t, i) => {
+      const row = techBody.querySelector(`.plan-tech[data-i="${i}"]`);
+      if (row) { $(`#sectv-${i}`, row).innerHTML = sectName(t); $('[data-st=sect]', row).innerHTML = sectNote(t); }
+    });
+    const box = $('#t-cover', techBody);
+    if (!box) return;
+    const miss = {};
+    if (withSector() && st.techs.every((t) => cleanDepts(t.depts).length)) {
+      const taken = new Set(st.techs.flatMap((t) => t.depts));
+      for (const s of live()) { const d = deptOf(s); if (d && !s.tech && !taken.has(d)) miss[d] = (miss[d] || 0) + 1; }
+    }
+    const list = Object.entries(miss).sort((a, b) => b[1] - a[1]), n = list.reduce((x, [, c]) => x + c, 0);
+    box.innerHTML = n ? `<div class="banner warn">${icon('alert')}<span><b>${n}</b> intervention${n > 1 ? 's' : ''} du fichier dans aucun secteur : ${list.slice(0, 8).map(([d, c]) => `${esc(DEPT_NAMES.get(d))} (${d}) × ${c}`).join(', ')}${list.length > 8 ? `, et ${list.length - 8} autres départements` : ''}. ${st.rules.help ? 'Elles iront au technicien le plus proche.' : 'Ajoutez ces départements à un technicien, sinon elles resteront à placer à la main.'}</span></div>` : '';
+  }
+  async function pickSector(t) {
+    const others = new Map(); // département -> autres techniciens qui l'ont déjà
+    st.techs.forEach((o, i) => { if (o !== t) for (const d of cleanDepts(o.depts)) others.set(d, [...(others.get(d) || []), { name: o.name || `Technicien ${i + 1}`, color: COLORS[i % COLORS.length] }]); });
+    const inFile = {};
+    for (const s of live()) { const d = deptOf(s); if (d) inFile[d] = (inFile[d] || 0) + 1; }
+    const sel = new Set(cleanDepts(t.depts));
+    const read = (w) => $$('[data-dept]:checked', w).map((x) => x.dataset.dept);
+    const sync = (w) => {
+      $$('.sect-reg', w).forEach((g) => {
+        const all = $$('[data-dept]', g), on = all.filter((x) => x.checked).length, r = $('[data-reg]', g);
+        r.checked = on === all.length; r.indeterminate = on > 0 && on < all.length;
+      });
+      const n = read(w).length;
+      $('#sect-n', w).textContent = n ? `${n} département${n > 1 ? 's' : ''} : ${deptLabel(read(w))}` : 'Aucun département choisi : ce technicien prend ce qui n\'est dans le secteur de personne.';
+    };
+    const res = await modal({
+      title: t.name ? `Secteur de ${t.name}` : 'Secteur du technicien', wide: true,
+      body: `<p class="small muted">Cochez des régions entières ou des départements.${others.size ? ' Un point de couleur : déjà dans le secteur d\'un autre technicien (les deux peuvent l\'avoir : le plus proche est choisi).' : ''}${Object.keys(inFile).length ? ' Entre parenthèses : interventions du fichier.' : ''}</p>
+        <p class="sect-sum" id="sect-n" aria-live="polite"></p>
+        <div class="sect-list">${REGIONS.map(([name, ds]) => `<fieldset class="sect-reg"><legend><label class="check"><input type="checkbox" data-reg><span>${esc(name)}</span></label></legend>
+          <div class="sect-depts">${ds.map(([c, label]) => { const o = others.get(c) || []; return `<label class="sect-dep"${o.length ? ` title="Aussi : ${esc(o.map((x) => x.name).join(', '))}"` : ''}><input type="checkbox" data-dept="${c}" ${sel.has(c) ? 'checked' : ''}><span><b>${c}</b> ${esc(label)}${inFile[c] ? ` <i>(${inFile[c]})</i>` : ''}${o.map((x) => `<em style="background:${x.color}"></em><span class="sr-only">, aussi ${esc(x.name)}</span>`).join('')}</span></label>`; }).join('')}</div></fieldset>`).join('')}</div>`,
+      actions: [{ label: 'Annuler', value: null }, { label: 'Tout décocher', onClick: (w) => { $$('[data-dept]', w).forEach((x) => { x.checked = false; }); sync(w); return false; } }, { label: 'Valider', kind: 'primary', onClick: (w) => ({ depts: read(w) }) }],
+      onOpen: (w) => {
+        sync(w);
+        w.addEventListener('change', (e) => {
+          if (e.target.matches('[data-reg]')) $$('[data-dept]', e.target.closest('.sect-reg')).forEach((x) => { x.checked = e.target.checked; });
+          sync(w);
+        });
+      },
+    });
+    if (!res?.depts) return;
+    t.depts = cleanDepts(res.depts);
+    persistTechs(); drawCover();
   }
   // états sous les champs : mis à jour sur place, sans redessiner la liste (une saisie en cours n'est pas perdue)
   function addrStatus(t) {
@@ -229,6 +298,8 @@ export default async function planning(main) {
       $$('.plan-tech [data-f=name]', techBody).at(-1)?.focus();
       return;
     }
+    const sect = e.target.closest('[data-sect]');
+    if (sect) return pickSector(st.techs[+sect.closest('.plan-tech').dataset.i]);
     const del = e.target.closest('[data-del]');
     if (del) {
       const i = +del.closest('.plan-tech').dataset.i;
@@ -286,11 +357,12 @@ export default async function planning(main) {
           <option value="1" ${R.spread ? 'selected' : ''}>Réparti sur la période (journées remplies, étalées)</option>
           <option value="0" ${R.spread ? '' : 'selected'}>Au plus tôt (journées pleines à la suite)</option></select></label>
         <label class="field w-lg"><span class="lbl">Répartition entre techniciens</span><select data-r="balance">
-          <option value="0" ${R.balance ? '' : 'selected'}>Par secteur : le plus proche (aide d'un autre seulement s'il est saturé)</option>
+          <option value="0" ${R.balance ? '' : 'selected'}>Au plus proche du point de départ (un autre seulement s'il est saturé)</option>
           <option value="1" ${R.balance ? 'selected' : ''}>Charge équilibrée selon les jours travaillés de chacun</option></select></label>
         <label class="field w-sm"><span class="lbl">Interventions max. / jour</span><input type="number" min="0" max="30" data-r="maxPerDay" value="${R.maxPerDay || ''}" placeholder="pas de limite"></label>
         <label class="field w-sm"><span class="lbl">Durée sur place (min)</span><input type="number" min="0" max="600" data-r="onsite" value="${R.onsite}"></label>
         ${types.map(([k, label]) => `<label class="field w-sm"><span class="lbl">Durée « ${esc(label)} » (min)</span><input type="number" min="0" max="600" data-type="${esc(k)}" value="${R.onsiteByType[k] ?? ''}" placeholder="${onsiteOf({ type: k }, { onsite: R.onsite })}"></label>`).join('')}
+        <label class="check full"><input type="checkbox" data-r="help" ${R.help ? 'checked' : ''}><span>Entraide entre secteurs <small class="muted">(un technicien d'un autre secteur prend l'intervention si celui du secteur est absent ou complet)</small></span></label>
         <label class="check full"><input type="checkbox" data-r="holidays" ${R.holidays ? 'checked' : ''}><span>Jours fériés non travaillés <small class="muted">(les 11 jours fériés nationaux)</small></span></label>
         <label class="check full"><input type="checkbox" data-r="roundTrip" ${R.roundTrip ? 'checked' : ''}><span>Retour au point de départ en fin de journée</span></label>
       </div>
@@ -308,7 +380,7 @@ export default async function planning(main) {
     } else {
       const k = el.dataset.r;
       if (!k) return;
-      if (el.type === 'checkbox') R[k] = el.checked;
+      if (el.type === 'checkbox') { R[k] = el.checked; if (k === 'help') drawCover(); }
       else if (k === 'spread' || k === 'balance') R[k] = el.value === '1';
       else if (k === 'dateMode') { R.dateMode = el.value; persistRules(); drawRules(); return; }
       else if (k === 'from' || k === 'to') { R[k] = el.value; R.fromSet = true; }
@@ -340,7 +412,7 @@ export default async function planning(main) {
       }
       $('#p-run-note', main).textContent = 'Calcul…';
       await new Promise((r) => setTimeout(r, 30));
-      const techs = st.techs.map((t) => ({ name: t.name, base: t.base, days: t.days, minutes: Math.round(t.hours * 60), off: parseAbsences(t.absences).ranges }));
+      const techs = st.techs.map((t) => ({ name: t.name, base: t.base, depts: cleanDepts(t.depts), days: t.days, minutes: Math.round(t.hours * 60), off: parseAbsences(t.absences).ranges }));
       const t0 = performance.now();
       st.res = planYear(live(), techs, { ...R, maxPerDay: R.maxPerDay || 0 });
       st.res.ms = Math.round(performance.now() - t0);
@@ -373,7 +445,7 @@ export default async function planning(main) {
       <div class="table-wrap"><table class="table plan-table">
         <thead><tr><th>Technicien</th><th class="r">Interventions</th><th class="r">Journées</th><th class="r">Charge moy. / journée</th><th class="r">Km estimés</th><th>Période</th><th></th></tr></thead>
         <tbody>${res.techs.map((t, i) => `<tr>
-          <td><span class="plan-dot" style="background:${t.color}"></span><b>${esc(t.tech.name)}</b></td>
+          <td><span class="plan-dot" style="background:${t.color}"></span><b>${esc(t.tech.name)}</b>${cleanDepts(t.tech.depts).length ? `<small class="muted plan-tsect">${esc(deptLabel(t.tech.depts))}</small>` : ''}</td>
           <td class="r">${t.count}</td><td class="r">${t.days.length} <small class="muted">/ ${t.workdays} j. travaillés</small></td>
           <td class="r">${t.days.length ? hm(t.minutes / t.days.length) : '—'}</td><td class="r">≈ ${t.km.toLocaleString('fr-FR')}</td>
           <td class="nowrap small">${t.days.length ? `${esc(fmtDate(t.days[0].date))} → ${esc(fmtDate(t.days.at(-1).date))}` : '—'}</td>
@@ -394,6 +466,7 @@ export default async function planning(main) {
         </tbody></table></div></details>`).join('')}
       ${res.unplanned.length ? `<h4>${icon('alert')}Non programmées (${res.unplanned.length})</h4>
         ${res.unplanned.some((u) => /complète/.test(u.reason)) ? `<p class="small muted">Faute de place avant l'échéance : augmentez « Au plus tôt (jours avant) », allongez la journée ou ajoutez un technicien.</p>` : ''}
+        ${res.unplanned.some((u) => u.dept) ? `<p class="small muted">Hors secteur : ajoutez ces départements au secteur d'un technicien, ou cochez « Entraide entre secteurs ».</p>` : ''}
         <div class="table-wrap"><table class="table compact"><thead><tr><th>Poste</th><th>Commune</th><th>Date du fichier</th><th>Raison</th></tr></thead><tbody>
         ${res.unplanned.map((u) => { const s = S.get(u.id); return `<tr><td>${esc(title(s))}</td><td>${esc(s.city)}</td><td class="nowrap">${s.date ? esc(fmtDate(s.date)) : esc(s.dateText || '—')}${s.time ? ' · ' + esc(s.time) : ''}</td><td>${esc(u.reason)}</td></tr>`; }).join('')}
         </tbody></table></div>` : ''}

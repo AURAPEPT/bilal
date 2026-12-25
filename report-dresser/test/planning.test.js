@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planYear, monthSpan, holidaysFR, easter, isoOf, dayNum, weekday, parseAbsences, techIndex } from '../shared/planning.js';
+import { REGIONS, DEPT_NAMES, deptOf, deptOfPostcode, deptLabel, cleanDepts } from '../shared/departements.js';
 import { rowsToStops, detectColumns, fieldOfHeader, parseMonth, sanitizeTour } from '../shared/tour.js';
 import { isMonthFormat } from '../server/xlsx.js';
 import { readTable } from '../server/tours.js';
@@ -291,4 +292,59 @@ test('planification : aucun jour possible avant l\'échéance, programmée juste
   // date imposée pendant l'absence : laissée à placer à la main
   const fixed = planYear([{ id: 'fixe', ...A, date: '2027-03-10' }], t, { ...period, dateMode: 'fixed' });
   assert.match(fixed.unplanned[0].reason, /ne travaille ce jour-là/);
+});
+
+test('planification : départements et régions', () => {
+  assert.equal(DEPT_NAMES.size, 101, '96 en métropole et 5 outre-mer');
+  assert.equal(new Set(REGIONS.flatMap(([, l]) => l.map(([c]) => c))).size, 101, 'aucun département dans deux régions');
+  assert.deepEqual(['51100', '01000', 'F-75008 Paris', '20000', '20137', '20200', '20600', '97400', '99999', '1234', '', null].map(deptOfPostcode), ['51', '01', '75', '2A', '2A', '2B', '2B', '974', '', '', '', '']);
+  assert.equal(deptOf({ postcode: '', geoLabel: '1 Rue de l\'Exemple 21000 Dijon' }), '21', 'à défaut, code postal de l\'adresse trouvée');
+  assert.equal(deptLabel(['90', '89', '71', '70', '58', '39', '25', '21', '52', '10']), 'Bourgogne-Franche-Comté, 10, 52');
+  assert.equal(deptLabel([]), '');
+  assert.deepEqual(cleanDepts(['75', '75', 'xx', 1]), ['75']);
+});
+
+test('planification : un secteur par technicien', () => {
+  const r = rnd(5), near = around(A, 30, r, 'm', () => ({ postcode: '51100' })), idf = around(B, 30, r, 'p', () => ({ postcode: '75010' }));
+  const stops = [...near, ...idf, { id: 'x1', lat: 47.32, lon: 5.04, postcode: '21000' }, { id: 'x2', lat: 49.2, lon: 4, postcode: '' }];
+  // secteurs croisés exprès : le secteur passe avant la distance
+  const T = techs(); T[0].depts = ['75', '92']; T[1].depts = ['51'];
+  const res = planYear(stops, T, period);
+  assert.ok(idf.every((s) => res.byId[s.id].tech === 0) && near.every((s) => res.byId[s.id].tech === 1));
+  assert.deepEqual(res.unplanned, [{ id: 'x1', reason: 'aucun technicien pour ce secteur : Côte-d\'Or (21)', dept: '21' }]);
+  assert.ok(res.byId.x2, 'sans code postal : au plus proche');
+  // un technicien sans secteur prend le reste, pas les secteurs des autres
+  const T2 = [...T, { name: 'Paul Démo', base: A, days: [1, 2, 3, 4, 5], minutes: 600 }];
+  const res2 = planYear(stops, T2, period);
+  assert.equal(res2.unplanned.length, 0);
+  assert.equal(res2.byId.x1.tech, 2);
+  assert.ok(near.every((s) => res2.byId[s.id].tech === 1));
+  // le technicien écrit dans le fichier passe avant le secteur
+  assert.equal(planYear([{ ...near[0], tech: 'Jean Dupont' }], T, period).byId.m1.tech, 0);
+  // deux techniciens dans un même secteur : les deux peuvent y aller, personne d'autre
+  const T3 = techs(); T3[0].depts = ['51']; T3[1].depts = ['51', '75'];
+  const res3 = planYear([...near, ...idf], T3, period);
+  assert.ok(near.every((s) => res3.byId[s.id].tech === 0), 'le plus proche des deux');
+});
+
+test('planification : entraide entre secteurs', () => {
+  const T = techs(); T[0].depts = ['51']; T[1].depts = ['75'];
+  T[0].off = [{ from: '2027-03-01', to: '2027-04-30' }];
+  const s = { id: 'a', ...A, postcode: '51100', date: '2027-04-15' }, out = { id: 'b', lat: 48.6, lon: 2.6, postcode: '45000' };
+  // sans entraide : après l'absence, signalée en retard
+  const seul = planYear([s, out], T, { ...period, before: 20 });
+  assert.equal(seul.byId.a.tech, 0); assert.ok(seul.byId.a.date > '2027-04-30' && seul.late.includes('a'));
+  assert.deepEqual(seul.unplanned.map((u) => u.id), ['b']);
+  // avec entraide : l'autre technicien, avant l'échéance ; hors secteur : le plus proche
+  const aide = planYear([s, out], T, { ...period, before: 20, help: true });
+  assert.equal(aide.byId.a.tech, 1); assert.ok(aide.byId.a.date <= '2027-04-15'); assert.equal(aide.late.length, 0);
+  assert.equal(aide.byId.b.tech, 1); assert.equal(aide.unplanned.length, 0);
+  // date imposée un jour d'absence : raison claire
+  const fixe = planYear([s], T, { ...period, dateMode: 'fixed' });
+  assert.deepEqual(fixe.unplanned, [{ id: 'a', reason: 'Jean Dupont ne travaille pas ce jour-là' }]);
+  // secteur complet : le reste passe à l'autre technicien seulement avec l'entraide
+  const beaucoup = Array.from({ length: 30 }, (_, i) => ({ id: `c${i}`, lat: A.lat + i / 500, lon: A.lon, postcode: '51100', date: '2027-02-05' }));
+  const plein = planYear(beaucoup, T, { ...period, from: '2027-02-04', before: 1 }), partage = planYear(beaucoup, T, { ...period, from: '2027-02-04', before: 1, help: true });
+  assert.ok(Object.values(plein.byId).every((x) => x.tech === 0) && plein.unplanned.length > 0);
+  assert.ok(partage.unplanned.length < plein.unplanned.length && Object.values(partage.byId).some((x) => x.tech === 1));
 });
