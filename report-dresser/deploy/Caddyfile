@@ -1,0 +1,6 @@
+# Caddy obtient et renouvelle seul le certificat HTTPS (Let's Encrypt) pour {$DOMAIN},
+# à condition que le nom de domaine pointe vers ce serveur et que les ports 80 et 443 soient ouverts.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}

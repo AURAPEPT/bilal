@@ -1,0 +1,34 @@
+{
+  "name": "report-dresser",
+  "version": "1.0.0",
+  "description": "Report-dresser — GMAO et rapports de vérification DCVG",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/excel-parity.test.js test/app.test.js test/features.test.js test/reference.test.js test/plate.test.js test/tour.test.js test/link.test.js test/planning.test.js",
+    "restore": "node --disable-warning=ExperimentalWarning scripts/restore.js",
+    "build:static": "node scripts/build-static.js",
+    "build:demo": "node scripts/build-static.js --demo"
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
+    "express": "^4.22.3",
+    "jszip": "^3.10.2",
+    "leaflet": "^1.9.4",
+    "nodemailer": "^10.6.7",
+    "playwright-core": "~1.63.0",
+    "qrcode": "^1.5.4",
+    "tesseract.js": "^7.0.0"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "private": true,
+  "devDependencies": {
+    "@noble/hashes": "^2.5.0",
+    "buffer": "^6.0.3",
+    "esbuild": "^0.28.2",
+    "sql.js": "^1.17.0"
+  }
+}

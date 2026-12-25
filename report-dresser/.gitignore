@@ -1,0 +1,13 @@
+node_modules/
+# Données de production (base SQLite, classeur modèle, logos) : jamais dans le dépôt
+data/
+*.xlsm
+*.xlsx
+*.db
+*.db-wal
+*.db-shm
+.env
+# version test générée (publiée sur la branche GitHub Pages)
+dist-static/
+# démo générée (données fictives)
+dist-demo/

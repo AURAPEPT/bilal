@@ -1,0 +1,52 @@
+# Report-dresser en production : l'application + Caddy (HTTPS automatique).
+#   cd deploy && docker compose up -d --build
+# Réglages dans deploy/.env (modèle : .env.example). Voir DEPLOIEMENT.md.
+name: report-dresser
+
+services:
+  app:
+    build: ..
+    image: report-dresser:latest
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      # heure de Paris pour la sauvegarde de nuit et les rappels
+      TZ: Europe/Paris
+      # Caddy est dans le réseau Docker : on lui fait confiance pour l'adresse IP réelle des visiteurs
+      TRUST_PROXY: loopback,uniquelocal
+    volumes:
+      - app-data:/data
+    # aucun port publié : seul Caddy est joignable depuis internet
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/api/setup"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    logging:
+      driver: local
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?Renseignez DOMAIN dans deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging:
+      driver: local
+
+volumes:
+  app-data:     # base, classeur modèle, logos, photos, sauvegardes
+  caddy-data:   # certificats HTTPS
+  caddy-config:

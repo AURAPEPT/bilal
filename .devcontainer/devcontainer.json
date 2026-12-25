@@ -1,0 +1,19 @@
+{
+  // Test de Report-dresser dans GitHub Codespaces (sans serveur) :
+  // l'application démarre seule et s'ouvre dans le navigateur.
+  "name": "Report-dresser (test)",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
+  // dépendances, puis Chromium pour les PDF (facultatif : en cas d'échec, seul le PDF est désactivé)
+  "postCreateCommand": "cd report-dresser && npm ci && ((sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends chromium fonts-dejavu-core) || echo 'Chromium non installé : génération PDF désactivée')",
+  // démarre le serveur ; le code d'installation s'affiche dans ce terminal
+  "postAttachCommand": {
+    "report-dresser": "cd report-dresser && npm start"
+  },
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": { "label": "Report-dresser", "onAutoForward": "openBrowser" }
+  },
+  "customizations": {
+    "codespaces": { "openFiles": ["report-dresser/README.md"] }
+  }
+}
