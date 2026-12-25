@@ -9,7 +9,7 @@ import { createApp } from '../server/app.js';
 import { hashPassword } from '../server/auth.js';
 import { parseCsv, readTable } from '../server/tours.js';
 import {
-  fieldOfHeader, detectColumns, parseDate, parseLatLon, rowsToStops, geocodeQuery, optimizeOrder, routeLength, splitDays, wazeUrl, sanitizeTour, haversine,
+  fieldOfHeader, detectColumns, parseDate, parseLatLon, rowsToStops, geocodeQuery, optimizeOrder, routeLength, splitDays, wazeUrl, gmapsUrl, sanitizeTour, haversine,
   solveOrder, approxOrder, solveBalanced, splitTour, seqCost, planTrails, decodePolyline, splitGeometry, arrivalTimes, fmtMinutes, fmtDuration, EXACT_MAX,
   parseDuration, onsiteOf, schedule, solveTimed, hhmm,
 } from '../shared/tour.js';
@@ -120,6 +120,7 @@ test('tournées : ordre de passage plus court', () => {
   assert.deepEqual(splitDays([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
   assert.ok(Math.abs(haversine({ lat: 49.2509, lon: 4.0556 }, { lat: 49.0402, lon: 3.9605 }) - 24.5) < 1, 'Reims – Épernay ≈ 24 km à vol d’oiseau');
   assert.equal(wazeUrl({ lat: 49.25, lon: 4.0556 }), 'https://waze.com/ul?ll=49.250000,4.055600&navigate=yes');
+  assert.equal(gmapsUrl({ lat: 49.25, lon: 4.0556 }), 'https://www.google.com/maps/dir/?api=1&destination=49.250000%2C4.055600&travelmode=driving&dir_action=navigate');
 });
 
 // matrice asymétrique pseudo-aléatoire (comme des temps de trajet routiers)

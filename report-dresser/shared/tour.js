@@ -1,5 +1,5 @@
 // Tournées : lecture d'un tableau d'interventions (Excel ou CSV), repérage des colonnes,
-// ordre de passage proposé et lien Waze. Fonctions pures, utilisées par le serveur,
+// ordre de passage proposé et liens Waze et Google Maps. Fonctions pures, utilisées par le serveur,
 // l'interface et les tests.
 
 export const TOUR_FIELDS = [
@@ -643,6 +643,8 @@ export function splitDays(order, perDay) {
 
 // lien Waze : ouvre l'application (ou le site waze.com) et lance le guidage vers le point
 export const wazeUrl = (p) => `https://waze.com/ul?ll=${(+p.lat).toFixed(6)},${(+p.lon).toFixed(6)}&navigate=yes`;
+// lien Google Maps : itinéraire en voiture depuis la position actuelle (format officiel « Maps URLs », sans clé ni compte)
+export const gmapsUrl = (p) => `https://www.google.com/maps/dir/?api=1&destination=${(+p.lat).toFixed(6)}%2C${(+p.lon).toFixed(6)}&travelmode=driving&dir_action=navigate`;
 
 // contrôle et nettoyage d'une tournée envoyée par l'interface
 export function sanitizeTour(data) {
