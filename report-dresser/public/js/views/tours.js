@@ -10,7 +10,8 @@ const shown = (v) => (v === null || v === undefined ? '' : String(v));
 export default async function tours(main) {
   main.innerHTML = `
   <div class="page-head"><div><h1>Tournées</h1><div class="sub muted">Importez le fichier Excel de vos interventions : les postes sont placés sur la carte et un ordre de passage vous est proposé.</div></div>
-    ${can('responsable') ? `<a class="btn" href="/planification">${icon('calendar')}Programmer l'année (plusieurs techniciens)</a>` : ''}</div>
+    <div class="actions"><a class="btn" href="/avancement">${icon('activity')}Avancement de l'année</a>
+    ${can('responsable') ? `<a class="btn" href="/planification">${icon('calendar')}Programmer l'année (plusieurs techniciens)</a>` : ''}</div></div>
   <section class="card" id="import">
     <h3>${icon('upload')}Nouvelle tournée</h3>
     <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choisir le fichier des interventions">

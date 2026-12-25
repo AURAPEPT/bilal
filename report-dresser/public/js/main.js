@@ -17,6 +17,7 @@ const routes = [
   [/^\/rapports\/(\d+)$/, () => import('./views/report.js')],
   [/^\/tournees$/, () => import('./views/tours.js')],
   [/^\/tournees\/(\d+)$/, () => import('./views/tour.js')],
+  [/^\/avancement$/, () => import('./views/progress.js')],
   [/^\/planification$/, () => import('./views/planning.js'), 'responsable'],
   [/^\/appareils$/, () => import('./views/equipment.js')],
   [/^\/appareils\/(dcvg|compteur)\/(.+)$/, () => import('./views/equipment-detail.js')],

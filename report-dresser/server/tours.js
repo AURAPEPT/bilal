@@ -5,6 +5,7 @@ import express from 'express';
 import { Workbook, splitRef, colToNum } from './xlsx.js';
 import { audit } from './db.js';
 import { hasRole } from './auth.js';
+import { yearProgress } from '../shared/progress.js';
 import { detectColumns, sanitizeTour, onsiteOf, validLatLon, gmapsRoute, restOfDay } from '../shared/tour.js';
 
 const MAX_FILE = 10 * 1024 * 1024;
@@ -153,6 +154,22 @@ export function updateTourStop(db, link, fn) {
   return true;
 }
 
+// date du jour de l'appareil (fuseau de la personne), sinon celle du serveur
+export const localDay = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10));
+// n° de série -> dernier arrêt connu (adresse, position, contact) et tournée où une intervention reste à faire
+export function stopsBySerial(db, user) {
+  const all = hasRole(user, 'responsable');
+  const known = new Map(), open = new Map();
+  for (const t of db.prepare(`SELECT id, name, data FROM tours ${all ? '' : 'WHERE owner_id = ?'} ORDER BY updated_at, id`).all(...(all ? [] : [user.id]))) {
+    for (const s of JSON.parse(t.data).stops || []) {
+      if (!s.serial) continue;
+      known.set(s.serial, s);
+      if (!s.done) open.set(s.serial, { id: t.id, name: t.name, date: s.date || null });
+    }
+  }
+  return { known, open };
+}
+
 export function registerTours(api, { db, fail, wrap }) {
   const canSee = (user, t) => t.owner_id === user.id || hasRole(user, 'responsable');
   const load = (req, res) => {
@@ -182,6 +199,17 @@ export function registerTours(api, { db, fail, wrap }) {
     const rows = db.prepare(`SELECT t.*, u.full_name owner FROM tours t LEFT JOIN users u ON u.id = t.owner_id
       ${all ? '' : 'WHERE t.owner_id = ?'} ORDER BY t.updated_at DESC, t.id DESC`).all(...(all ? [] : [req.user.id]));
     res.json({ rows: rows.map(summary) });
+  });
+
+  // avancement de l'année : toutes les tournées visibles par la personne
+  api.get('/progress', (req, res) => {
+    const all = hasRole(req.user, 'responsable');
+    const today = localDay(req.query.today);
+    const year = /^\d{4}$/.test(req.query.year || '') ? +req.query.year : +today.slice(0, 4);
+    const rows = db.prepare(`SELECT t.id, t.name, t.data, u.full_name owner FROM tours t LEFT JOIN users u ON u.id = t.owner_id
+      ${all ? '' : 'WHERE t.owner_id = ?'} ORDER BY t.name, t.id`).all(...(all ? [] : [req.user.id]));
+    const r = yearProgress(rows.map((t) => ({ ...t, data: JSON.parse(t.data) })), year, today);
+    res.json({ ...r, late: r.late.slice(0, 300), lateTotal: r.late.length });
   });
 
   api.get('/tours/:id', (req, res) => {

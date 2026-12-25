@@ -4,6 +4,7 @@
 // technique général (T / PT / PTZ, nature du gaz, OUI / NON, calibres G…) est réel.
 import { getSetting, setSetting } from '../server/db.js';
 import { hashPassword } from '../server/auth.js';
+import { seedReports } from './demo-reports.js';
 
 export const DEMO_ACCOUNT = { email: 'demo@exemple.fr', password: 'Demo2027ok' };
 
@@ -205,4 +206,5 @@ export function seedDemo(db) {
   seedTours(db);
   renameVpe(db);
   addContacts(db);
+  seedReports(db);
 }

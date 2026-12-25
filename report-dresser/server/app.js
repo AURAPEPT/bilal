@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openDb, getSetting, setSetting, audit, tx } from './db.js';
 import { createFeatures } from './features.js';
-import { registerTours, tourLinkOf, tourVisibleTo, updateTourStop, nextIntervention } from './tours.js';
+import { registerTours, tourLinkOf, tourVisibleTo, updateTourStop, nextIntervention, localDay, stopsBySerial } from './tours.js';
 import {
   hashPassword, verifyPassword, passwordProblem, createSession, destroySession, sessionMiddleware, setSessionCookie,
   clearSessionCookie, requireAuth, requireRole, hasRole, loginThrottle, loginFailed, loginSucceeded, publicUser, NO_PASSWORD,
@@ -15,6 +15,7 @@ import { isEmail } from './mailer.js';
 import { importTemplate, exportReport, exportDatabase } from './template.js';
 import { computeReport, sanitizeInputs, summaryOf, validationProblems, nextVersionLabel } from './reports.js';
 import { COPY_KEYS } from '../shared/schema.js';
+import { dueStop } from '../shared/progress.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -373,7 +374,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     updateTourStop(db, tourLinkOf(r.extra), (s) => {
       if (s.report && s.report.id !== r.id && s.report.id !== r.supersedes_id && s.report.status !== 'annule') return false;
       s.report = { id: r.id, status: 'valide', doc: sum.doc_number || '' };
-      s.done = true;
+      if (!s.done) { s.done = true; s.doneAt = sum.verif_date || today; }
     });
     res.json({ ok: true, signed: !!signature });
   });
@@ -494,6 +495,20 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
     res.json({ rows: rows.slice(0, 500), total: rows.length });
   });
 
+  // échéances jusqu'à une date, prêtes à devenir une tournée
+  api.get('/equipment-due', (req, res) => {
+    const today = localDay(req.query.today);
+    const until = /^\d{4}-\d{2}-\d{2}$/.test(req.query.until || '') ? req.query.until : addDays(today, 60);
+    const { known, open } = stopsBySerial(db, req.user);
+    const rows = [];
+    for (const e of equipmentRows(req.user, 'dcvg', null)) {
+      const stop = dueStop(e, until, known.get(e.serial));
+      if (stop) rows.push({ stop, ident: e.ident || '', sanction: e.lastSanction, late: stop.due < today, inTour: open.get(e.serial) || null });
+    }
+    rows.sort((a, b) => !!a.inTour - !!b.inTour || a.stop.due.localeCompare(b.stop.due)); // celles déjà en tournée à la fin
+    res.json({ until, rows: rows.slice(0, 500), total: rows.length });
+  });
+
   api.get('/equipment/:kind/:serial', (req, res) => {
     const kind = req.params.kind === 'compteur' ? 'compteur' : 'dcvg';
     const col = kind === 'compteur' ? 'compteur_serial' : 'dcvg_serial';
@@ -581,9 +596,7 @@ export function createApp({ dataDir = path.join(ROOT, 'data'), dbFile, log = con
       year, thisMonth, drafts, byType, recent, due, equipmentCount: equipment.length,
       refs: { dateFinValidite: config().refs?.dateFinValidite || null },
       certificates: features.certAlerts(),
-      // date du jour de l'appareil (fuseau de la personne), sinon celle du serveur
-      tour: nextIntervention(db, req.user.id, /^\d{4}-\d{2}-\d{2}$/.test(req.query.today || '') ? req.query.today
-        : new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)),
+      tour: nextIntervention(db, req.user.id, localDay(req.query.today)),
     });
   });
 

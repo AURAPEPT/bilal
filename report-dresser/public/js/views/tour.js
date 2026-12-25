@@ -4,6 +4,7 @@ import { $, esc, icon, toast, fmtDate, modal, debounce, download, gmapsLabel, gm
 import { navigate, setLeaveGuard, state } from '../main.js';
 import { optimizeOrder, routeLength, wazeUrl, gmapsUrl, gmapsRoute, restOfDay, hasPos, haversine, solveOrder, solveBalanced, splitTour, seqCost, haversineMatrix, fmtMinutes, fmtDuration, EXACT_MAX, schedule, onsiteOf, typeLabel, typeGroup, typesIn, groupDurations, hhmm, solveTimed, phonesOf, smsUrl, arrivalSms, POSTPONE_WHY, postpone, unpostpone, moveText, dueOf } from '../../shared/tour.js';
 import { nextWorkday, isDayOff } from '../../shared/planning.js';
+import { dayReport, reportDays } from '../../shared/progress.js';
 import { loadLeaflet, baseLayers, geocodeAll, geocodeStop, geocodeText, OfflineError, RouteError, roadLeg, roadGeom, roadMatrix, fetchPath, staticMap } from '../tourmap.js';
 import { deleteTour } from './tours.js';
 
@@ -29,6 +30,7 @@ export default async function tour(main, [id], query) {
   const dur = (s) => onsiteOf(s, data.plan);
   const ui = { filter: 'all', q: '', hideDone: false, selected: null, placing: null, undo: null, geocoding: false, roads: 'idle', roadsRetryAt: 0 };
   const wanted = query?.get?.('jour'); // lien du tableau de bord : la journée de l'intervention
+  const setDone = (s, on) => { s.done = on; if (on) s.doneAt = today(); else delete s.doneAt; };
   const isLate = (s) => !s.done && !!s.date && s.date < today(); // date passée, non faite
   if (query?.get?.('retard') && S().some(isLate)) ui.filter = 'late';
   else if (wanted && S().some((s) => s.date === wanted)) ui.filter = 'd:' + wanted;
@@ -285,7 +287,7 @@ export default async function tour(main, [id], query) {
       <a class="btn tn-gmaps" href="${gm.url}" target="_blank" rel="noopener" title="${esc(gmapsHint(gm))}">${icon('map')}${gmapsLabel(gm)}</a>
       ${tels(next, eta.get(next.id), { short: true })}
       <button class="btn tn-done" data-done="${esc(next.id)}" aria-label="Marquer comme fait">${icon('check')}<span>Fait</span></button>`
-      : vis.length && !todo.length ? `<div class="tn-txt"><b>${icon('check')} Tous les arrêts affichés sont faits</b></div>` : '';
+      : vis.length && !todo.length ? `<div class="tn-txt"><b>${icon('check')} Tous les arrêts affichés sont faits</b></div>${reportDays(data).length ? `<button class="btn" data-report-day>${icon('list')}Bilan de la journée</button>` : ''}` : '';
     $('#next', main).hidden = !$('#next', main).innerHTML;
     $('#next', main).classList.toggle('has-tel', !!$('#next .tn-tel', main));
     const tot = roadOk ? pathLegs.reduce((a, l) => ({ d: a.d + l.d, t: a.t + l.t }), { d: 0, t: 0 }) : null;
@@ -427,7 +429,8 @@ export default async function tour(main, [id], query) {
   });
   $('.tour-page', main).addEventListener('click', (e) => {
     const d = e.target.closest('[data-done]');
-    if (d) { const s = stopById(d.dataset.done); if (s) { s.done = true; toast(`« ${title(s)} » : fait`, 'success'); changed(); } }
+    if (d) { const s = stopById(d.dataset.done); if (s) { setDone(s, true); toast(`« ${title(s)} » : fait`, 'success'); changed(); } }
+    if (e.target.closest('[data-report-day]')) { reportDialog(); return; }
     if (e.target.closest('#move-all')) { postponeDialog(toMove(visible())); return; }
     if (e.target.closest('#undo') && ui.undo) {
       const pos = new Map(ui.undo.order.map((sid, k) => [sid, k]));
@@ -475,7 +478,7 @@ export default async function tour(main, [id], query) {
       map && { act: 'place', icon: 'map', label: 'Placer sur la carte', help: 'Touchez ensuite la carte au bon endroit' },
       { act: 'remove', icon: 'trash', label: 'Retirer de la tournée', danger: true },
     ]);
-    if (act === 'done') { s.done = !s.done; changed(); }
+    if (act === 'done') { setDone(s, !s.done); changed(); }
     else if (act === 'report') startReport(s);
     else if (act === 'waze') window.open(wazeUrl(s), '_blank', 'noopener');
     else if (act === 'gmaps') window.open(gmapsUrl(s), '_blank', 'noopener');
@@ -929,11 +932,11 @@ export default async function tour(main, [id], query) {
       <footer class="tps-foot">Horaires estimés : ${roadsOk && known ? "calcul d'itinéraire de l'IGN (Géoplateforme), sans trafic" : "trajets routiers indisponibles au moment de l'impression"}${onsiteTot ? `, ${uniform ? `${mins[0]} min d'intervention par poste` : "durée d'intervention selon le type de poste"}` : ''}${list.some((x) => x.time) ? ", en avance sur un rendez-vous : attente de l'heure prévue" : ''}. Ordre de passage : celui de la liste de la tournée.</footer>`;
     return { html, title: `Feuille de route · ${dayTitle}`, mapMissing: withMap && path.length > 1 && (!mapImg || mapImg.tiles < mapImg.wanted) };
   }
-  function showSheet({ html, title: docTitle, mapMissing }) {
+  function showSheet({ html, title: docTitle, mapMissing, label = 'Aperçu de la feuille de route' }) {
     document.querySelector('.tprint')?.remove();
     const w = document.createElement('div');
     w.className = 'tprint';
-    w.innerHTML = `<div class="tprint-bar"><b>Aperçu de la feuille de route</b><span class="grow"></span>
+    w.innerHTML = `<div class="tprint-bar"><b>${esc(label)}</b><span class="grow"></span>
       <button class="btn" data-close>${icon('x')}<span>Fermer</span></button>
       <button class="btn primary" data-print>${icon('printer')}<span>Imprimer</span></button></div>
       <div class="tprint-scroll"><div class="tprint-sheet">${html}</div></div>`;
@@ -962,11 +965,116 @@ export default async function tour(main, [id], query) {
   }
   $('#print', main).onclick = () => printDialog();
 
+  // ---------- bilan de la journée ----------
+  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  const repText = (s) => (s.report ? (s.report.status === 'valide' ? `rapport ${(s.report.doc || '#' + s.report.id).replace(/\s+/g, '')}` : s.report.status === 'annule' ? 'rapport annulé' : 'rapport en brouillon') : 'sans rapport');
+  const movedTo = (m) => (m.to ? `reportée au ${fmtDate(m.to)}` : 'à reprogrammer');
+  const wtyp = (s) => (s.type ? typeLabel(s.type) : '');
+  // trajet des postes faits, dans l'ordre de la liste (départ et retour compris si la tournée en a)
+  async function doneRoad(list) {
+    const start = hasPos(data.start) ? [data.start] : [], located = list.filter(hasPos);
+    const path = [...start, ...located, ...(data.roundTrip && start.length && located.length ? start : [])];
+    if (path.length < 2) return null;
+    try { await fetchPath(path, { isCancelled: () => !main.contains(mapEl) }); } catch { /* sans réseau */ }
+    const legs = path.slice(1).map((p, k) => roadLeg(path[k], p));
+    return legs.every(Boolean) ? legs.reduce((a, l) => ({ d: a.d + l.d, t: a.t + l.t }), { d: 0, t: 0 }) : null;
+  }
+  const counts = (r) => ({ ok: r.done.length, ko: r.left.length + r.moved.length, valid: r.done.filter((s) => s.report?.status === 'valide').length, draft: r.done.filter((s) => s.report?.status === 'brouillon').length });
+  function reportText(date, r, road) {
+    const c = counts(r), line = (s) => `- ${[s.gi, title(s)].filter(Boolean).join(' ')}${wtyp(s) ? ` (${wtyp(s)})` : ''}`;
+    return [
+      `Bilan du ${longDay(date)}`, `Tournée : ${name}`, state.user?.fullName ? `Technicien : ${state.user.fullName}` : '', '',
+      `Faites : ${c.ok} sur ${c.ok + c.ko}`, ...r.done.map((s) => `${line(s)}, ${repText(s)}`),
+      ...(c.ko ? ['', `Non faites : ${c.ko}`, ...r.moved.map(({ s, m }) => `${line(s)} : ${m.why ? `${m.why}, ` : ''}${movedTo(m)}`), ...r.left.map((s) => `${line(s)} : non reportée`)] : []),
+      '', r.km != null ? `Kilomètres au compteur : ${r.km} km` : road ? `Kilomètres estimés : ${kmOf(road.d)} km` : '', r.note ? `Observations : ${r.note}` : '',
+    ].filter((x, i, a) => x !== '' || (i > 0 && a[i - 1] !== '')).join('\n').trim();
+  }
+  async function reportDialog(day = null) {
+    const days = reportDays(data);
+    if (!days.length) return;
+    const shown = ui.filter.startsWith('d:') ? ui.filter.slice(2) : null;
+    const def = [day, shown, today()].find((d) => d && days.includes(d)) || days.filter((d) => d <= today()).pop() || days[0];
+    const roads = new Map(); // date -> trajet, null si inconnu
+    let cur = def;
+    const keep = (w) => { // kilomètres et observations gardés avec la tournée
+      const k = $('[name=km]', w).value.trim(), note = $('[name=obs]', w).value.trim().slice(0, 600);
+      const v = { ...(/^\d{1,4}$/.test(k) ? { km: +k } : {}), ...(note ? { note } : {}) };
+      if (JSON.stringify(v) === JSON.stringify(data.days?.[cur] || {})) return;
+      data.days = { ...(data.days || {}), [cur]: v };
+      if (!Object.keys(v).length) delete data.days[cur];
+      save();
+    };
+    const li = (s, txt, cls) => `<li><i class="${cls}">${icon(cls === 'ok' ? 'check' : cls === 'mv' ? 'calendar' : 'alert')}</i><span><b>${esc(title(s))}</b>${s.gi ? ` <span class="muted">${esc(s.gi)}</span>` : ''}${wtyp(s) ? ` <span class="tag">${esc(wtyp(s))}</span>` : ''}<small>${esc(txt)}</small></span></li>`;
+    const act = await modal({
+      title: 'Bilan de la journée', wide: true,
+      body: `<div class="stack">
+        <label class="field"><span class="lbl">Journée</span><select name="day">${days.map((d) => `<option value="${d}" ${d === def ? 'selected' : ''}>${d === today() ? "Aujourd'hui · " : ''}${esc(jour(d))}</option>`).join('')}</select></label>
+        <div class="dr-sum" aria-live="polite"></div>
+        <ul class="dr-list"></ul>
+        <div class="dr-left" hidden></div>
+        <div class="grid-2"><label class="field"><span class="lbl">Kilomètres au compteur</span><input name="km" inputmode="numeric" maxlength="4" placeholder="Facultatif"><small class="help" data-road></small></label></div>
+        <label class="field"><span class="lbl">Observations</span><textarea name="obs" rows="2" maxlength="600" placeholder="Facultatif"></textarea></label></div>`,
+      actions: [{ label: 'Fermer', onClick: (w) => { keep(w); return 'close'; } }, {
+        label: 'Partager le texte', onClick: async (w) => {
+          keep(w);
+          const text = reportText(cur, dayReport(data, cur), roads.get(cur));
+          if (navigator.share && coarse()) { try { await navigator.share({ title: `Bilan du ${fmtDate(cur)}`, text }); return false; } catch (e) { if (e.name === 'AbortError') return false; } }
+          try { await navigator.clipboard.writeText(text); toast('Bilan copié : collez-le dans un mail ou un message', 'success', 5000); } catch { throw new Error("Copie impossible sur cet appareil : utilisez l'aperçu avant impression."); }
+          return false;
+        },
+      }, { label: 'Aperçu avant impression', kind: 'primary', onClick: (w) => { keep(w); return 'print'; } }],
+      onOpen: (w) => {
+        const fill = () => {
+          const r = dayReport(data, cur), c = counts(r);
+          const box = (n, l, cls = '') => `<div class="${cls}"><b>${n}</b><span>${l}</span></div>`;
+          $('.dr-sum', w).innerHTML = box(`${c.ok}<small> / ${c.ok + c.ko}</small>`, 'faites', 'ok') + box(c.ko, `non faite${c.ko > 1 ? 's' : ''}`, c.ko ? 'warn' : '') + box(c.valid, `rapport${c.valid > 1 ? 's' : ''} validé${c.valid > 1 ? 's' : ''}${c.draft ? `, ${c.draft} en brouillon` : ''}`);
+          $('.dr-list', w).innerHTML = [...r.done.map((s) => li(s, cap(repText(s)), 'ok')), ...r.moved.map(({ s, m }) => li(s, cap(`${m.why ? `${m.why}, ` : ''}${movedTo(m)}`), 'mv')), ...r.left.map((s) => li(s, 'Non faite', 'ko'))].join('') || '<li class="muted">Aucune intervention ce jour-là.</li>';
+          const left = $('.dr-left', w);
+          left.hidden = !r.left.length || cur > today();
+          left.innerHTML = left.hidden ? '' : `<div class="banner warn">${icon('alert')}<span>${r.left.length > 1 ? `${r.left.length} interventions non faites n'ont` : "1 intervention non faite n'a"} ni motif ni nouvelle date.</span><button class="btn small" data-move>Reporter</button></div>`;
+          $('[name=km]', w).value = r.km ?? ''; $('[name=obs]', w).value = r.note;
+          const road = $('[data-road]', w), d = cur;
+          const say = () => { const x = roads.get(d); road.textContent = x ? `Trajet calculé pour les postes faits : ${kmOf(x.d)} km` : r.done.length ? 'Trajet non calculé (réseau ou position manquante)' : ''; };
+          if (roads.has(d) || !r.done.length) { say(); return; }
+          road.textContent = 'Calcul du trajet…';
+          doneRoad(r.done).then((x) => { roads.set(d, x); if (cur === d && document.body.contains(w)) say(); });
+        };
+        for (const f of ['km', 'obs']) $(`[name=${f}]`, w).addEventListener('change', () => keep(w));
+        $('[name=day]', w).addEventListener('change', (e) => { keep(w); cur = e.target.value; fill(); });
+        $('.dr-left', w).addEventListener('click', (e) => { if (e.target.closest('[data-move]')) { keep(w); $('[data-close]', w).click(); postponeDialog(dayReport(data, cur).left).then(() => main.contains(mapEl) && reportDialog(cur)); } });
+        fill();
+      },
+    });
+    if (act === 'print') showSheet(reportSheet(cur, dayReport(data, cur), roads.get(cur)));
+  }
+  function reportSheet(date, r, road) {
+    const c = counts(r), now = new Date(), who = state.user?.fullName || '';
+    const box = (lbl, val, sub = '') => `<div><small>${lbl}</small><b>${val}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
+    const row = (s, i, state, detail) => `<tr><td class="tps-n"><span class="${s.done ? 'done' : ''}">${i + 1}</span></td><td class="tps-gi">${s.gi ? `<b>${esc(s.gi)}</b>` : '<span>—</span>'}</td>
+      <td class="tps-p"><b>${esc(title(s))}</b>${place(s) && place(s) !== title(s) ? `<span>${esc(place(s))}</span>` : ''}</td><td class="tps-t">${wtyp(s) ? `<b${wtyp(s).length > 5 ? ' class="long"' : ''}>${esc(wtyp(s))}</b>` : ''}</td>
+      <td class="tps-a">${s.serial ? `<span class="mono">${esc(s.serial)}</span>` : ''}</td><td class="tps-s"><b>${state}</b></td><td>${esc(detail)}</td></tr>`;
+    const rows = [...r.done.map((s) => [s, 'Faite', cap(repText(s))]), ...r.moved.map(({ s, m }) => [s, 'Reportée', cap(`${m.why ? `${m.why}, ` : ''}${m.to ? `au ${fmtDate(m.to)}` : 'à reprogrammer'}`)]), ...r.left.map((s) => [s, 'Non faite', ''])];
+    const html = `
+      <header class="tps-head">
+        <img class="tps-logo" src="/img/dresser-logo.png" alt="Dresser Utility Solutions">
+        <div class="tps-title"><small>Bilan de la journée</small><h1>${esc(cap(longDay(date)))}</h1><span>${esc(name)}</span></div>
+        <div class="tps-meta">${who ? `<span>Technicien : <b>${esc(who)}</b></span>` : ''}<span>Imprimé le ${esc(fmtDate(today()))} à ${fmtMinutes(now.getHours() * 60 + now.getMinutes())}</span></div>
+      </header>
+      <div class="tps-sum">${box('Prévues', String(c.ok + c.ko)) + box('Faites', String(c.ok)) + box('Non faites', String(c.ko), r.moved.length ? `dont ${r.moved.length} reportée(s)` : '')
+        + box('Rapports validés', String(c.valid), c.draft ? `${c.draft} en brouillon` : '') + box('Kilomètres', r.km != null ? `${r.km} km` : road ? `≈ ${kmOf(road.d)} km` : '—', r.km != null ? 'relevés au compteur' : road ? 'trajet calculé, postes faits' : '')}</div>
+      <table class="tps-table tps-day"><thead><tr><th>N°</th><th>N° GI</th><th>Poste et adresse</th><th>Type</th><th>N° de série</th><th>État</th><th>Rapport ou motif</th></tr></thead>
+        <tbody>${rows.map(([s, state, detail], i) => row(s, i, state, detail)).join('')}</tbody></table>
+      <div class="tps-obs"><b>Observations</b>${r.note ? `<p>${esc(r.note)}</p>` : '<span></span><span></span><span></span>'}</div>
+      <footer class="tps-foot">${r.km == null && road ? "Kilomètres : calcul d'itinéraire de l'IGN (Géoplateforme), pas un relevé du compteur. " : ''}Report-dresser</footer>`;
+    return { html, title: `Bilan du ${fmtDate(date)}`.replace(/\//g, '-'), label: 'Aperçu du bilan' };
+  }
+
   // ---------- autres actions ----------
   $('#more', main).onclick = async () => {
     const act = await menu(name, [
       { act: 'rename', icon: 'edit', label: 'Renommer la tournée' },
       { act: 'print', icon: 'printer', label: "Imprimer la feuille de route d'une journée" },
+      reportDays(data).length > 0 && { act: 'report', icon: 'list', label: 'Bilan de la journée', help: 'Faites, non faites, kilomètres ; à imprimer ou à partager' },
       { act: 'csv', icon: 'download', label: "Exporter l'ordre affiché (CSV)", help: 'Lisible par Excel' },
       { act: 'file', icon: 'history', label: "Revenir à l'ordre du fichier", help: 'Annule les ordres proposés et les journées' },
       S().some((s) => s.geo === 'none' || s.geo === 'pending') && { act: 'regeo', icon: 'map', label: 'Rechercher à nouveau les adresses introuvables' },
@@ -977,6 +1085,7 @@ export default async function tour(main, [id], query) {
         actions: [{ label: 'Annuler', value: null }, { label: 'Enregistrer', kind: 'primary', onClick: (w) => $('[name=n]', w).value.trim() || false }] });
       if (v) { name = v; changed(); }
     } else if (act === 'print') printDialog();
+    else if (act === 'report') reportDialog();
     else if (act === 'csv') exportCsv();
     else if (act === 'file') {
       ui.undo = { order: S().map((s) => s.id), days: new Map(S().map((s) => [s.id, s.day ?? null])) };

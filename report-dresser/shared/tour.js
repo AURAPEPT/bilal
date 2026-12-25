@@ -768,7 +768,7 @@ export function sanitizeTour(data) {
     ...(isoDay(s?.due) ? { due: s.due } : {}),
     ...(Array.isArray(s?.moves) && s.moves.length ? { moves: s.moves.slice(-10).map((m) => ({ from: isoDay(m?.from) ? m.from : null, time: HM.test(m?.time) ? m.time : '', to: isoDay(m?.to) ? m.to : null, why: str(m?.why, 120), at: isoDay(m?.at) ? m.at : '' })) } : {}),
     ...pos(s), geo: ['pending', 'file', 'ok', 'approx', 'manual', 'none'].includes(s?.geo) ? s.geo : 'pending', geoLabel: str(s?.geoLabel, 200),
-    done: !!s?.done, day: Number.isInteger(s?.day) && s.day > 0 && s.day < 1000 ? s.day : null,
+    done: !!s?.done, ...(s?.done && isoDay(s?.doneAt) ? { doneAt: s.doneAt } : {}), day: Number.isInteger(s?.day) && s.day > 0 && s.day < 1000 ? s.day : null,
     ...(s?.report && Number.isInteger(s.report.id) && s.report.id > 0 ? { report: { id: s.report.id, status: ['brouillon', 'valide', 'annule'].includes(s.report.status) ? s.report.status : 'brouillon', doc: str(s.report.doc, 60) } } : {}),
   }));
   const start = d.start && validLatLon(+d.start.lat, +d.start.lon) ? { label: str(d.start.label, 200), lat: +d.start.lat, lon: +d.start.lon } : null;
@@ -780,5 +780,8 @@ export function sanitizeTour(data) {
     onsiteByType: Object.fromEntries(Object.entries(pl.onsiteByType && typeof pl.onsiteByType === 'object' ? pl.onsiteByType : {})
       .map(([k, v]) => [typeKey(k), v]).filter(([k, v]) => k && Number.isInteger(v) && v >= 0 && v <= 600).slice(0, 40)),
   };
-  return { stops, start, roundTrip: !!d.roundTrip, plan, source: { file: str(d.source?.file, 160), sheet: str(d.source?.sheet, 80) } };
+  // bilan de journée : kilomètres relevés au compteur et observations, par date
+  const days = Object.fromEntries(Object.entries(d.days && typeof d.days === 'object' ? d.days : {}).filter(([k, v]) => isoDay(k) && v && typeof v === 'object').slice(-400)
+    .map(([k, v]) => [k, { ...(Number.isInteger(v.km) && v.km >= 0 && v.km <= 5000 ? { km: v.km } : {}), ...(v.note ? { note: str(v.note, 600) } : {}) }]).filter(([, v]) => Object.keys(v).length));
+  return { stops, start, roundTrip: !!d.roundTrip, plan, ...(Object.keys(days).length ? { days } : {}), source: { file: str(d.source?.file, 160), sheet: str(d.source?.sheet, 80) } };
 }
