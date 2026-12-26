@@ -1,0 +1,6 @@
+{"skill": "fdf2773c.f23261a4", "harness": "1.1", "name": "Tâches Claude", "prompt": "Je veux un widget Claude sur mon iPhone 17 Pro Max des tâches en cours : mes sessions Claude, mises à jour 1 fois par jour",
+"look": {"level": 3, "style": "Bulle en attente", "idea": "Quelles tâches Claude attendent ma réponse", "hero": "Une bulle jaune avec le nombre de tâches", "archetype": "number", "palette": "deep blue, white ink, yellow", "type": "system"},
+"hosts": [], "location": false, "settings": [], "connector": null, "feed": true,
+"updates": [
+{"kind": "routine", "origin": "asked", "words": "1 fois par jour", "cron": "CRON_TZ=Europe/Paris 38 7 * * *", "when": "tous les matins vers 8 h", "reads": [], "most": {"tasks": 12}},
+{"kind": "clock", "origin": "inferred", "every": 1440}]}

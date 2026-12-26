@@ -1,0 +1,7 @@
+# Private session data and generated files: only the source is tracked
+*
+!.gitignore
+!widget.js
+!widget.json
+!task.txt
+!look.json
